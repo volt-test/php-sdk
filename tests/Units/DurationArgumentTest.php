@@ -1,13 +1,14 @@
 <?php
 
-namespace Tests\Units\Load;
+namespace Tests\Units;
 
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
+use VoltTest\Duration;
+use VoltTest\DurationArgument;
 use VoltTest\Exceptions\VoltTestException;
-use VoltTest\Load\Duration;
 
-class DurationTest extends TestCase
+class DurationArgumentTest extends TestCase
 {
     /**
      * @return array<string, array{string}>
@@ -28,6 +29,8 @@ class DurationTest extends TestCase
             'nanoseconds' => ['5ns'],
             'zero part then positive' => ['0h1s'],
             'large' => ['999m'],
+            'fractional minutes' => ['1.5m'],
+            'seconds over a minute' => ['90s'],
         ];
     }
 
@@ -71,20 +74,16 @@ class DurationTest extends TestCase
     }
 
     #[DataProvider('positiveProvider')]
-    public function testPositiveAcceptsPositiveDurations(string $value): void
+    public function testPositiveReturnsPositiveStringsVerbatim(string $value): void
     {
-        $this->expectNotToPerformAssertions();
-
-        Duration::assertPositive('duration', $value);
+        $this->assertSame($value, DurationArgument::positive('duration', $value));
     }
 
     #[DataProvider('positiveProvider')]
     #[DataProvider('zeroProvider')]
-    public function testNonNegativeAcceptsZeroAndPositiveDurations(string $value): void
+    public function testNonNegativeReturnsZeroAndPositiveStringsVerbatim(string $value): void
     {
-        $this->expectNotToPerformAssertions();
-
-        Duration::assertNonNegative('duration', $value);
+        $this->assertSame($value, DurationArgument::nonNegative('duration', $value));
     }
 
     #[DataProvider('zeroProvider')]
@@ -96,7 +95,7 @@ class DurationTest extends TestCase
             sprintf("rampUp must be a positive duration like '30s' or '5m', got '%s'", $value)
         );
 
-        Duration::assertPositive('rampUp', $value);
+        DurationArgument::positive('rampUp', $value);
     }
 
     #[DataProvider('invalidProvider')]
@@ -107,6 +106,34 @@ class DurationTest extends TestCase
             sprintf("stopGrace must be a duration like '0s', '30s' or '5m', got '%s'", $value)
         );
 
-        Duration::assertNonNegative('stopGrace', $value);
+        DurationArgument::nonNegative('stopGrace', $value);
+    }
+
+    public function testDurationReturnsItsCanonicalString(): void
+    {
+        $this->assertSame('1h2m', DurationArgument::positive('duration', Duration::of(hours: 1, minutes: 2)));
+        $this->assertSame('1h2m', DurationArgument::nonNegative('duration', Duration::of(hours: 1, minutes: 2)));
+        $this->assertSame('0s', DurationArgument::nonNegative('duration', Duration::of()));
+    }
+
+    public function testZeroDurationFailsExactlyLikeTheZeroString(): void
+    {
+        $this->assertSame(
+            $this->messageOf(static fn () => DurationArgument::positive('x', '0s')),
+            $this->messageOf(static fn () => DurationArgument::positive('x', Duration::of()))
+        );
+    }
+
+    /**
+     * @param \Closure(): mixed $call
+     */
+    private function messageOf(\Closure $call): string
+    {
+        try {
+            $call();
+        } catch (VoltTestException $e) {
+            return $e->getMessage();
+        }
+        $this->fail('Expected a VoltTestException');
     }
 }

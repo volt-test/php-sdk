@@ -2,6 +2,8 @@
 
 namespace VoltTest\Load;
 
+use VoltTest\Duration;
+use VoltTest\DurationArgument;
 use VoltTest\Exceptions\VoltTestException;
 
 /**
@@ -11,6 +13,10 @@ use VoltTest\Exceptions\VoltTestException;
  */
 final readonly class Stages extends Load
 {
+    private ?string $rampDownGrace;
+
+    private ?string $stopGrace;
+
     /**
      * @internal Use Load::stages().
      *
@@ -20,8 +26,8 @@ final readonly class Stages extends Load
      */
     public function __construct(
         private ?int $initialVirtualUsers = null,
-        private ?string $rampDownGrace = null,
-        private ?string $stopGrace = null,
+        Duration|string|null $rampDownGrace = null,
+        Duration|string|null $stopGrace = null,
         private array $stages = [],
     ) {
         if ($initialVirtualUsers !== null && $initialVirtualUsers < 0) {
@@ -30,12 +36,12 @@ final readonly class Stages extends Load
                 $initialVirtualUsers
             ));
         }
-        if ($rampDownGrace !== null) {
-            Duration::assertNonNegative('Load::stages() rampDownGrace', $rampDownGrace);
-        }
-        if ($stopGrace !== null) {
-            Duration::assertNonNegative('Load::stages() stopGrace', $stopGrace);
-        }
+        $this->rampDownGrace = $rampDownGrace === null
+            ? null
+            : DurationArgument::nonNegative('Load::stages() rampDownGrace', $rampDownGrace);
+        $this->stopGrace = $stopGrace === null
+            ? null
+            : DurationArgument::nonNegative('Load::stages() stopGrace', $stopGrace);
     }
 
     /**
@@ -44,16 +50,17 @@ final readonly class Stages extends Load
      * Example: Load::stages()->rampTo(100, over: '2m')
      *
      * @param int $virtualUsers Virtual users at the end of the step, zero or more.
-     * @param string $over How long the step takes, greater than zero.
+     * @param Duration|string $over How long the step takes, greater than zero: a Duration or a Go
+     *                              duration string such as '30s'.
      *
      * @throws VoltTestException when an argument is out of range or not a valid duration
      */
-    public function rampTo(int $virtualUsers, string $over): self
+    public function rampTo(int $virtualUsers, Duration|string $over): self
     {
         if ($virtualUsers < 0) {
             throw new VoltTestException(sprintf('rampTo() virtualUsers must be 0 or more, got %d', $virtualUsers));
         }
-        Duration::assertPositive('rampTo() over', $over);
+        $over = DurationArgument::positive('rampTo() over', $over);
 
         return $this->withStage(new Stage($over, $virtualUsers));
     }
@@ -65,13 +72,14 @@ final readonly class Stages extends Load
      *
      * Example: Load::stages(initialVirtualUsers: 10)->hold('5m')
      *
-     * @param string $duration How long to hold, greater than zero.
+     * @param Duration|string $duration How long to hold, greater than zero: a Duration or a Go
+     *                                  duration string such as '30s'.
      *
      * @throws VoltTestException when the duration is not valid
      */
-    public function hold(string $duration): self
+    public function hold(Duration|string $duration): self
     {
-        Duration::assertPositive('hold() duration', $duration);
+        $duration = DurationArgument::positive('hold() duration', $duration);
 
         // 0 is a real count, so only a missing value falls back to the engine default of 1.
         $target = $this->stages === []
