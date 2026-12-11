@@ -61,7 +61,7 @@ class ConfigurationNameDescriptionTest extends TestCase
     public function testSetDescriptionAllowsEmptyString(): void
     {
         $this->config->setDescription('');
-        $this->assertEquals('', $this->config->toArray()['description']);
+        $this->assertArrayNotHasKey('description', $this->config->toArray());
     }
 
     public function testSetNameAndDescriptionTogether(): void

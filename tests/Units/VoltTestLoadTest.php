@@ -15,13 +15,13 @@ class VoltTestLoadTest extends TestCase
     private const EMPTY_MESSAGE = 'Load::stages() needs at least one rampTo() or hold() step. '
         . 'rampTo() and hold() return a new object, so use the value they return.';
 
-    private const BASE_KEYS = ['name', 'description', 'target', 'http_debug'];
+    private const BASE_KEYS = ['schema_version', 'name', 'description'];
 
     private VoltTest $voltTest;
 
     protected function setUp(): void
     {
-        $this->voltTest = new VoltTest('Load Test', 'Testing load');
+        $this->voltTest = VoltTest::create('Load Test', 'Testing load');
     }
 
     protected function tearDown(): void

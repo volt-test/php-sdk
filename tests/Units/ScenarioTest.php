@@ -23,7 +23,8 @@ class ScenarioTest extends TestCase
 
         $this->assertEquals('test-scenario', $scenarioArray['name']);
         $this->assertEquals('Test Description', $scenarioArray['description']);
-        $this->assertEquals(100, $scenarioArray['weight']);
+        $this->assertArrayNotHasKey('weight', $scenarioArray);
+        $this->assertNull($this->scenario->getWeight());
         $this->assertFalse($scenarioArray['auto_handle_cookies']);
         $this->assertIsArray($scenarioArray['steps']);
         $this->assertEmpty($scenarioArray['steps']);
@@ -34,6 +35,11 @@ class ScenarioTest extends TestCase
         $this->scenario->setWeight(50);
         $this->assertEquals(50, $this->scenario->getWeight());
         $this->assertEquals(50, $this->scenario->toArray()['weight']);
+    }
+
+    public function testGetName(): void
+    {
+        $this->assertSame('test-scenario', $this->scenario->getName());
     }
 
     public function testSetThinkTime(): void

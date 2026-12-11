@@ -3,8 +3,8 @@
 namespace Tests\Units;
 
 use PHPUnit\Framework\TestCase;
+use VoltTest\Exceptions\ConfigException;
 use VoltTest\Exceptions\ErrorHandler;
-use VoltTest\Exceptions\VoltTestException;
 use VoltTest\Load\Load;
 use VoltTest\ProcessManager;
 use VoltTest\TestResult;
@@ -16,7 +16,7 @@ class VoltTestTest extends TestCase
 
     protected function setUp(): void
     {
-        $this->voltTest = new VoltTest('Test Suite', 'Test Description');
+        $this->voltTest = VoltTest::create('Test Suite', 'Test Description');
     }
 
     protected function tearDown(): void
@@ -29,74 +29,50 @@ class VoltTestTest extends TestCase
     {
         $result = $this->voltTest
             ->load(Load::constant(virtualUsers: 10, duration: '1m', rampUp: '10s'))
-            ->setTarget('30s');
+            ->http(idleTimeout: '30s');
 
         $this->assertInstanceOf(VoltTest::class, $result);
     }
 
-    public function testSetHttpDebug(): void
+    public function testHttpDebug(): void
     {
-        $this->voltTest->setHttpDebug(true);
-        $this->assertTrue($this->getPrivateProperty($this->voltTest, 'config')->toArray()['http_debug']);
+        $this->voltTest->http(debug: true);
+        $this->assertTrue($this->voltTest->toArray()['http_debug']);
     }
 
     public function testInvalidTarget(): void
     {
-        $this->expectException(VoltTestException::class);
-        $this->voltTest->setTarget('invalid-url');
+        $this->expectException(ConfigException::class);
+        $this->voltTest->target('invalid-url');
     }
 
-    public function testTargetSetsUrlAndIdleTimeout(): void
+    public function testTargetSetsUrlAndBaseUrl(): void
     {
-        $result = $this->voltTest->target('https://api.example.com', '10s');
+        $result = $this->voltTest->target('https://api.example.com')->http(idleTimeout: '10s');
 
         $this->assertInstanceOf(VoltTest::class, $result);
-        $config = $this->getPrivateProperty($this->voltTest, 'config')->toArray();
-        $this->assertEquals('https://api.example.com', $config['target']['url']);
-        $this->assertEquals('10s', $config['target']['idle_timeout']);
-    }
-
-    public function testTargetWithDefaultIdleTimeout(): void
-    {
-        $this->voltTest->target('https://api.example.com');
-
-        $config = $this->getPrivateProperty($this->voltTest, 'config')->toArray();
-        $this->assertEquals('https://api.example.com', $config['target']['url']);
-        $this->assertEquals('30s', $config['target']['idle_timeout']);
+        $this->assertSame([
+            'url' => 'https://api.example.com',
+            'idle_timeout' => '10s',
+            'base_url' => 'https://api.example.com',
+        ], $this->voltTest->toArray()['target']);
     }
 
     public function testTargetWithInvalidUrl(): void
     {
-        $this->expectException(VoltTestException::class);
+        $this->expectException(ConfigException::class);
         $this->voltTest->target('not-a-url');
     }
 
-    public function testSetIdleTimeout(): void
+    public function testHttpIdleTimeoutInvalid(): void
     {
-        $result = $this->voltTest->setIdleTimeout('15s');
-
-        $this->assertInstanceOf(VoltTest::class, $result);
-        $config = $this->getPrivateProperty($this->voltTest, 'config')->toArray();
-        $this->assertEquals('15s', $config['target']['idle_timeout']);
-    }
-
-    public function testSetIdleTimeoutInvalid(): void
-    {
-        $this->expectException(VoltTestException::class);
-        $this->voltTest->setIdleTimeout('invalid');
-    }
-
-    public function testSetTargetDelegatesToSetIdleTimeout(): void
-    {
-        $this->voltTest->setTarget('20s');
-
-        $config = $this->getPrivateProperty($this->voltTest, 'config')->toArray();
-        $this->assertEquals('20s', $config['target']['idle_timeout']);
+        $this->expectException(ConfigException::class);
+        $this->voltTest->http(idleTimeout: 'invalid');
     }
 
     public function testScenarioCreation(): void
     {
-        $scenario = $this->voltTest->scenario('Login Flow', 'Test login functionality');
+        $scenario = $this->voltTest->scenario('Login Flow', description: 'Test login functionality');
 
         $scenario->step('Login')
             ->post('http://example.com/login', '{"username": "test", "password": "test"}')
@@ -119,7 +95,7 @@ class VoltTestTest extends TestCase
         // Configure test
         $this->voltTest
             ->load(Load::constant(virtualUsers: 1, duration: '1s'))
-            ->setTarget('40s');
+            ->http(idleTimeout: '40s');
 
         // Add a scenario
         $this->voltTest->scenario('Simple Test')

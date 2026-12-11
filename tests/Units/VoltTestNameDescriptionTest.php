@@ -13,7 +13,7 @@ class VoltTestNameDescriptionTest extends TestCase
 
     public function setUp(): void
     {
-        $this->test = new VoltTest('Original Name', 'Original Description');
+        $this->test = VoltTest::create('Original Name', 'Original Description');
     }
 
     protected function tearDown(): void

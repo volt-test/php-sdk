@@ -6,6 +6,7 @@ use VoltTest\Exceptions\AuthenticationException;
 use VoltTest\Exceptions\CloudConnectionException;
 use VoltTest\Exceptions\CloudException;
 use VoltTest\Exceptions\CloudTimeoutException;
+use VoltTest\Exceptions\ConfigException;
 use VoltTest\Exceptions\ErrorHandler;
 use VoltTest\Exceptions\PlanLimitException;
 use VoltTest\Exceptions\RunFailedException;
@@ -16,9 +17,22 @@ class VoltTest
 {
     private Configuration $config;
 
+    // Top-level keys fromJson() reads; any other key is refused.
+    private const IMPORT_KEYS = [
+        'schema_version', 'name', 'description', 'virtual_users', 'duration', 'ramp_up', 'stages',
+        'initial_virtual_users', 'ramp_down_grace', 'stop_grace', 'http_timeout', 'http_debug', 'target',
+        'expected_statuses', 'thresholds', 'scenarios',
+    ];
+
+    private const IMPORT_TARGET_KEYS = ['url', 'idle_timeout', 'base_url'];
+
+    /** @var list<Scenario|ImportedScenario> In the order they were added; fromJson() scenarios come first. */
     private array $scenarios = [];
 
-    private ProcessManager $processManager;
+    // Created by the first run(), so building a test never looks up or downloads the engine.
+    private ?ProcessManager $processManager = null;
+
+    private ?Engine $engine = null;
 
     private ?string $cloudApiKey = null;
 
@@ -27,11 +41,120 @@ class VoltTest
     /** @var callable|null */
     private $onConflictPrompt = null;
 
-    public function __construct(string $name, string $description = '')
+    private function __construct(string $name, string $description)
     {
         ErrorHandler::register();
         $this->config = new Configuration($name, $description);
-        $this->processManager = new ProcessManager(Platform::getBinaryPath());
+    }
+
+    /**
+     * Starts a test definition.
+     *
+     * Example: $test = VoltTest::create('Checkout', 'Peak traffic on the cart');
+     *
+     * @throws ConfigException when the name is blank
+     */
+    public static function create(string $name, string $description = ''): self
+    {
+        if (trim($name) === '') {
+            throw new ConfigException('name must not be blank: pass the test name to VoltTest::create()');
+        }
+
+        return new self($name, $description);
+    }
+
+    /**
+     * Reads a test definition written by toJson() or another schema_version "2.0" tool.
+     *
+     * Scenarios are kept exactly as written and are not checked here. Not supported yet: the
+     * top-level load, http, tls, cookies, vars and region_config keys, object thresholds,
+     * scenario-only load, zero http_timeout or target.idle_timeout, and in scenarios any
+     * body_json or non-integer number.
+     *
+     * Example: $test = VoltTest::fromJson(file_get_contents('checkout.json'));
+     *
+     * @throws ConfigException naming the JSON key when the definition can't be read or isn't supported
+     */
+    public static function fromJson(string $json): self
+    {
+        try {
+            $decoded = json_decode($json, false, 512, JSON_THROW_ON_ERROR);
+        } catch (\JsonException $e) {
+            throw new ConfigException('fromJson(): not valid JSON: ' . $e->getMessage(), 0, $e);
+        }
+        if (! $decoded instanceof \stdClass) {
+            throw new ConfigException('fromJson(): the definition must be a JSON object, got ' . get_debug_type($decoded));
+        }
+
+        $fields = get_object_vars($decoded);
+        foreach (array_keys($fields) as $key) {
+            if (! in_array($key, self::IMPORT_KEYS, true)) {
+                throw new ConfigException(sprintf("fromJson() does not support the top-level key '%s' yet", $key));
+            }
+        }
+
+        $version = $fields['schema_version'] ?? null;
+        if ($version !== Configuration::SCHEMA_VERSION) {
+            throw new ConfigException(sprintf(
+                'fromJson(): schema_version must be the string "%s", got %s',
+                Configuration::SCHEMA_VERSION,
+                self::describe($version)
+            ));
+        }
+
+        $name = $fields['name'] ?? null;
+        if (! is_string($name) || trim($name) === '') {
+            throw new ConfigException('fromJson(): name must be a non-blank string, got ' . self::describe($name));
+        }
+        $test = new self($name, self::importString($fields, 'description') ?? '');
+        $test->config->setLoad(self::importLoad($fields));
+
+        $httpTimeout = self::importString($fields, 'http_timeout');
+        if ($httpTimeout !== null) {
+            $test->config->setHttp(timeout: self::importDuration('http_timeout', $httpTimeout, positive: true));
+        }
+        if (array_key_exists('http_debug', $fields)) {
+            if (! is_bool($fields['http_debug'])) {
+                throw new ConfigException('fromJson(): http_debug must be true or false, got ' . self::describe($fields['http_debug']));
+            }
+            if ($fields['http_debug']) {
+                $test->config->setHttp(debug: true);
+            }
+        }
+
+        if (array_key_exists('target', $fields)) {
+            self::importTarget($test->config, $fields['target']);
+        }
+
+        if (array_key_exists('expected_statuses', $fields)) {
+            $statuses = $fields['expected_statuses'];
+            if (! is_array($statuses)) {
+                throw new ConfigException('fromJson(): expected_statuses must be a list of status codes, got ' . self::describe($statuses));
+            }
+            $test->config->setExpectedStatuses($statuses);
+        }
+
+        if (array_key_exists('thresholds', $fields)) {
+            $thresholds = $fields['thresholds'];
+            if (! is_array($thresholds)) {
+                throw new ConfigException('fromJson(): thresholds must be a list of strings, got ' . self::describe($thresholds));
+            }
+            foreach ($thresholds as $i => $threshold) {
+                if ($threshold instanceof \stdClass) {
+                    throw new ConfigException(sprintf(
+                        'fromJson() does not support object thresholds yet (thresholds[%d]); write it as a string such as \'p95 < 500ms\'',
+                        $i
+                    ));
+                }
+            }
+            $test->config->setThresholds($thresholds);
+        }
+
+        if (array_key_exists('scenarios', $fields)) {
+            $test->scenarios = self::importScenarios($fields['scenarios']);
+        }
+
+        return $test;
     }
 
     /**
@@ -49,38 +172,87 @@ class VoltTest
     }
 
     /**
-     * Set the HTTP request timeout (per-request)
-     * @param string $timeout e.g. "60s", "2m" — default is 30s
-     * @return $this
-     * @throws VoltTestException
+     * Sets the base URL that step URLs starting with "/" are appended to; a later call replaces it.
+     *
+     * Example: $test->target('https://api.example.com') or $test->target('${BASE_URL}')
+     *
+     * @param string $baseUrl An absolute http(s) URL, or a value starting with ${, without a query
+     *                        string or fragment. An absolute URL is also the target URL shown in reports.
+     *
+     * @throws ConfigException naming target.base_url when the value is not accepted
      */
-    public function setHttpTimeout(string $timeout): self
+    public function target(string $baseUrl): self
     {
-        if (! preg_match('/^\d+[smh]$/', $timeout)) {
-            throw new VoltTestException('Invalid HTTP timeout format. Use <number>[s|m|h]');
-        }
-        $this->config->setHttpTimeout($timeout);
-
-        return $this;
-    }
-
-    public function setHttpDebug(bool $httpDebug): self
-    {
-        $this->config->setHttpDebug($httpDebug);
+        $this->config->setBaseUrl($baseUrl);
 
         return $this;
     }
 
     /**
-     * Set region distribution for cloud execution.
+     * Sets HTTP options. Only the arguments given change anything.
      *
-     * @param array<string, int> $regions Region code => weight (e.g., ['us-east-1' => 60, 'eu-west-1' => 40])
-     * @return $this
-     * @throws VoltTestException
+     * Example: $test->http(timeout: '10s', idleTimeout: Duration::seconds(30), debug: true)
+     *
+     * @param Duration|string|null $timeout Timeout of each request, greater than zero (engine default '30s').
+     * @param Duration|string|null $idleTimeout How long an idle keep-alive connection stays open, greater
+     *                                          than zero (engine default '30s').
+     * @param bool|null $debug Log request and response details.
+     *
+     * @throws ConfigException when a timeout is not a duration greater than zero
      */
-    public function regions(array $regions): self
+    public function http(
+        Duration|string|null $timeout = null,
+        Duration|string|null $idleTimeout = null,
+        ?bool $debug = null,
+    ): self {
+        $this->config->setHttp($timeout, $idleTimeout, $debug);
+
+        return $this;
+    }
+
+    /**
+     * Sets the HTTP status codes that count as a successful request for steps without a status
+     * check. An empty list clears it; a later call replaces it.
+     *
+     * Example: $test->expectedStatuses([200, 201, 302])
+     *
+     * @param array<array-key, mixed> $statuses A list of ints from 100 to 599.
+     *
+     * @throws ConfigException naming expected_statuses[i] when an entry is not a status code
+     */
+    public function expectedStatuses(array $statuses): self
     {
-        $this->config->setRegions($regions);
+        $this->config->setExpectedStatuses($statuses);
+
+        return $this;
+    }
+
+    /**
+     * Sets pass/fail rules for the whole test. An empty list clears them; a later call replaces them.
+     *
+     * Example: $test->thresholds(['p95 < 500ms', 'error_rate < 1%'])
+     *
+     * @param array<array-key, mixed> $thresholds A list of non-blank threshold expressions.
+     *
+     * @throws ConfigException naming thresholds[i] when an entry is not a non-blank string
+     */
+    public function thresholds(array $thresholds): self
+    {
+        $this->config->setThresholds($thresholds);
+
+        return $this;
+    }
+
+    /**
+     * Sets the engine binary run() starts; a later call replaces it. Without it, run() uses the
+     * engine the SDK installs.
+     *
+     * Example: $test->engine(Engine::at('/usr/local/bin/volt-test'))
+     */
+    public function engine(Engine $engine): self
+    {
+        $this->engine = $engine;
+        $this->processManager = null;
 
         return $this;
     }
@@ -97,47 +269,6 @@ class VoltTest
         $this->config->setDescription($description);
 
         return $this;
-    }
-
-    /**
-     * Set the target URL and idle timeout.
-     *
-     * @param string $url The base URL of the target (e.g. "https://api.example.com")
-     * @param string $idleTimeout Default is 30s. Example: 1s, 1m, 1h
-     * @return $this
-     * @throws VoltTestException
-     */
-    public function target(string $url, string $idleTimeout = '30s'): self
-    {
-        $this->config->setTargetUrl($url);
-        $this->config->setIdleTimeout($idleTimeout);
-
-        return $this;
-    }
-
-    /**
-     * Set the idle timeout for the target.
-     *
-     * @param string $idleTimeout Default is 30s. Example: 1s, 1m, 1h
-     * @return $this
-     * @throws VoltTestException
-     */
-    public function setIdleTimeout(string $idleTimeout): self
-    {
-        if (! preg_match('/^\d+[smh]$/', $idleTimeout)) {
-            throw new VoltTestException('Invalid idle timeout format. Use <number>[s|m|h]');
-        }
-        $this->config->setIdleTimeout($idleTimeout);
-
-        return $this;
-    }
-
-    /**
-     * @deprecated Use target() or setIdleTimeout() instead
-     */
-    public function setTarget(string $idleTimeout): self
-    {
-        return $this->setIdleTimeout($idleTimeout);
     }
 
     /**
@@ -181,24 +312,76 @@ class VoltTest
         return $this;
     }
 
-    public function scenario(string $name, string $description = ''): Scenario
+    /**
+     * Adds a scenario. Give every scenario a weight, or none: with no weights, each scenario
+     * is equally likely.
+     *
+     * Example: $test->scenario('Browse', weight: 70); $test->scenario('Buy', weight: 30);
+     *
+     * @param int|null $weight Relative chance that a virtual user runs this scenario, at least 1.
+     *
+     * @throws ConfigException when the weight is below 1
+     */
+    public function scenario(string $name, ?int $weight = null, string $description = ''): Scenario
     {
+        if ($weight !== null && $weight < 1) {
+            throw new ConfigException(sprintf(
+                "scenario('%s') weight must be 1 or more, got %d; leave it out for no weight",
+                $name,
+                $weight
+            ));
+        }
         $scenario = new Scenario($name, $description);
+        if ($weight !== null) {
+            $scenario->setWeight($weight);
+        }
         $this->scenarios[] = $scenario;
 
         return $scenario;
     }
 
+    /**
+     * The test definition, schema_version "2.0". Keys that are not set are left out.
+     * Scenarios read by fromJson() are their decoded stdClass trees, so empty JSON objects stay objects.
+     *
+     * @return array<string, mixed>
+     *
+     * @throws ConfigException when some scenarios have a weight and others don't
+     * @throws VoltTestException when a scenario or the load can't be written
+     */
+    public function toArray(): array
+    {
+        return $this->withScenarios($this->config->toArray());
+    }
+
+    /**
+     * The test definition as pretty-printed JSON.
+     *
+     * @throws ConfigException when some scenarios have a weight and others don't, or the
+     *                         definition can't be encoded (e.g. invalid UTF-8)
+     * @throws VoltTestException when a scenario or the load can't be written
+     */
+    public function toJson(): string
+    {
+        try {
+            return json_encode(
+                $this->toArray(),
+                JSON_THROW_ON_ERROR | JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE | JSON_PRETTY_PRINT
+            );
+        } catch (\JsonException $e) {
+            throw new ConfigException('The test definition cannot be encoded as JSON: ' . $e->getMessage(), 0, $e);
+        }
+    }
+
     public function run(bool $streamOutput = false): TestResult|CloudRun|null
     {
-        if ($this->config->hasRegions() && $this->cloudApiKey === null) {
-            throw new VoltTestException('Region distribution requires cloud execution mode. Call cloud() before run().');
-        }
-
-        $config = $this->prepareConfig();
+        // Built first, so an invalid test fails before the engine is looked up or started.
+        $config = $this->runPayload();
+        $processManager = $this->processManager
+            ??= new ProcessManager($this->engine !== null ? $this->engine->binaryPath() : Platform::getBinaryPath());
 
         if ($this->cloudApiKey !== null) {
-            $output = $this->processManager->executeCloud($config);
+            $output = $processManager->executeCloud($config);
 
             $data = json_decode($output, true);
             if (is_array($data) && isset($data['conflict']) && $data['conflict'] === true) {
@@ -215,13 +398,13 @@ class VoltTest
                     $config['skip_lookup'] = true;
                 }
 
-                $output = $this->processManager->executeCloud($config);
+                $output = $processManager->executeCloud($config);
             }
 
             return $this->parseCloudResult($output);
         }
 
-        $output = $this->processManager->execute($config, $streamOutput);
+        $output = $processManager->execute($config, $streamOutput);
 
         return new TestResult($output);
     }
@@ -330,23 +513,287 @@ class VoltTest
         };
     }
 
-    private function prepareConfig(): array
+    /**
+     * The stdin payload of a run: the definition with the target defaults the engine needs,
+     * plus the cloud keys of a cloud run.
+     *
+     * @return array<string, mixed>
+     *
+     * @throws ConfigException when some scenarios have a weight and others don't
+     * @throws VoltTestException when a scenario or the load can't be written
+     */
+    private function runPayload(): array
     {
-        $config = $this->config->toArray();
-        $config['scenarios'] = array_map(function (Scenario $scenario) {
-            return $scenario->toArray();
-        }, $this->scenarios);
-
-        $config['weights'] = array_map(function (Scenario $scenario) {
-            return $scenario->getWeight();
-        }, $this->scenarios);
+        $payload = $this->withScenarios($this->config->toRunArray());
 
         if ($this->cloudApiKey !== null) {
-            $config['cloud'] = true;
-            $config['api_key'] = $this->cloudApiKey;
-            $config['cloud_timeout'] = $this->cloudTimeout;
+            $payload['cloud'] = true;
+            $payload['api_key'] = $this->cloudApiKey;
+            $payload['cloud_timeout'] = $this->cloudTimeout;
         }
 
-        return $config;
+        return $payload;
+    }
+
+    /**
+     * @param array<string, mixed> $testLevel
+     *
+     * @return array<string, mixed>
+     *
+     * @throws ConfigException when some scenarios have a weight and others don't
+     * @throws VoltTestException when a scenario can't be written
+     */
+    private function withScenarios(array $testLevel): array
+    {
+        $this->checkWeights();
+        $testLevel['scenarios'] = array_map(
+            static fn (Scenario|ImportedScenario $scenario): array|\stdClass => $scenario instanceof Scenario
+                ? $scenario->toArray()
+                : $scenario->definition(),
+            $this->scenarios
+        );
+
+        return $testLevel;
+    }
+
+    /**
+     * Counts only scenarios added with scenario(); fromJson() scenarios are kept as written.
+     *
+     * @throws ConfigException when some scenarios have a weight and others don't
+     */
+    private function checkWeights(): void
+    {
+        $built = array_filter($this->scenarios, static fn (Scenario|ImportedScenario $s): bool => $s instanceof Scenario);
+        $unweighted = [];
+        foreach ($built as $scenario) {
+            $weight = $scenario->getWeight();
+            if ($weight === null || $weight <= 0) {
+                $unweighted[] = "'" . $scenario->getName() . "'";
+            }
+        }
+
+        if ($unweighted !== [] && count($unweighted) < count($built)) {
+            throw new ConfigException(sprintf(
+                'Give every scenario a weight, or none. These scenarios have no weight: %s',
+                implode(', ', $unweighted)
+            ));
+        }
+    }
+
+    /**
+     * @param array<array-key, mixed> $fields
+     *
+     * @throws ConfigException when the load keys don't form one constant or staged load
+     */
+    private static function importLoad(array $fields): Load
+    {
+        $virtualUsers = $fields['virtual_users'] ?? 0;
+        if (! is_int($virtualUsers) || $virtualUsers < 0) {
+            throw new ConfigException('fromJson(): virtual_users must be an integer of 0 or more, got ' . self::describe($virtualUsers));
+        }
+        $stages = $fields['stages'] ?? [];
+        if (! is_array($stages) || ! array_is_list($stages)) {
+            throw new ConfigException('fromJson(): stages must be a list, got ' . self::describe($stages));
+        }
+        $duration = self::importString($fields, 'duration');
+        $rampUp = self::importString($fields, 'ramp_up');
+        $stopGrace = self::importString($fields, 'stop_grace');
+        $rampDownGrace = self::importString($fields, 'ramp_down_grace');
+        $hasInitial = array_key_exists('initial_virtual_users', $fields);
+        $initial = $fields['initial_virtual_users'] ?? null;
+        if ($hasInitial && (! is_int($initial) || $initial < 0)) {
+            throw new ConfigException('fromJson(): initial_virtual_users must be an integer of 0 or more, got ' . self::describe($initial));
+        }
+
+        if ($stages !== []) {
+            foreach (['virtual_users' => $virtualUsers > 0, 'duration' => $duration !== null, 'ramp_up' => $rampUp !== null] as $key => $set) {
+                if ($set) {
+                    throw new ConfigException(sprintf('fromJson(): %s can\'t be used with stages; leave it out or use a constant load without stages', $key));
+                }
+            }
+            $load = Load::stages(
+                is_int($initial) ? $initial : null,
+                $rampDownGrace === null ? null : self::importDuration('ramp_down_grace', $rampDownGrace, positive: false),
+                $stopGrace === null ? null : self::importDuration('stop_grace', $stopGrace, positive: false),
+            );
+            foreach ($stages as $i => $stage) {
+                [$stageDuration, $target] = self::importStage($i, $stage);
+                $load = $load->rampTo($target, over: $stageDuration);
+            }
+
+            return $load;
+        }
+
+        if ($virtualUsers > 0) {
+            if ($hasInitial) {
+                throw new ConfigException('fromJson(): initial_virtual_users needs stages; leave it out of a constant load');
+            }
+            if ($rampDownGrace !== null) {
+                throw new ConfigException('fromJson(): ramp_down_grace needs stages; leave it out of a constant load');
+            }
+
+            return Load::constant(
+                $virtualUsers,
+                $duration === null ? null : self::importDuration('duration', $duration, positive: true),
+                $rampUp === null ? null : self::importDuration('ramp_up', $rampUp, positive: false),
+                $stopGrace === null ? null : self::importDuration('stop_grace', $stopGrace, positive: false),
+            );
+        }
+
+        throw new ConfigException(
+            'fromJson(): virtual_users or stages is needed; fromJson() does not support load set only per scenario yet'
+        );
+    }
+
+    /**
+     * @return array{string, int}
+     *
+     * @throws ConfigException naming stages[i] or its key when the stage can't be read
+     */
+    private static function importStage(int $i, mixed $stage): array
+    {
+        if (! $stage instanceof \stdClass) {
+            throw new ConfigException(sprintf('fromJson(): stages[%d] must be an object, got %s', $i, self::describe($stage)));
+        }
+        $keys = get_object_vars($stage);
+        foreach (array_keys($keys) as $key) {
+            if ($key !== 'duration' && $key !== 'target') {
+                throw new ConfigException(sprintf("fromJson() does not support stages[%d].%s yet", $i, $key));
+            }
+        }
+        $duration = $keys['duration'] ?? null;
+        if (! is_string($duration)) {
+            throw new ConfigException(sprintf('fromJson(): stages[%d].duration must be a string, got %s', $i, self::describe($duration)));
+        }
+        $target = $keys['target'] ?? null;
+        if (! is_int($target) || $target < 0) {
+            throw new ConfigException(sprintf('fromJson(): stages[%d].target must be an integer of 0 or more, got %s', $i, self::describe($target)));
+        }
+
+        return [self::importDuration(sprintf('stages[%d].duration', $i), $duration, positive: true), $target];
+    }
+
+    /**
+     * @throws ConfigException when target is not an object of url, idle_timeout and base_url strings
+     */
+    private static function importTarget(Configuration $config, mixed $target): void
+    {
+        if (! $target instanceof \stdClass) {
+            throw new ConfigException('fromJson(): target must be an object, got ' . self::describe($target));
+        }
+        $keys = get_object_vars($target);
+        foreach (array_keys($keys) as $key) {
+            if (! in_array($key, self::IMPORT_TARGET_KEYS, true)) {
+                throw new ConfigException(sprintf("fromJson() does not support target.%s yet", $key));
+            }
+        }
+        $url = self::importString($keys, 'url', 'target.');
+        if ($url !== null) {
+            $config->restoreTargetUrl($url);
+        }
+        $idleTimeout = self::importString($keys, 'idle_timeout', 'target.');
+        if ($idleTimeout !== null) {
+            $config->restoreIdleTimeout(self::importDuration('target.idle_timeout', $idleTimeout, positive: true));
+        }
+        $baseUrl = self::importString($keys, 'base_url', 'target.');
+        if ($baseUrl !== null) {
+            $config->restoreBaseUrl($baseUrl);
+        }
+    }
+
+    /**
+     * @return list<ImportedScenario>
+     *
+     * @throws ConfigException naming the path of the first value fromJson() can't keep
+     */
+    private static function importScenarios(mixed $scenarios): array
+    {
+        if (! is_array($scenarios) || ! array_is_list($scenarios)) {
+            throw new ConfigException('fromJson(): scenarios must be a list, got ' . self::describe($scenarios));
+        }
+        $imported = [];
+        foreach ($scenarios as $i => $scenario) {
+            $path = sprintf('scenarios[%d]', $i);
+            if (! $scenario instanceof \stdClass) {
+                throw new ConfigException(sprintf('fromJson(): %s must be an object, got %s', $path, self::describe($scenario)));
+            }
+            $name = $scenario->name ?? null;
+            if (! is_string($name) || trim($name) === '') {
+                throw new ConfigException(sprintf('fromJson(): %s.name must be a non-blank string, got %s', $path, self::describe($name)));
+            }
+            self::checkKeepable($scenario, $path);
+            $imported[] = new ImportedScenario($name, $scenario);
+        }
+
+        return $imported;
+    }
+
+    /**
+     * Refuses what json_encode() would not write back as read: body_json (kept as raw text by the
+     * contract) and floats (number literals such as 1.50 or 1e3 would change).
+     *
+     * @throws ConfigException naming the full path
+     */
+    private static function checkKeepable(mixed $value, string $path): void
+    {
+        if (is_float($value)) {
+            throw new ConfigException(sprintf(
+                'fromJson() can\'t keep the number at %s yet; only integers within 64 bits are supported in scenarios',
+                $path
+            ));
+        }
+        if ($value instanceof \stdClass) {
+            foreach (get_object_vars($value) as $key => $child) {
+                $childPath = $path . '.' . $key;
+                if ($key === 'body_json') {
+                    throw new ConfigException(sprintf('fromJson() can\'t keep %s yet; use body with a JSON string', $childPath));
+                }
+                self::checkKeepable($child, $childPath);
+            }
+
+            return;
+        }
+        if (is_array($value)) {
+            foreach ($value as $i => $child) {
+                self::checkKeepable($child, sprintf('%s[%d]', $path, $i));
+            }
+        }
+    }
+
+    /**
+     * A string field, or null when it is absent or "" (the zero value means not set).
+     *
+     * @param array<array-key, mixed> $fields
+     *
+     * @throws ConfigException when the value is not a string
+     */
+    private static function importString(array $fields, string $key, string $prefix = ''): ?string
+    {
+        if (! array_key_exists($key, $fields)) {
+            return null;
+        }
+        $value = $fields[$key];
+        if (! is_string($value)) {
+            throw new ConfigException(sprintf('fromJson(): %s%s must be a string, got %s', $prefix, $key, self::describe($value)));
+        }
+
+        return $value === '' ? null : $value;
+    }
+
+    /**
+     * @throws ConfigException naming the key when the value is not a valid duration
+     */
+    private static function importDuration(string $key, string $value, bool $positive): string
+    {
+        try {
+            return $positive ? DurationArgument::positive($key, $value) : DurationArgument::nonNegative($key, $value);
+        } catch (VoltTestException $e) {
+            throw new ConfigException('fromJson(): ' . $e->getMessage(), 0, $e);
+        }
+    }
+
+    private static function describe(mixed $value): string
+    {
+        return is_scalar($value) ? var_export($value, true) : get_debug_type($value);
     }
 }

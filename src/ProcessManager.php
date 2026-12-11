@@ -141,17 +141,15 @@ class ProcessManager
     protected function openProcess(): array
     {
         $pipes = [];
+        // The array form execs the binary directly, so no shell splits or expands the path.
         $process = proc_open(
-            $this->binaryPath,
+            [$this->binaryPath],
             [
                 0 => ['pipe', 'r'],
                 1 => ['pipe', 'w'],
                 2 => ['pipe', 'w'],
             ],
-            $pipes,
-            null,
-            null,
-            ['bypass_shell' => true]
+            $pipes
         );
 
         if (! is_resource($process)) {

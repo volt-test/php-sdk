@@ -5,7 +5,7 @@ namespace Tests\Units;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
 use VoltTest\Configuration;
-use VoltTest\Exceptions\VoltTestException;
+use VoltTest\Exceptions\ConfigException;
 use VoltTest\Load\Load;
 
 class ConfigurationTest extends TestCase
@@ -19,198 +19,179 @@ class ConfigurationTest extends TestCase
 
     public function testConstructorAndDefaults(): void
     {
-        $configArray = $this->config->toArray();
-
-        $this->assertEquals('Test', $configArray['name']);
-        $this->assertEquals('Test Description', $configArray['description']);
-        $this->assertEquals(1, $configArray['virtual_users']);
-        $this->assertArrayNotHasKey('duration', $configArray);
-        $this->assertArrayNotHasKey('ramp_up', $configArray);
-        $this->assertArrayNotHasKey('stages', $configArray);
-        $this->assertFalse($configArray['http_debug']);
-        $this->assertEquals([
-            'url' => 'https://example.com',
-            'idle_timeout' => '30s',
-        ], $configArray['target']);
+        $this->assertSame([
+            'schema_version' => '2.0',
+            'name' => 'Test',
+            'description' => 'Test Description',
+            'virtual_users' => 1,
+        ], $this->config->toArray());
     }
 
-    public function testEmptyDescription(): void
+    public function testEmptyDescriptionIsLeftOut(): void
     {
         $config = new Configuration('Test');
-        $this->assertEquals('', $config->toArray()['description']);
+        $this->assertArrayNotHasKey('description', $config->toArray());
     }
 
-    #[DataProvider('validTargetProvider')]
-    public function testSetValidTarget(string $timeout): void
+    public function testRunArrayAddsTargetDefaults(): void
     {
-        $this->config->setTarget($timeout);
-
-        $configArray = $this->config->toArray();
-        $expectedTarget = [
-            'url' => 'https://example.com',
-            'idle_timeout' => $timeout,
-        ];
-
-        $this->assertEquals($expectedTarget, $configArray['target']);
+        $this->assertSame([
+            'schema_version' => '2.0',
+            'name' => 'Test',
+            'description' => 'Test Description',
+            'virtual_users' => 1,
+            'target' => ['url' => 'https://example.com', 'idle_timeout' => '30s'],
+        ], $this->config->toRunArray());
     }
 
-    public static function validTargetProvider(): array
+    public function testRunArrayKeepsSetTarget(): void
     {
-        return [
-            ['30s'],
-            ['1s'],
-            ['1m'],
-            ['60s'],
-            ['1m'],
-            ['2h'],
-        ];
+        $this->config->setBaseUrl('${BASE}')->setHttp(idleTimeout: '5s');
+
+        $this->assertSame(
+            ['url' => 'https://example.com', 'idle_timeout' => '5s', 'base_url' => '${BASE}'],
+            $this->config->toRunArray()['target']
+        );
+        $this->assertSame(['idle_timeout' => '5s', 'base_url' => '${BASE}'], $this->config->toArray()['target']);
     }
 
-    #[DataProvider('invalidTargetUrlProvider')]
-    public function testSetInvalidTargetUrl(string $url): void
+    #[DataProvider('validBaseUrlProvider')]
+    public function testSetValidBaseUrl(string $url, bool $absolute): void
     {
-        $this->expectException(VoltTestException::class);
-        $this->config->setTarget($url);
+        $this->config->setBaseUrl($url);
+
+        $expected = $absolute ? ['url' => $url, 'base_url' => $url] : ['base_url' => $url];
+        $this->assertSame($expected, $this->config->toArray()['target']);
     }
 
-    public static function invalidTargetUrlProvider(): array
-    {
-        return [
-            [''],
-            ['not-a-url'],
-            ['ftp://example.com'],
-            ['example.com'],
-            ['http://'],
-            ['https://'],
-        ];
-    }
-
-    #[DataProvider('invalidTargetTimeoutProvider')]
-    public function testSetInvalidTargetTimeout(string $timeout): void
-    {
-        $this->expectException(VoltTestException::class);
-        $this->config->setTarget($timeout);
-    }
-
-    public static function invalidTargetTimeoutProvider(): array
+    /**
+     * @return array<string, array{string, bool}>
+     */
+    public static function validBaseUrlProvider(): array
     {
         return [
-            [''],
-            ['1'],
-            ['s'],
-            ['1x'],
-            ['30min'],
-            ['1hour'],
-            ['-1s'],
-            ['1.5h'],
+            'https' => ['https://example.com', true],
+            'port' => ['http://localhost:8000', true],
+            'path' => ['https://api.example.com/v1', true],
+            'ip' => ['http://192.168.1.1:3000', true],
+            'upper-case scheme' => ['HTTPS://example.com', true],
+            'variable' => ['${BASE_URL}', false],
+            'variable with path' => ['${HOST}/api', false],
         ];
     }
 
-    #[DataProvider('validTargetUrlProvider')]
-    public function testSetValidTargetUrl(string $url): void
+    #[DataProvider('invalidBaseUrlProvider')]
+    public function testSetInvalidBaseUrlThrows(string $url): void
     {
-        $this->config->setTargetUrl($url);
+        $this->expectException(ConfigException::class);
+        $this->expectExceptionMessage("target.base_url must");
 
-        $configArray = $this->config->toArray();
-        $this->assertEquals($url, $configArray['target']['url']);
+        $this->config->setBaseUrl($url);
     }
 
-    public static function validTargetUrlProvider(): array
+    /**
+     * @return array<string, array{string}>
+     */
+    public static function invalidBaseUrlProvider(): array
     {
         return [
-            ['https://example.com'],
-            ['http://localhost:8000'],
-            ['https://api.example.com'],
-            ['http://192.168.1.1:3000'],
-            ['https://sub.domain.example.com'],
+            'empty' => [''],
+            'no scheme' => ['not-a-url'],
+            'ftp' => ['ftp://example.com'],
+            'bare host' => ['example.com'],
+            'no host http' => ['http://'],
+            'no host https' => ['https://'],
+            'query' => ['https://example.com/?q=1'],
+            'fragment' => ['https://example.com/#top'],
+            'dollar without brace' => ['$BASE'],
         ];
     }
 
-    #[DataProvider('invalidTargetUrlSetProvider')]
-    public function testSetInvalidTargetUrlThrowsException(string $url): void
+    public function testRefusedBaseUrlKeepsEarlierTarget(): void
     {
-        $this->expectException(VoltTestException::class);
-        $this->config->setTargetUrl($url);
-    }
+        $this->config->setBaseUrl('https://example.com');
 
-    public static function invalidTargetUrlSetProvider(): array
-    {
-        return [
-            [''],
-            ['not-a-url'],
-            ['ftp://example.com'],
-            ['example.com'],
-        ];
+        try {
+            $this->config->setBaseUrl('ftp://example.com');
+            $this->fail('setBaseUrl() accepted ftp://');
+        } catch (ConfigException) {
+        }
+
+        $this->assertSame(
+            ['url' => 'https://example.com', 'base_url' => 'https://example.com'],
+            $this->config->toArray()['target']
+        );
     }
 
     #[DataProvider('validIdleTimeoutProvider')]
     public function testSetValidIdleTimeout(string $timeout): void
     {
-        $this->config->setIdleTimeout($timeout);
+        $this->config->setHttp(idleTimeout: $timeout);
 
-        $configArray = $this->config->toArray();
-        $this->assertEquals($timeout, $configArray['target']['idle_timeout']);
+        $this->assertSame(['idle_timeout' => $timeout], $this->config->toArray()['target']);
     }
 
+    /**
+     * @return array<string, array{string}>
+     */
     public static function validIdleTimeoutProvider(): array
     {
         return [
-            ['30s'],
-            ['1s'],
-            ['1m'],
-            ['60s'],
-            ['2h'],
+            '30s' => ['30s'],
+            '1s' => ['1s'],
+            '1m' => ['1m'],
+            '2h' => ['2h'],
+            '500ms' => ['500ms'],
         ];
     }
 
     #[DataProvider('invalidIdleTimeoutProvider')]
-    public function testSetInvalidIdleTimeoutThrowsException(string $timeout): void
+    public function testSetInvalidIdleTimeoutThrows(string $timeout): void
     {
-        $this->expectException(VoltTestException::class);
-        $this->config->setIdleTimeout($timeout);
+        $this->expectException(ConfigException::class);
+        $this->expectExceptionMessage('http() idleTimeout');
+
+        $this->config->setHttp(idleTimeout: $timeout);
     }
 
+    /**
+     * @return array<string, array{string}>
+     */
     public static function invalidIdleTimeoutProvider(): array
     {
         return [
-            [''],
-            ['1'],
-            ['s'],
-            ['1x'],
-            ['30min'],
+            'empty' => [''],
+            'no unit' => ['1'],
+            'no number' => ['s'],
+            'bad unit' => ['1x'],
+            'word unit' => ['30min'],
+            'zero' => ['0'],
         ];
-    }
-
-    public function testSetTargetDelegatesToSetIdleTimeout(): void
-    {
-        $this->config->setTarget('15s');
-
-        $configArray = $this->config->toArray();
-        $this->assertEquals('15s', $configArray['target']['idle_timeout']);
     }
 
     public function testFluentInterface(): void
     {
         $result = $this->config
             ->setLoad(Load::constant(virtualUsers: 10, duration: '5m', rampUp: '30s'))
-            ->setTarget('1m');
+            ->setHttp(idleTimeout: '1m');
 
         $this->assertInstanceOf(Configuration::class, $result);
-
-        $configArray = $result->toArray();
-        $this->assertEquals(10, $configArray['virtual_users']);
-        $this->assertEquals('5m', $configArray['duration']);
-        $this->assertEquals('30s', $configArray['ramp_up']);
-        $this->assertEquals([
-            'url' => 'https://example.com',
-            'idle_timeout' => '1m',
-        ], $configArray['target']);
+        $this->assertSame([
+            'schema_version' => '2.0',
+            'name' => 'Test',
+            'description' => 'Test Description',
+            'virtual_users' => 10,
+            'duration' => '5m',
+            'ramp_up' => '30s',
+            'target' => ['idle_timeout' => '1m'],
+        ], $result->toArray());
     }
 
     public function testHttpDebug(): void
     {
-        $this->config->setHttpDebug(true);
-        $configArray = $this->config->toArray();
-        $this->assertTrue($configArray['http_debug']);
+        $this->assertArrayNotHasKey('http_debug', $this->config->toArray());
+
+        $this->config->setHttp(debug: true);
+        $this->assertTrue($this->config->toArray()['http_debug']);
     }
 }

@@ -10,7 +10,8 @@ class Scenario
 
     private string $description;
 
-    private int $weight = 100;
+    // Null means no weight set; toArray() then emits none.
+    private ?int $weight = null;
 
     private string $thinkTime = ''; // Default think time which is default think time after each step
 
@@ -52,7 +53,15 @@ class Scenario
         return $this;
     }
 
-    public function getWeight(): int
+    /**
+     * The scenario name, as passed to VoltTest::scenario().
+     */
+    public function getName(): string
+    {
+        return $this->name;
+    }
+
+    public function getWeight(): ?int
     {
         return $this->weight;
     }
@@ -86,12 +95,14 @@ class Scenario
         $array = [
             'name' => $this->name,
             'description' => $this->description,
-            'weight' => $this->weight,
-            'steps' => array_map(function (Step $step) {
-                return $step->toArray();
-            }, $this->steps),
-            'auto_handle_cookies' => $this->autoHandleCookies,
         ];
+        if ($this->weight !== null) {
+            $array['weight'] = $this->weight;
+        }
+        $array['steps'] = array_map(function (Step $step) {
+            return $step->toArray();
+        }, $this->steps);
+        $array['auto_handle_cookies'] = $this->autoHandleCookies;
         if (trim($this->thinkTime) !== '') {
             $array['think_time'] = $this->thinkTime;
         }
