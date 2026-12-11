@@ -125,31 +125,12 @@ jobs:
             ${{ runner.os }}-composer-
 
       - name: Install Dependencies
-        run: |
-          composer install --prefer-dist --no-progress
-          composer require --dev phpstan/phpstan --with-all-dependencies
+        run: composer install --prefer-dist --no-progress
         shell: bash
 
-      - name: Create PHPStan config
-        run: |
-          echo '
-          parameters:
-              level: 5
-              paths:
-                  - src
-                  - tests
-              excludePaths:
-                  - vendor/*
-          ' > phpstan.neon
-
+      # Uses the repo's phpstan.neon and the PHPStan constraint in composer.json.
       - name: Run PHPStan
-        run: |
-          if [ -f "vendor/bin/phpstan" ]; then
-            vendor/bin/phpstan analyse -c phpstan.neon
-          else
-            echo "PHPStan not found in vendor/bin"
-            exit 1
-          fi
+        run: composer analyze
         shell: bash
 
   code-style:
@@ -184,30 +165,12 @@ jobs:
             ${{ runner.os }}-composer-
 
       - name: Install Dependencies
-        run: |
-          composer install --prefer-dist --no-progress
-          composer require --dev friendsofphp/php-cs-fixer --with-all-dependencies
+        run: composer install --prefer-dist --no-progress
         shell: bash
 
-      - name: Create PHP CS Fixer config
-        run: |
-          echo "<?php
-          return (new PhpCsFixer\Config())
-              ->setRules([
-                  '@PSR2' => true,
-                  'array_syntax' => ['syntax' => 'short'],
-                  'no_unused_imports' => true,
-                  'ordered_imports' => true,
-              ])
-              ->setFinder(
-                  PhpCsFixer\Finder::create()
-                      ->exclude('vendor')
-                      ->in(__DIR__)
-              );
-          " > .php-cs-fixer.php
-
+      # Uses the repo's .php-cs-fixer.dist.php and the fixer constraint in composer.json.
       - name: Check coding standards
-        run: vendor/bin/php-cs-fixer fix --dry-run --diff
+        run: composer cs-check
 
   # Installs the package as a user would: no dev tools, without pcntl and posix,
   # which are only suggested. posix is a shared extension, so it is really off.
