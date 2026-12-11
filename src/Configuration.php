@@ -3,6 +3,8 @@
 namespace VoltTest;
 
 use VoltTest\Exceptions\VoltTestException;
+use VoltTest\Load\Load;
+use VoltTest\Load\Stages;
 
 class Configuration
 {
@@ -10,20 +12,14 @@ class Configuration
 
     private string $description;
 
-    private int $virtualUsers;
-
-    private string $duration;
-
-    private string $rampUp;
-
     private array $target;
 
     private string $httpTimeout = '';
 
     private bool $httpDebug = false;
 
-    /** @var Stage[] */
-    private array $stages = [];
+    // Null means load() was never called.
+    private ?Load $load = null;
 
     /** @var array<string, int> */
     private array $regionConfig = [];
@@ -32,9 +28,6 @@ class Configuration
     {
         $this->name = $name;
         $this->description = $description;
-        $this->virtualUsers = 1;
-        $this->duration = '';
-        $this->rampUp = '';
         $this->target = [
             'url' => 'https://example.com',
             'idle_timeout' => '30s',
@@ -50,18 +43,10 @@ class Configuration
             'http_debug' => $this->httpDebug,
         ];
 
-        if (count($this->stages) > 0) {
-            // Stages mode: omit virtual_users, duration, ramp_up
-            $array['stages'] = array_map(fn (Stage $s) => $s->toArray(), $this->stages);
+        if ($this->load === null) {
+            $array['virtual_users'] = 1;
         } else {
-            // Constant mode
-            $array['virtual_users'] = $this->virtualUsers;
-            if (trim($this->rampUp) !== '') {
-                $array['ramp_up'] = $this->rampUp;
-            }
-            if (trim($this->duration) !== '') {
-                $array['duration'] = $this->duration;
-            }
+            $array = array_merge($array, $this->load->toArray());
         }
 
         if (trim($this->httpTimeout) !== '') {
@@ -77,36 +62,6 @@ class Configuration
         }
 
         return $array;
-    }
-
-    public function setVirtualUsers(int $count): self
-    {
-        if ($count < 1) {
-            throw new VoltTestException('Virtual users count must be at least 1');
-        }
-        $this->virtualUsers = $count;
-
-        return $this;
-    }
-
-    public function setDuration(string $duration): self
-    {
-        if (! preg_match('/^\d+[smh]$/', $duration)) {
-            throw new VoltTestException('Invalid duration format. Use <number>[s|m|h]');
-        }
-        $this->duration = $duration;
-
-        return $this;
-    }
-
-    public function setRampUp(string $rampUp): self
-    {
-        if (! preg_match('/^\d+[smh]$/', $rampUp)) {
-            throw new VoltTestException('Invalid ramp-up format. Use <number>[s|m|h]');
-        }
-        $this->rampUp = $rampUp;
-
-        return $this;
     }
 
     public function setTargetUrl(string $url): self
@@ -159,30 +114,19 @@ class Configuration
     }
 
     /**
-     * @throws VoltTestException
+     * Sets the load model. A later call replaces an earlier one.
+     *
+     * @throws VoltTestException when a Load::stages() has no rampTo() or hold() step
      */
-    public function addStage(string $duration, int $target): self
+    public function setLoad(Load $load): self
     {
-        $this->stages[] = new Stage($duration, $target);
-
-        return $this;
-    }
-
-    public function hasStages(): bool
-    {
-        return count($this->stages) > 0;
-    }
-
-    public function hasConstantLoad(): bool
-    {
-        return $this->virtualUsers > 1 || trim($this->duration) !== '' || trim($this->rampUp) !== '';
-    }
-
-    public function clearConstantLoad(): self
-    {
-        $this->virtualUsers = 1;
-        $this->duration = '';
-        $this->rampUp = '';
+        if ($load instanceof Stages && ! $load->hasSteps()) {
+            throw new VoltTestException(
+                'Load::stages() needs at least one rampTo() or hold() step. '
+                . 'rampTo() and hold() return a new object, so use the value they return.'
+            );
+        }
+        $this->load = $load;
 
         return $this;
     }

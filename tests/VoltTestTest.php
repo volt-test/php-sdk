@@ -4,6 +4,7 @@ namespace Tests;
 
 use PHPUnit\Framework\TestCase;
 use VoltTest\Exceptions\ErrorHandler;
+use VoltTest\Load\Load;
 use VoltTest\VoltTest;
 
 class VoltTestTest extends TestCase
@@ -25,7 +26,7 @@ class VoltTestTest extends TestCase
     public function testVoltTest()
     {
         $voltTest = new VoltTest("test");
-        $voltTest->setVirtualUsers(1);
+        $voltTest->load(Load::constant(virtualUsers: 1));
 
         // Create first scenario
         $scenario1 = $voltTest->scenario("Test Scenario")->setWeight(100);

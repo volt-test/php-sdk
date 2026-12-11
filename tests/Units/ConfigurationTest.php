@@ -6,6 +6,7 @@ use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
 use VoltTest\Configuration;
 use VoltTest\Exceptions\VoltTestException;
+use VoltTest\Load\Load;
 
 class ConfigurationTest extends TestCase
 {
@@ -23,6 +24,9 @@ class ConfigurationTest extends TestCase
         $this->assertEquals('Test', $configArray['name']);
         $this->assertEquals('Test Description', $configArray['description']);
         $this->assertEquals(1, $configArray['virtual_users']);
+        $this->assertArrayNotHasKey('duration', $configArray);
+        $this->assertArrayNotHasKey('ramp_up', $configArray);
+        $this->assertArrayNotHasKey('stages', $configArray);
         $this->assertFalse($configArray['http_debug']);
         $this->assertEquals([
             'url' => 'https://example.com',
@@ -34,122 +38,6 @@ class ConfigurationTest extends TestCase
     {
         $config = new Configuration('Test');
         $this->assertEquals('', $config->toArray()['description']);
-    }
-
-    #[DataProvider('validVirtualUsersProvider')]
-    public function testSetVirtualUsers(int $users): void
-    {
-        $this->config->setVirtualUsers(10);
-        $this->assertEquals(10, $this->config->toArray()['virtual_users']);
-    }
-
-    public static function validVirtualUsersProvider(): array
-    {
-        return [
-            [1],
-            [10],
-            [100],
-            [1000],
-            [PHP_INT_MAX],
-        ];
-    }
-
-    #[DataProvider('invalidVirtualUsersProvider')]
-    public function testSetInvalidVirtualUsers(int $users): void
-    {
-        $this->expectException(VoltTestException::class);
-        $this->expectExceptionMessage('Virtual users count must be at least 1');
-        $this->config->setVirtualUsers($users);
-    }
-
-    public static function invalidVirtualUsersProvider(): array
-    {
-        return [
-            [0],
-            [-1],
-            [-100],
-        ];
-    }
-
-    #[DataProvider('validDurationProvider')]
-    public function testSetValidDuration(string $duration): void
-    {
-        $this->config->setDuration($duration);
-        $this->assertEquals($duration, $this->config->toArray()['duration']);
-    }
-
-    public static function validDurationProvider(): array
-    {
-        return [
-            ['1s'],
-            ['30s'],
-            ['1m'],
-            ['60m'],
-            ['1h'],
-            ['24h'],
-        ];
-    }
-
-    #[DataProvider('invalidDurationProvider')]
-    public function testSetInvalidDuration(string $duration): void
-    {
-        $this->expectException(VoltTestException::class);
-        $this->expectExceptionMessage('Invalid duration format. Use <number>[s|m|h]');
-        $this->config->setDuration($duration);
-    }
-
-    public static function invalidDurationProvider(): array
-    {
-        return [
-            [''],
-            ['1'],
-            ['s'],
-            ['1x'],
-            ['30min'],
-            ['1hour'],
-            ['-1s'],
-            ['1.5h'],
-        ];
-    }
-
-    #[DataProvider('validRampUpProvider')]
-    public function testSetValidRampUp(string $rampUp): void
-    {
-        $this->config->setRampUp($rampUp);
-        $this->assertEquals($rampUp, $this->config->toArray()['ramp_up']);
-    }
-
-    public static function validRampUpProvider(): array
-    {
-        return [
-            ['0s'],
-            ['30s'],
-            ['1m'],
-            ['5m'],
-            ['1h'],
-        ];
-    }
-
-    #[DataProvider('invalidRampUpProvider')]
-    public function testSetInvalidRampUp(string $rampUp): void
-    {
-        $this->expectException(VoltTestException::class);
-        $this->expectExceptionMessage('Invalid ramp-up format. Use <number>[s|m|h]');
-        $this->config->setRampUp($rampUp);
-    }
-
-    public static function invalidRampUpProvider(): array
-    {
-        return [
-            [''],
-            ['1'],
-            ['s'],
-            ['1x'],
-            ['30min'],
-            ['1hour'],
-            ['-1s'],
-            ['1.5h'],
-        ];
     }
 
     #[DataProvider('validTargetProvider')]
@@ -304,9 +192,7 @@ class ConfigurationTest extends TestCase
     public function testFluentInterface(): void
     {
         $result = $this->config
-            ->setVirtualUsers(10)
-            ->setDuration('5m')
-            ->setRampUp('30s')
+            ->setLoad(Load::constant(virtualUsers: 10, duration: '5m', rampUp: '30s'))
             ->setTarget('1m');
 
         $this->assertInstanceOf(Configuration::class, $result);
@@ -319,32 +205,6 @@ class ConfigurationTest extends TestCase
             'url' => 'https://example.com',
             'idle_timeout' => '1m',
         ], $configArray['target']);
-    }
-
-    public function testValidRamUp(): void
-    {
-        $this->config->setRampUp('1s');
-        $configArray = $this->config->toArray();
-        $this->assertEquals('1s', $configArray['ramp_up']);
-    }
-
-    public function testInvalidRampUpThrowsException(): void
-    {
-        $this->expectException(VoltTestException::class);
-        $this->config->setRampUp('1');
-    }
-
-    public function testValidDuration(): void
-    {
-        $this->config->setDuration('1s');
-        $configArray = $this->config->toArray();
-        $this->assertEquals('1s', $configArray['duration']);
-    }
-
-    public function testInvalidDurationThrowsException(): void
-    {
-        $this->expectException(VoltTestException::class);
-        $this->config->setDuration('1');
     }
 
     public function testHttpDebug(): void

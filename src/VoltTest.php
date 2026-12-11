@@ -10,6 +10,7 @@ use VoltTest\Exceptions\ErrorHandler;
 use VoltTest\Exceptions\PlanLimitException;
 use VoltTest\Exceptions\RunFailedException;
 use VoltTest\Exceptions\VoltTestException;
+use VoltTest\Load\Load;
 
 class VoltTest
 {
@@ -34,85 +35,17 @@ class VoltTest
     }
 
     /**
-     *  Set the number of virtual users
-     * @param int $count
-     * @return $this
-     * @throws VoltTestException
-     */
-    public function setVirtualUsers(int $count): self
-    {
-        if ($count < 1) {
-            throw new VoltTestException('Virtual users count must be at least 1');
-        }
-        if ($this->config->hasStages()) {
-            throw new VoltTestException('Cannot use setVirtualUsers with stages. Stages define the full load profile.');
-        }
-        $this->config->setVirtualUsers($count);
-
-        return $this;
-    }
-
-    /**
-     * Set the test duration
-     * @param string $duration
-     * @return $this
-     * @throws VoltTestException
-     */
-    public function setDuration(string $duration): self
-    {
-        if (! preg_match('/^\d+[smh]$/', $duration)) {
-            throw new VoltTestException('Invalid duration format. Use <number>[s|m|h]');
-        }
-        if ($this->config->hasStages()) {
-            throw new VoltTestException('Cannot use setDuration with stages. Stages define the full load profile.');
-        }
-        $this->config->setDuration($duration);
-
-        return $this;
-    }
-
-    /*
-     * Set the ramp-up time for every virtual user to start
-     * @param string $rampUp
-     * @return $this
-     * @throws VoltTestException
-     * */
-    public function setRampUp(string $rampUp): self
-    {
-        if (! preg_match('/^\d+[smh]$/', $rampUp)) {
-            throw new VoltTestException('Invalid ramp-up format. Use <number>[s|m|h]');
-        }
-        if ($this->config->hasStages()) {
-            throw new VoltTestException('Cannot use setRampUp with stages. Stages define the full load profile.');
-        }
-        $this->config->setRampUp($rampUp);
-
-        return $this;
-    }
-
-    /**
-     * Add a stage to the load profile.
-     * Each stage linearly ramps from the previous target to this target over the given duration.
-     * Stages are mutually exclusive with setVirtualUsers/setDuration/setRampUp.
+     * Sets the load model; a later call replaces an earlier one.
      *
-     * @param string $duration Duration of this stage (e.g. "5m", "30s", "1h")
-     * @param int $target Target VU count at the end of this stage
-     * @return $this
-     * @throws VoltTestException
+     * Example: $test->load(Load::constant(virtualUsers: 100, duration: '5m'))
+     *
+     * @throws VoltTestException when a Load::stages() has no rampTo() or hold() step
      */
-    public function stage(string $duration, int $target): self
+    public function load(Load $load): self
     {
-        if ($this->config->hasConstantLoad() && ! $this->config->hasStages()) {
-            $this->config->clearConstantLoad();
-        }
-        $this->config->addStage($duration, $target);
+        $this->config->setLoad($load);
 
         return $this;
-    }
-
-    public function hasStages(): bool
-    {
-        return $this->config->hasStages();
     }
 
     /**

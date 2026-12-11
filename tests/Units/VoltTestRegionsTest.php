@@ -5,6 +5,7 @@ namespace Tests\Units;
 use PHPUnit\Framework\TestCase;
 use VoltTest\Exceptions\ErrorHandler;
 use VoltTest\Exceptions\VoltTestException;
+use VoltTest\Load\Load;
 use VoltTest\VoltTest;
 
 class VoltTestRegionsTest extends TestCase
@@ -71,8 +72,7 @@ class VoltTestRegionsTest extends TestCase
     public function testRegionsFluentChaining(): void
     {
         $result = $this->test
-            ->setVirtualUsers(100)
-            ->setDuration('5m')
+            ->load(Load::constant(virtualUsers: 100, duration: '5m'))
             ->regions(['us-east-1' => 60, 'eu-west-1' => 40]);
 
         $this->assertInstanceOf(VoltTest::class, $result);
@@ -81,8 +81,7 @@ class VoltTestRegionsTest extends TestCase
     public function testRegionsWithStages(): void
     {
         $result = $this->test
-            ->stage('1m', 50)
-            ->stage('5m', 100)
+            ->load(Load::stages()->rampTo(50, over: '1m')->rampTo(100, over: '5m'))
             ->regions(['us-east-1' => 60, 'eu-west-1' => 40]);
 
         $this->assertInstanceOf(VoltTest::class, $result);
