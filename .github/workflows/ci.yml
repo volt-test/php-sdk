@@ -2,9 +2,9 @@ name: CI
 
 on:
   push:
-    branches: [ main, develop, release/* ]
+    branches: [ main, 2.x, develop, release/* ]
   pull_request:
-    branches: [ main, develop , release/* ]
+    branches: [ main, 2.x, develop , release/* ]
 
 jobs:
   test:
@@ -17,7 +17,7 @@ jobs:
       fail-fast: false
       matrix:
         os: [ubuntu-latest, macos-latest]
-        php: ['8.2', '8.3', '8.4', '8.5']
+        php: ['8.3', '8.4', '8.5']
     steps:
       - uses: actions/checkout@v7
 
@@ -107,7 +107,7 @@ jobs:
       - name: Setup PHP
         uses: shivammathur/setup-php@v2
         with:
-          php-version: '8.2'
+          php-version: '8.3'
           extensions: mbstring, xml
           tools: composer:v2
           coverage: none
@@ -166,7 +166,7 @@ jobs:
       - name: Setup PHP
         uses: shivammathur/setup-php@v2
         with:
-          php-version: '8.2'
+          php-version: '8.3'
           extensions: mbstring, xml
           tools: composer:v2
           coverage: none
@@ -208,3 +208,36 @@ jobs:
 
       - name: Check coding standards
         run: vendor/bin/php-cs-fixer fix --dry-run --diff
+
+  # Installs the package as a user would: no dev tools, without pcntl and posix,
+  # which are only suggested. posix is a shared extension, so it is really off.
+  # pcntl is built into the Ubuntu PHP CLI and can't be turned off, so Composer
+  # is told it is missing instead.
+  composer-manifest:
+    name: Composer Manifest
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Setup PHP
+        uses: shivammathur/setup-php@v2
+        with:
+          php-version: '8.3'
+          extensions: ':posix'
+          tools: composer:v2
+          coverage: none
+
+      - name: Check posix is off
+        run: php -r 'if (extension_loaded("posix")) { fwrite(STDERR, "posix is still loaded\n"); exit(1); }'
+
+      - name: Validate composer.json
+        run: composer validate --strict --no-check-lock
+
+      - name: Mark pcntl as missing
+        run: composer config platform.ext-pcntl false
+
+      - name: Install without dev dependencies
+        run: composer install --no-dev --no-scripts --prefer-dist --no-progress
