@@ -1,11 +1,11 @@
+includes:
+    - phpstan-baseline.neon
+
 parameters:
-    level: 5
+    level: max
+    phpVersion: 80300
     paths:
         - src
         - tests
     excludePaths:
         - vendor/*
-    checkMissingIterableValueType: false
-    checkGenericClassInNonGenericObjectType: false
-    treatPhpDocTypesAsCertain: false
-    reportUnmatchedIgnoredErrors: false
