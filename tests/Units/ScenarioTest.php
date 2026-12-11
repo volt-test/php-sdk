@@ -2,182 +2,403 @@
 
 namespace Tests\Units;
 
+use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
-use VoltTest\DataSourceConfiguration;
+use VoltTest\Data\Csv;
+use VoltTest\Duration;
+use VoltTest\Exceptions\ConfigException;
+use VoltTest\Exceptions\ErrorHandler;
 use VoltTest\Exceptions\VoltTestException;
 use VoltTest\Scenario;
 use VoltTest\Step;
+use VoltTest\Steps;
+use VoltTest\VoltTest;
 
 class ScenarioTest extends TestCase
 {
     private Scenario $scenario;
 
-    public function setUp(): void
+    protected function setUp(): void
     {
-        $this->scenario = new Scenario('test-scenario', 'Test Description');
+        $this->scenario = new Scenario('Buyer', 'Test Description');
     }
 
-    public function testScenarioCreation(): void
+    protected function tearDown(): void
     {
-        $scenarioArray = $this->scenario->toArray();
+        ErrorHandler::unregister();
+        parent::tearDown();
+    }
 
-        $this->assertEquals('test-scenario', $scenarioArray['name']);
-        $this->assertEquals('Test Description', $scenarioArray['description']);
-        $this->assertArrayNotHasKey('weight', $scenarioArray);
+    // --- shape ---
+
+    public function testNothingSetWritesNameDescriptionAndSteps(): void
+    {
+        $this->assertSame(
+            ['name' => 'Buyer', 'description' => 'Test Description', 'steps' => []],
+            $this->scenario->toArray()
+        );
         $this->assertNull($this->scenario->getWeight());
-        $this->assertFalse($scenarioArray['auto_handle_cookies']);
-        $this->assertIsArray($scenarioArray['steps']);
-        $this->assertEmpty($scenarioArray['steps']);
     }
 
-    public function testSetWeight(): void
+    public function testDescriptionIsAlwaysWritten(): void
     {
-        $this->scenario->setWeight(50);
-        $this->assertEquals(50, $this->scenario->getWeight());
-        $this->assertEquals(50, $this->scenario->toArray()['weight']);
+        $this->assertSame(['name' => 'Buyer', 'description' => '', 'steps' => []], (new Scenario('Buyer'))->toArray());
     }
 
     public function testGetName(): void
     {
-        $this->assertSame('test-scenario', $this->scenario->getName());
+        $this->assertSame('Buyer', $this->scenario->getName());
     }
 
-    public function testSetThinkTime(): void
+    public function testWeightComesFromTheConstructor(): void
     {
-        $this->scenario->setThinkTime('2s');
-        $this->assertEquals('2s', $this->scenario->toArray()['think_time']);
+        $scenario = new Scenario('Buyer', '', 70);
+
+        $this->assertSame(70, $scenario->getWeight());
+        $this->assertSame(['name' => 'Buyer', 'description' => '', 'weight' => 70, 'steps' => []], $scenario->toArray());
     }
 
-    public function testAutoHandleCookies(): void
+    public function testEveryKeyInContractOrder(): void
     {
-        $this->scenario->autoHandleCookies();
-        $this->assertTrue($this->scenario->toArray()['auto_handle_cookies']);
+        $scenario = (new Scenario('Buyer', 'Buys', 70))
+            ->thresholds(['p95 < 800ms'])
+            ->data(Csv::file('users.csv', mode: Csv::UNIQUE, header: false))
+            ->cookies(true)
+            ->thinkTime('1s-3s');
+        $scenario->step('Home')->get('https://example.com/');
+
+        $array = $scenario->toArray();
+
+        $this->assertSame(
+            ['name', 'description', 'weight', 'think_time', 'auto_handle_cookies', 'steps', 'data_config', 'thresholds'],
+            array_keys($array)
+        );
+        $this->assertSame('1s-3s', $array['think_time']);
+        $this->assertTrue($array['auto_handle_cookies']);
+        $this->assertSame(
+            ['data_source' => 'users.csv', 'data_format' => 'csv', 'has_header' => false, 'mode' => 'unique'],
+            $array['data_config']
+        );
+        $this->assertSame(['p95 < 800ms'], $array['thresholds']);
     }
 
-    public function testAddStep(): void
+    public function testEveryNewMethodReturnsTheScenario(): void
     {
-        $step = $this->scenario->step('login');
-
-        $this->assertInstanceOf(Step::class, $step);
-        $this->assertCount(1, $this->scenario->toArray()['steps']);
+        $this->assertSame($this->scenario, $this->scenario->thinkTime('1s'));
+        $this->assertSame($this->scenario, $this->scenario->cookies(false));
+        $this->assertSame($this->scenario, $this->scenario->data(Csv::file('users.csv')));
+        $this->assertSame($this->scenario, $this->scenario->thresholds(['p95 < 1s']));
+        $this->assertSame($this->scenario, $this->scenario->steps(static function (Steps $s): void {
+        }));
     }
 
-    public function testMultipleSteps(): void
+    public function testScenarioIsFinal(): void
     {
-        $this->scenario
-            ->step('login')
-            ->post('http://example.com/login')
-            ->validateStatus('success', 200);
-
-        $this->scenario
-            ->step('get-profile')
-            ->get('http://example.com/profile')
-            ->validateStatus('success', 200);
-
-        $scenarioArray = $this->scenario->toArray();
-        $this->assertCount(2, $scenarioArray['steps']);
-
-        // Verify first step
-        $this->assertEquals('login', $scenarioArray['steps'][0]['name']);
-        $this->assertEquals('POST', $scenarioArray['steps'][0]['request']['method']);
-
-        // Verify second step
-        $this->assertEquals('get-profile', $scenarioArray['steps'][1]['name']);
-        $this->assertEquals('GET', $scenarioArray['steps'][1]['request']['method']);
+        $this->assertTrue((new \ReflectionClass(Scenario::class))->isFinal());
     }
 
-    public function testFluentInterface(): void
+    public function testRemovedMethodsAreGone(): void
     {
-        $result = $this->scenario
-            ->setWeight(75)
-            ->setThinkTime('3s')
-            ->autoHandleCookies();
-
-        $this->assertInstanceOf(Scenario::class, $result);
-
-        $scenarioArray = $result->toArray();
-        $this->assertEquals(75, $scenarioArray['weight']);
-        $this->assertEquals('3s', $scenarioArray['think_time']);
-        $this->assertTrue($scenarioArray['auto_handle_cookies']);
+        foreach (['setWeight', 'setThinkTime', 'autoHandleCookies', 'setDataSourceConfiguration'] as $method) {
+            $this->assertFalse(method_exists(Scenario::class, $method), "Scenario::{$method}() still exists");
+        }
+        $this->assertFalse(class_exists('VoltTest\\DataSourceConfiguration'), 'VoltTest\\DataSourceConfiguration still exists');
     }
 
-    public function testComplexScenario(): void
+    public function testTargetApiExampleBuilds(): void
     {
-        $scenario = $this->scenario
-            ->setWeight(60)
-            ->setThinkTime('2s')
-            ->autoHandleCookies();
-        $scenario
-            ->step('login')
-            ->post('http://example.com/login')
-            ->header('Content-Type', 'application/json')
-            ->validateStatus('login-success', 200);
-        $scenario
-            ->step('get-profile')
-            ->get('http://example.com/profile')
-            ->validateStatus('profile-success', 200);
-        $scenarioArray = $this->scenario->toArray();
+        $test = VoltTest::create('Shop');
+        $test->scenario('Buyer', weight: 70)
+            ->thinkTime('1s-3s')
+            ->data(Csv::file('users.csv', mode: Csv::UNIQUE, header: true))
+            ->cookies(true)
+            ->thresholds(['p95 < 800ms', 'iteration_duration < 10s'])
+            ->steps(function (Steps $s): void {
+                $s->step('Login')->post('https://example.com/login', '{"u":"${email}"}')->header('Content-Type', 'application/json');
+            });
 
-        $this->assertEquals(60, $scenarioArray['weight']);
-        $this->assertEquals('2s', $scenarioArray['think_time']);
-        $this->assertTrue($scenarioArray['auto_handle_cookies']);
-        $this->assertCount(2, $scenarioArray['steps']);
+        $definition = json_decode($test->toJson(), true);
+        $this->assertIsArray($definition);
+        $this->assertIsArray($definition['scenarios']);
+        $this->assertIsArray($definition['scenarios'][0]);
+        $scenario = $definition['scenarios'][0];
+        $this->assertSame(70, $scenario['weight']);
+        $this->assertSame('1s-3s', $scenario['think_time']);
+        $this->assertTrue($scenario['auto_handle_cookies']);
+        $this->assertSame(['p95 < 800ms', 'iteration_duration < 10s'], $scenario['thresholds']);
+        $this->assertSame(['Login'], array_column($this->steps($scenario), 'name'));
     }
 
-    public function testInvalidThinkTimeThrowsException(): void
+    // --- thinkTime() ---
+
+    /**
+     * @return array<string, array{Duration|string, string}>
+     */
+    public static function acceptedThinkTimes(): array
     {
-        $this->expectException(VoltTestException::class);
-        $this->scenario->setThinkTime('invalid');
+        return [
+            'bare zero' => ['0', '0'],
+            'zero seconds' => ['0s', '0s'],
+            'range from zero' => ['0-1m30s', '0-1m30s'],
+            'equal bounds' => ['1s-1s', '1s-1s'],
+            'equal bounds, different units' => ['1.5s-1500ms', '1.5s-1500ms'],
+            'equal bounds, fraction' => ['0.1s-100ms', '0.1s-100ms'],
+            'milliseconds' => ['300ms', '300ms'],
+            'range' => ['1s-3s', '1s-3s'],
+            'duration' => [Duration::seconds(2), '2s'],
+            'go maximum' => ['2562047h47m16s854775807ns', '2562047h47m16s854775807ns'],
+        ];
     }
 
-    public function testSetDataSourceConfigurationWithNoHeader(): void
+    #[DataProvider('acceptedThinkTimes')]
+    public function testThinkTimeAcceptsDurationsAndRanges(Duration|string $value, string $written): void
     {
-        $filePath = __DIR__ . '/files/test_no_header.csv';
-        file_put_contents($filePath, "value1,value2");
-        $this->scenario->setDataSourceConfiguration(new DataSourceConfiguration($filePath, 'sequential', false));
-        $scenarioArray = $this->scenario->toArray();
-        $this->assertArrayHasKey('data_config', $scenarioArray);
-        $this->assertIsArray($scenarioArray['data_config']);
-        $dataConfig = $scenarioArray['data_config'];
-        $this->assertArrayHasKey('data_source', $dataConfig);
-        $this->assertArrayHasKey('data_format', $dataConfig);
-        $this->assertArrayHasKey('has_header', $dataConfig);
-        $this->assertArrayHasKey('mode', $dataConfig);
-        unlink($filePath);
+        $this->assertSame($written, $this->scenario->thinkTime($value)->toArray()['think_time']);
     }
 
-    public function testSetDataSourceConfigurationWithNoDataSource(): void
+    /**
+     * @return array<string, array{string}>
+     */
+    public static function refusedThinkTimes(): array
     {
-        $this->expectException(VoltTestException::class);
-        $this->expectExceptionMessage("Data source file '' does not exist");
-        $this->scenario->setDataSourceConfiguration(new DataSourceConfiguration('', 'sequential', false));
-        $this->scenario->toArray();
+        return [
+            'reversed range' => ['3s-1s'],
+            'empty' => [''],
+            'missing upper bound' => ['1s-'],
+            'three parts' => ['1s-3s-5s'],
+            'inner space' => ['1 s'],
+            'spaces around hyphen' => ['1s - 3s'],
+            'plus sign' => ['+1s'],
+            'negative' => ['-1s'],
+            'negative upper bound' => ['1s--3s'],
+            'over go maximum' => ['2562047h47m16s854775808ns'],
+            'range bound over go maximum' => ['0s-2562047h47m16s854775808ns'],
+            'unknown unit' => ['1x'],
+        ];
     }
 
-    public function testSetDataSourceConfigurationWithInvalidMode(): void
+    #[DataProvider('refusedThinkTimes')]
+    public function testThinkTimeRefusalIsAConfigExceptionNamingThinkTime(string $value): void
     {
-        $filePath = __DIR__ . '/files/test.csv';
-        file_put_contents($filePath, "header1,header2\nvalue1,value2");
-        $this->expectException(VoltTestException::class);
-        $this->expectExceptionMessage('Invalid data source mode. Use "sequential", "random" or "unique');
-        $this->scenario->setDataSourceConfiguration(new DataSourceConfiguration($filePath, 'invalid_mode', true));
-        $this->scenario->toArray();
-        unlink($filePath);
+        try {
+            (new Scenario('Buyer'))->thinkTime($value);
+            $this->fail("thinkTime('{$value}') was accepted");
+        } catch (ConfigException $e) {
+            $this->assertStringStartsWith("scenario 'Buyer': think_time ", $e->getMessage());
+            $this->assertStringEndsWith("got '{$value}'", $e->getMessage());
+            $this->assertInstanceOf(VoltTestException::class, $e->getPrevious());
+        }
     }
 
-    public function testSetDataSourceConfiguration(): void
+    public function testReversedRangeMessage(): void
     {
-        $filePath = __DIR__ . '/files/test.csv';
-        file_put_contents($filePath, "header1,header2\nvalue1,value2");
-        $this->scenario->setDataSourceConfiguration(new DataSourceConfiguration($filePath, 'random', true));
-        $scenarioArray = $this->scenario->toArray();
-        $this->assertArrayHasKey('data_config', $scenarioArray);
-        $this->assertIsArray($scenarioArray['data_config']);
-        $dataConfig = $scenarioArray['data_config'];
-        $this->assertArrayHasKey('data_source', $dataConfig);
-        $this->assertArrayHasKey('data_format', $dataConfig);
-        $this->assertArrayHasKey('has_header', $dataConfig);
-        $this->assertArrayHasKey('mode', $dataConfig);
-        unlink($filePath);
+        $this->expectException(ConfigException::class);
+        $this->expectExceptionMessage("scenario 'Buyer': think_time must give the shorter duration first, such as '1s-3s', got '3s-1s'");
+
+        $this->scenario->thinkTime('3s-1s');
+    }
+
+    public function testRefusedThinkTimeKeepsTheEarlierValue(): void
+    {
+        $this->scenario->thinkTime('2s');
+
+        try {
+            $this->scenario->thinkTime('3s-1s');
+        } catch (ConfigException) {
+        }
+
+        $this->assertSame('2s', $this->scenario->toArray()['think_time']);
+    }
+
+    public function testLaterThinkTimeReplacesEarlier(): void
+    {
+        $this->assertSame('300ms', $this->scenario->thinkTime('1s-3s')->thinkTime('300ms')->toArray()['think_time']);
+    }
+
+    // --- cookies() ---
+
+    public function testNoCookiesCallWritesNoKey(): void
+    {
+        $this->assertArrayNotHasKey('auto_handle_cookies', $this->scenario->toArray());
+    }
+
+    public function testCookiesFalseIsWritten(): void
+    {
+        $this->assertFalse($this->scenario->cookies(false)->toArray()['auto_handle_cookies']);
+    }
+
+    public function testCookiesTrueIsWritten(): void
+    {
+        $this->assertTrue($this->scenario->cookies(true)->toArray()['auto_handle_cookies']);
+    }
+
+    public function testLaterCookiesReplacesEarlier(): void
+    {
+        $this->assertFalse($this->scenario->cookies(true)->cookies(false)->toArray()['auto_handle_cookies']);
+        $this->assertTrue($this->scenario->cookies(true)->toArray()['auto_handle_cookies']);
+    }
+
+    // --- data() ---
+
+    public function testDataWritesThePathAsGiven(): void
+    {
+        $this->assertSame(
+            ['data_source' => 'does/not/exist.csv', 'data_format' => 'csv', 'has_header' => true, 'mode' => 'sequential'],
+            $this->scenario->data(Csv::file('does/not/exist.csv'))->toArray()['data_config']
+        );
+    }
+
+    public function testLaterDataReplacesEarlier(): void
+    {
+        $array = $this->scenario
+            ->data(Csv::file('a.csv'))
+            ->data(Csv::file('b.csv', mode: Csv::RANDOM))
+            ->toArray();
+
+        $this->assertSame(
+            ['data_source' => 'b.csv', 'data_format' => 'csv', 'has_header' => true, 'mode' => 'random'],
+            $array['data_config']
+        );
+    }
+
+    // --- thresholds() ---
+
+    public function testThresholdsAreWritten(): void
+    {
+        $this->assertSame(
+            ['p95 < 800ms', 'iteration_duration < 10s'],
+            $this->scenario->thresholds(['p95 < 800ms', 'iteration_duration < 10s'])->toArray()['thresholds']
+        );
+    }
+
+    public function testEmptyThresholdsClear(): void
+    {
+        $this->assertArrayNotHasKey('thresholds', $this->scenario->thresholds(['p95 < 1s'])->thresholds([])->toArray());
+    }
+
+    public function testLaterThresholdsReplaceEarlier(): void
+    {
+        $this->assertSame(['p99 < 2s'], $this->scenario->thresholds(['p95 < 1s'])->thresholds(['p99 < 2s'])->toArray()['thresholds']);
+    }
+
+    /**
+     * @return array<string, array{array<array-key, mixed>}>
+     */
+    public static function badThresholds(): array
+    {
+        return [
+            'empty string' => [['']],
+            'blank' => [['p95 < 1s', ' ']],
+            'int' => [[5]],
+            'array' => [[['p95 < 1s']]],
+            'not a list' => [[1 => 'p95 < 1s']],
+        ];
+    }
+
+    /**
+     * @param array<array-key, mixed> $thresholds
+     */
+    #[DataProvider('badThresholds')]
+    public function testThresholdRefusalMatchesTheTestLevelMessage(array $thresholds): void
+    {
+        $testLevel = $this->configMessage(static fn () => VoltTest::create('T')->thresholds($thresholds));
+        $scenarioLevel = $this->configMessage(fn () => $this->scenario->thresholds($thresholds));
+
+        $this->assertSame("scenario 'Buyer': " . $testLevel, $scenarioLevel);
+    }
+
+    // --- steps() ---
+
+    public function testStepsClosureGetsAStepsInstance(): void
+    {
+        $received = null;
+        $this->scenario->steps(function ($s) use (&$received): void {
+            $received = $s;
+        });
+
+        $this->assertInstanceOf(Steps::class, $received);
+    }
+
+    public function testStepsAddsInOrderAndReturnsSteps(): void
+    {
+        $this->scenario->steps(function (Steps $s): void {
+            $this->assertInstanceOf(Step::class, $s->step('Login')->post('https://example.com/login'));
+            $s->step('Profile')->get('https://example.com/profile');
+        });
+
+        $this->assertSame(['Login', 'Profile'], array_column($this->steps($this->scenario->toArray()), 'name'));
+    }
+
+    public function testSecondStepsCallAppendsAndMixesWithStep(): void
+    {
+        $this->scenario->step('A')->get('https://example.com/a');
+        $this->scenario->steps(static function (Steps $s): void {
+            $s->step('B')->get('https://example.com/b');
+        });
+        $this->scenario->step('C')->get('https://example.com/c');
+        $this->scenario->steps(static function (Steps $s): void {
+            $s->step('D')->get('https://example.com/d');
+        });
+
+        $this->assertSame(['A', 'B', 'C', 'D'], array_column($this->steps($this->scenario->toArray()), 'name'));
+    }
+
+    public function testStepsIgnoresTheClosureReturnValue(): void
+    {
+        $this->scenario->steps(static fn (Steps $s): Step => $s->step('A')->get('https://example.com/a'));
+
+        $this->assertSame(['A'], array_column($this->steps($this->scenario->toArray()), 'name'));
+    }
+
+    public function testExceptionInsideStepsPropagatesUnchanged(): void
+    {
+        $thrown = new \RuntimeException('boom');
+
+        try {
+            $this->scenario->steps(static function () use ($thrown): void {
+                throw $thrown;
+            });
+            $this->fail('No exception');
+        } catch (\RuntimeException $e) {
+            $this->assertSame($thrown, $e);
+        }
+    }
+
+    public function testStepReturnsAStep(): void
+    {
+        $this->assertInstanceOf(Step::class, $this->scenario->step('login'));
+        $this->assertCount(1, $this->steps($this->scenario->toArray()));
+    }
+
+    // --- helpers ---
+
+    /**
+     * @param array<array-key, mixed> $scenario
+     *
+     * @return list<array<array-key, mixed>>
+     */
+    private function steps(array $scenario): array
+    {
+        $this->assertIsArray($scenario['steps']);
+        $steps = [];
+        foreach ($scenario['steps'] as $step) {
+            $this->assertIsArray($step);
+            $steps[] = $step;
+        }
+
+        return $steps;
+    }
+
+    /**
+     * @param \Closure(): mixed $call
+     */
+    private function configMessage(\Closure $call): string
+    {
+        try {
+            $call();
+        } catch (ConfigException $e) {
+            return $e->getMessage();
+        }
+        $this->fail('Expected a ConfigException');
     }
 }

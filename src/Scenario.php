@@ -2,32 +2,47 @@
 
 namespace VoltTest;
 
+use VoltTest\Data\Csv;
+use VoltTest\Exceptions\ConfigException;
 use VoltTest\Exceptions\VoltTestException;
 
-class Scenario
+final class Scenario
 {
     private string $name;
 
     private string $description;
 
     // Null means no weight set; toArray() then emits none.
-    private ?int $weight = null;
+    private ?int $weight;
 
-    private string $thinkTime = ''; // Default think time which is default think time after each step
+    private ?string $thinkTime = null;
 
-    private bool $autoHandleCookies = false;
+    // Null means cookies() was never called, so the engine default applies.
+    private ?bool $cookies = null;
 
+    /** @var list<Step> */
     private array $steps = [];
 
-    private ?DataSourceConfiguration $dataSourceConfiguration;
+    private ?Csv $data = null;
 
-    public function __construct(string $name, string $description = '')
+    /** @var list<string> */
+    private array $thresholds = [];
+
+    /**
+     * @internal use VoltTest::scenario()
+     */
+    public function __construct(string $name, string $description = '', ?int $weight = null)
     {
         $this->name = $name;
         $this->description = $description;
-        $this->dataSourceConfiguration = null;
+        $this->weight = $weight;
     }
 
+    /**
+     * Adds a step after the earlier steps.
+     *
+     * Example: $scenario->step('Home')->get('https://example.com/')
+     */
     public function step(string $name): Step
     {
         $step = new Step($name);
@@ -36,19 +51,79 @@ class Scenario
         return $step;
     }
 
-    public function setWeight(int $weight): self
+    /**
+     * Adds the steps the closure creates, after any earlier steps. The closure's return value is ignored.
+     *
+     * Example: $scenario->steps(function (Steps $s) { $s->step('Home')->get('https://example.com/'); })
+     *
+     * @param \Closure(Steps): mixed $build
+     */
+    public function steps(\Closure $build): self
     {
-        $this->weight = $weight;
+        $build(new Steps($this));
 
         return $this;
     }
 
-    public function setThinkTime(string $thinkTime): self
+    /**
+     * Sets the pause after each step: a fixed duration, or a range 'MIN-MAX' for a random pause
+     * between the two. A later call replaces it.
+     *
+     * Example: $scenario->thinkTime('1s-3s') or $scenario->thinkTime(Duration::seconds(2))
+     *
+     * @throws ConfigException naming think_time when the value is not a duration or a range
+     */
+    public function thinkTime(Duration|string $thinkTime): self
     {
-        if (! preg_match('/^\d+[smh]$/', $thinkTime)) {
-            throw new VoltTestException('Invalid think time format. Use <number>[s|m|h]');
+        try {
+            $this->thinkTime = DurationArgument::thinkTime('think_time', $thinkTime);
+        } catch (VoltTestException $e) {
+            throw new ConfigException($this->prefix() . $e->getMessage(), 0, $e);
         }
-        $this->thinkTime = $thinkTime;
+
+        return $this;
+    }
+
+    /**
+     * Turns automatic cookie handling on or off for each virtual user. A later call replaces it.
+     *
+     * Example: $scenario->cookies(false)
+     */
+    public function cookies(bool $enabled): self
+    {
+        $this->cookies = $enabled;
+
+        return $this;
+    }
+
+    /**
+     * Sets the data source whose columns the steps read as ${column}. A later call replaces it.
+     *
+     * Example: $scenario->data(Csv::file('users.csv', mode: Csv::UNIQUE))
+     */
+    public function data(Csv $data): self
+    {
+        $this->data = $data;
+
+        return $this;
+    }
+
+    /**
+     * Sets pass/fail rules for this scenario. An empty list clears them; a later call replaces them.
+     *
+     * Example: $scenario->thresholds(['p95 < 800ms', 'iteration_duration < 10s'])
+     *
+     * @param array<array-key, mixed> $thresholds A list of non-blank threshold expressions.
+     *
+     * @throws ConfigException naming thresholds[i] when an entry is not a non-blank string
+     */
+    public function thresholds(array $thresholds): self
+    {
+        try {
+            $this->thresholds = ThresholdsArgument::check($thresholds);
+        } catch (ConfigException $e) {
+            throw new ConfigException($this->prefix() . $e->getMessage(), 0, $e);
+        }
 
         return $this;
     }
@@ -66,31 +141,41 @@ class Scenario
         return $this->weight;
     }
 
-    public function autoHandleCookies(): self
-    {
-        $this->autoHandleCookies = true;
-
-        return $this;
-    }
-
     /**
-     * @throws VoltTestException
-     */
-    public function setDataSourceConfiguration(DataSourceConfiguration $dataSourceConfiguration): self
-    {
-        if (! is_null($this->dataSourceConfiguration)) {
-            throw new VoltTestException('Data source configuration already set');
-        }
-        $this->dataSourceConfiguration = $dataSourceConfiguration;
-        $this->dataSourceConfiguration->validate();
-
-        return $this;
-    }
-
-    /**
-     * @throws VoltTestException
+     * The scenario definition. Keys that are not set are left out; description is always written.
+     *
+     * @return array<string, mixed>
+     *
+     * @throws VoltTestException when a step can't be written
      */
     public function toArray(): array
+    {
+        return $this->build($this->data?->toArray());
+    }
+
+    /**
+     * toArray() with the data file resolved to an absolute path, for the engine run.
+     *
+     * @internal
+     *
+     * @return array<string, mixed>
+     *
+     * @throws ConfigException when the data file does not exist
+     * @throws VoltTestException when a step can't be written
+     */
+    public function toRunArray(): array
+    {
+        return $this->build($this->data?->toRunArray($this->name));
+    }
+
+    /**
+     * @param array<string, mixed>|null $dataConfig
+     *
+     * @return array<string, mixed>
+     *
+     * @throws VoltTestException when a step can't be written
+     */
+    private function build(?array $dataConfig): array
     {
         $array = [
             'name' => $this->name,
@@ -99,17 +184,25 @@ class Scenario
         if ($this->weight !== null) {
             $array['weight'] = $this->weight;
         }
-        $array['steps'] = array_map(function (Step $step) {
-            return $step->toArray();
-        }, $this->steps);
-        $array['auto_handle_cookies'] = $this->autoHandleCookies;
-        if (trim($this->thinkTime) !== '') {
+        if ($this->thinkTime !== null) {
             $array['think_time'] = $this->thinkTime;
         }
-        if (! is_null($this->dataSourceConfiguration)) {
-            $array['data_config'] = $this->dataSourceConfiguration->toArray();
+        if ($this->cookies !== null) {
+            $array['auto_handle_cookies'] = $this->cookies;
+        }
+        $array['steps'] = array_map(static fn (Step $step): array => $step->toArray(), $this->steps);
+        if ($dataConfig !== null) {
+            $array['data_config'] = $dataConfig;
+        }
+        if ($this->thresholds !== []) {
+            $array['thresholds'] = $this->thresholds;
         }
 
         return $array;
+    }
+
+    private function prefix(): string
+    {
+        return sprintf("scenario '%s': ", $this->name);
     }
 }
