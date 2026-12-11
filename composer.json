@@ -2,7 +2,6 @@
   "name": "volt-test/php-sdk",
   "description": "Volt Test PHP SDK - A performance testing tool for PHP Developers",
   "type": "library",
-  "version": "1.2.2",
   "keywords": [
     "volt-test",
     "php-sdk",
@@ -24,10 +23,13 @@
     }
   ],
   "require": {
-    "php": "^8.2",
+    "php": "^8.3",
     "ext-json": "*",
-    "ext-curl": "*",
-    "ext-pcntl": "*"
+    "ext-curl": "*"
+  },
+  "suggest": {
+    "ext-pcntl": "Needed to stop the engine process cleanly on Ctrl+C or SIGTERM.",
+    "ext-posix": "Needed to detect a terminal, so a cloud run can ask which test to update on a name conflict. Without it, the SDK updates the first matching test without asking."
   },
   "autoload": {
     "psr-4": {
@@ -61,6 +63,11 @@
   },
   "config": {
     "bin-dir": "vendor/bin"
+  },
+  "extra": {
+    "branch-alias": {
+      "dev-main": "2.0.x-dev"
+    }
   },
   "require-dev": {
     "phpunit/phpunit": "^11.5",
