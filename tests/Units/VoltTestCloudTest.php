@@ -23,7 +23,7 @@ class VoltTestCloudTest extends TestCase
 
     protected function setUp(): void
     {
-        $this->voltTest = new VoltTest('Cloud Test Suite', 'Testing cloud features');
+        $this->voltTest = VoltTest::create('Cloud Test Suite', 'Testing cloud features');
     }
 
     protected function tearDown(): void
@@ -106,7 +106,7 @@ class VoltTestCloudTest extends TestCase
 
         $this->voltTest
             ->load(Load::constant(virtualUsers: 1, duration: '1s'))
-            ->setTarget('40s');
+            ->http(idleTimeout: '40s');
 
         $this->voltTest->scenario('Simple Test')
             ->step('Homepage')
@@ -455,7 +455,7 @@ class VoltTestCloudTest extends TestCase
 
         $this->voltTest
             ->load(Load::constant(virtualUsers: 1, duration: '1s'))
-            ->setTarget('40s');
+            ->http(idleTimeout: '40s');
 
         $this->voltTest->scenario('Simple Test')
             ->step('Homepage')

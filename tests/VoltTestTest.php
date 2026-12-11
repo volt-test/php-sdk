@@ -25,7 +25,7 @@ class VoltTestTest extends TestCase
 
     public function testVoltTest()
     {
-        $voltTest = new VoltTest("test");
+        $voltTest = VoltTest::create("test");
         $voltTest->load(Load::constant(virtualUsers: 1));
 
         // Create first scenario

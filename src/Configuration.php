@@ -2,113 +2,219 @@
 
 namespace VoltTest;
 
+use VoltTest\Exceptions\ConfigException;
 use VoltTest\Exceptions\VoltTestException;
 use VoltTest\Load\Load;
 use VoltTest\Load\Stages;
 
 class Configuration
 {
+    public const SCHEMA_VERSION = '2.0';
+
+    // The v1.2.2 engine exits without target.idle_timeout, and cloud runs need target.url.
+    private const RUN_DEFAULT_URL = 'https://example.com';
+
+    private const RUN_DEFAULT_IDLE_TIMEOUT = '30s';
+
     private string $name;
 
     private string $description;
 
-    private array $target;
+    // target.url, target.idle_timeout and target.base_url; null means not set.
+    private ?string $targetUrl = null;
 
-    private string $httpTimeout = '';
+    private ?string $idleTimeout = null;
+
+    private ?string $baseUrl = null;
+
+    private ?string $httpTimeout = null;
 
     private bool $httpDebug = false;
 
     // Null means load() was never called.
     private ?Load $load = null;
 
-    /** @var array<string, int> */
-    private array $regionConfig = [];
+    /** @var list<int> */
+    private array $expectedStatuses = [];
+
+    /** @var list<string> */
+    private array $thresholds = [];
 
     public function __construct(string $name, string $description = '')
     {
         $this->name = $name;
         $this->description = $description;
-        $this->target = [
-            'url' => 'https://example.com',
-            'idle_timeout' => '30s',
-        ];
     }
 
+    /**
+     * The test-level definition keys, without scenarios. Only keys that are set are emitted.
+     *
+     * @return array<string, mixed>
+     *
+     * @throws VoltTestException when a Load::stages() has no rampTo() or hold() step
+     */
     public function toArray(): array
     {
-        $array = [
-            'name' => $this->name,
-            'description' => $this->description,
-            'target' => $this->target,
-            'http_debug' => $this->httpDebug,
-        ];
-
-        if ($this->load === null) {
-            $array['virtual_users'] = 1;
-        } else {
-            $array = array_merge($array, $this->load->toArray());
-        }
-
-        if (trim($this->httpTimeout) !== '') {
-            $array['http_timeout'] = $this->httpTimeout;
-        }
-
-        if (count($this->regionConfig) > 0) {
-            $array['region_config'] = array_map(
-                fn (string $region, int $weight) => ['region' => $region, 'weight' => $weight],
-                array_keys($this->regionConfig),
-                array_values($this->regionConfig)
-            );
-        }
-
-        return $array;
+        return $this->build($this->targetUrl, $this->idleTimeout);
     }
 
-    public function setTargetUrl(string $url): self
+    /**
+     * toArray() plus the target.url and target.idle_timeout the engine run needs.
+     *
+     * @internal
+     *
+     * @return array<string, mixed>
+     *
+     * @throws VoltTestException when a Load::stages() has no rampTo() or hold() step
+     */
+    public function toRunArray(): array
     {
-        if (! preg_match('/^https?:\/\//', $url)) {
-            throw new VoltTestException('Target URL must start with http:// or https://');
-        }
-        $parsed = parse_url($url);
-        if ($parsed === false || ! isset($parsed['host'])) {
-            throw new VoltTestException('Invalid target URL');
-        }
-        $this->target['url'] = $url;
-
-        return $this;
+        return $this->build(
+            $this->targetUrl ?? self::RUN_DEFAULT_URL,
+            $this->idleTimeout ?? self::RUN_DEFAULT_IDLE_TIMEOUT
+        );
     }
 
-    public function setIdleTimeout(string $idleTimeout = '30s'): self
+    /**
+     * Sets target.base_url, and target.url to the same value when it is an absolute URL.
+     *
+     * @throws ConfigException when the value is not an absolute http(s) URL or a ${variable},
+     *                         or has a query string or fragment
+     */
+    public function setBaseUrl(string $baseUrl): self
     {
-        if (! preg_match('/^\d+[smh]$/', $idleTimeout)) {
-            throw new VoltTestException('Invalid idle timeout format. Use <number>[s|m|h]');
-        }
-        $this->target['idle_timeout'] = $idleTimeout;
+        $this->restoreBaseUrl($baseUrl);
+        $this->targetUrl = str_starts_with($baseUrl, '${') ? null : $baseUrl;
 
         return $this;
     }
 
     /**
-     * @deprecated Use setIdleTimeout() instead
+     * Sets target.base_url alone, with the checks of setBaseUrl(); used by VoltTest::fromJson().
+     *
+     * @internal
+     *
+     * @throws ConfigException when the value is not an absolute http(s) URL or a ${variable},
+     *                         or has a query string or fragment
      */
-    public function setTarget(string $idleTimeout = '30s'): self
+    public function restoreBaseUrl(string $baseUrl): self
     {
-        return $this->setIdleTimeout($idleTimeout);
-    }
-
-    public function setHttpTimeout(string $httpTimeout): self
-    {
-        if (! preg_match('/^\d+[smh]$/', $httpTimeout)) {
-            throw new VoltTestException('Invalid HTTP timeout format. Use <number>[s|m|h]');
+        if (! str_starts_with($baseUrl, '${') && ! self::isAbsoluteHttpUrl($baseUrl)) {
+            throw new ConfigException(sprintf(
+                "target.base_url must be an absolute http(s) URL such as 'https://api.example.com' or start with \${...}, got '%s'",
+                $baseUrl
+            ));
         }
-        $this->httpTimeout = $httpTimeout;
+        if (strpbrk($baseUrl, '?#') !== false) {
+            throw new ConfigException(sprintf(
+                "target.base_url must not contain a query string or fragment, got '%s'",
+                $baseUrl
+            ));
+        }
+        $this->baseUrl = $baseUrl;
 
         return $this;
     }
 
-    public function setHttpDebug(bool $httpDebug): self
+    /**
+     * Sets target.url as given; used by VoltTest::fromJson().
+     *
+     * @internal
+     */
+    public function restoreTargetUrl(string $url): self
     {
-        $this->httpDebug = $httpDebug;
+        $this->targetUrl = $url;
+
+        return $this;
+    }
+
+    /**
+     * Sets target.idle_timeout alone; used by VoltTest::fromJson(), which checks the value first.
+     *
+     * @internal
+     *
+     * @throws ConfigException when the value is not a duration greater than zero
+     */
+    public function restoreIdleTimeout(string $idleTimeout): self
+    {
+        $this->idleTimeout = self::positiveDuration('target.idle_timeout', $idleTimeout);
+
+        return $this;
+    }
+
+    /**
+     * Sets the HTTP options that are given; a null argument keeps the earlier value.
+     *
+     * @throws ConfigException when a timeout is not a duration greater than zero
+     */
+    public function setHttp(
+        Duration|string|null $timeout = null,
+        Duration|string|null $idleTimeout = null,
+        ?bool $debug = null,
+    ): self {
+        // Check every argument before changing anything.
+        $timeout = $timeout === null ? null : self::positiveDuration('http() timeout', $timeout);
+        $idleTimeout = $idleTimeout === null ? null : self::positiveDuration('http() idleTimeout', $idleTimeout);
+
+        $this->httpTimeout = $timeout ?? $this->httpTimeout;
+        $this->idleTimeout = $idleTimeout ?? $this->idleTimeout;
+        $this->httpDebug = $debug ?? $this->httpDebug;
+
+        return $this;
+    }
+
+    /**
+     * Sets expected_statuses; an empty list clears it.
+     *
+     * @param array<array-key, mixed> $statuses a list of ints from 100 to 599
+     *
+     * @throws ConfigException when the value is not a list of status codes
+     */
+    public function setExpectedStatuses(array $statuses): self
+    {
+        if (! array_is_list($statuses)) {
+            throw new ConfigException('expected_statuses must be a list of HTTP status codes, such as [200, 201]');
+        }
+        $checked = [];
+        foreach ($statuses as $i => $status) {
+            if (! is_int($status) || $status < 100 || $status > 599) {
+                throw new ConfigException(sprintf(
+                    'expected_statuses[%d] must be an HTTP status code from 100 to 599, got %s',
+                    $i,
+                    self::describe($status)
+                ));
+            }
+            $checked[] = $status;
+        }
+        $this->expectedStatuses = $checked;
+
+        return $this;
+    }
+
+    /**
+     * Sets the test-level thresholds; an empty list clears them.
+     *
+     * @param array<array-key, mixed> $thresholds a list of non-blank strings
+     *
+     * @throws ConfigException when the value is not a list of non-blank strings
+     */
+    public function setThresholds(array $thresholds): self
+    {
+        if (! array_is_list($thresholds)) {
+            throw new ConfigException("thresholds must be a list of strings, such as ['p95 < 500ms']");
+        }
+        $checked = [];
+        foreach ($thresholds as $i => $threshold) {
+            if (! is_string($threshold) || trim($threshold) === '') {
+                throw new ConfigException(sprintf(
+                    "thresholds[%d] must be a non-blank string such as 'p95 < 500ms', got %s",
+                    $i,
+                    self::describe($threshold)
+                ));
+            }
+            $checked[] = $threshold;
+        }
+        $this->thresholds = $checked;
 
         return $this;
     }
@@ -131,46 +237,6 @@ class Configuration
         return $this;
     }
 
-    /**
-     * @param array $regions Region code => weight (e.g., ['us-east-1' => 60, 'eu-west-1' => 40])
-     *
-     * @throws VoltTestException
-     */
-    public function setRegions(array $regions): self
-    {
-        if (empty($regions)) {
-            throw new VoltTestException('Region distribution cannot be empty');
-        }
-
-        foreach ($regions as $region => $weight) {
-            if (! is_string($region) || trim($region) === '') {
-                throw new VoltTestException('Region code must be a non-empty string');
-            }
-
-            if (! is_int($weight)) {
-                throw new VoltTestException('Region weight must be an integer');
-            }
-
-            if ($weight <= 0) {
-                throw new VoltTestException('Region weight must be greater than 0');
-            }
-        }
-
-        $sum = array_sum($regions);
-        if ($sum !== 100) {
-            throw new VoltTestException("Region weights must sum to 100, got {$sum}");
-        }
-
-        $this->regionConfig = $regions;
-
-        return $this;
-    }
-
-    public function hasRegions(): bool
-    {
-        return count($this->regionConfig) > 0;
-    }
-
     public function setName(string $name): self
     {
         $this->name = $name;
@@ -183,5 +249,74 @@ class Configuration
         $this->description = $description;
 
         return $this;
+    }
+
+    /**
+     * @return array<string, mixed>
+     *
+     * @throws VoltTestException when a Load::stages() has no rampTo() or hold() step
+     */
+    private function build(?string $targetUrl, ?string $idleTimeout): array
+    {
+        $array = [
+            'schema_version' => self::SCHEMA_VERSION,
+            'name' => $this->name,
+        ];
+        if ($this->description !== '') {
+            $array['description'] = $this->description;
+        }
+
+        $array += $this->load === null ? ['virtual_users' => 1] : $this->load->toArray();
+
+        if ($this->httpTimeout !== null) {
+            $array['http_timeout'] = $this->httpTimeout;
+        }
+        if ($this->httpDebug) {
+            $array['http_debug'] = true;
+        }
+
+        $target = array_filter(
+            ['url' => $targetUrl, 'idle_timeout' => $idleTimeout, 'base_url' => $this->baseUrl],
+            static fn (?string $value): bool => $value !== null
+        );
+        if ($target !== []) {
+            $array['target'] = $target;
+        }
+
+        if ($this->expectedStatuses !== []) {
+            $array['expected_statuses'] = $this->expectedStatuses;
+        }
+        if ($this->thresholds !== []) {
+            $array['thresholds'] = $this->thresholds;
+        }
+
+        return $array;
+    }
+
+    private static function isAbsoluteHttpUrl(string $url): bool
+    {
+        $parts = parse_url($url);
+        if ($parts === false || ! isset($parts['scheme'], $parts['host']) || $parts['host'] === '') {
+            return false;
+        }
+
+        return in_array(strtolower($parts['scheme']), ['http', 'https'], true);
+    }
+
+    /**
+     * @throws ConfigException when the value is not a duration greater than zero
+     */
+    private static function positiveDuration(string $field, Duration|string $value): string
+    {
+        try {
+            return DurationArgument::positive($field, $value);
+        } catch (VoltTestException $e) {
+            throw new ConfigException($e->getMessage(), 0, $e);
+        }
+    }
+
+    private static function describe(mixed $value): string
+    {
+        return is_scalar($value) ? var_export($value, true) : get_debug_type($value);
     }
 }

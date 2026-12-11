@@ -4,8 +4,9 @@ namespace Tests\Units;
 
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
+use VoltTest\Duration;
+use VoltTest\Exceptions\ConfigException;
 use VoltTest\Exceptions\ErrorHandler;
-use VoltTest\Exceptions\VoltTestException;
 use VoltTest\Load\Load;
 use VoltTest\VoltTest;
 
@@ -15,7 +16,7 @@ class VoltTestStagesTest extends TestCase
 
     protected function setUp(): void
     {
-        $this->voltTest = new VoltTest('Stages Test', 'Testing stages');
+        $this->voltTest = VoltTest::create('Stages Test', 'Testing stages');
     }
 
     protected function tearDown(): void
@@ -24,129 +25,111 @@ class VoltTestStagesTest extends TestCase
         parent::tearDown();
     }
 
-    // --- setHttpTimeout ---
+    // --- http(timeout:) ---
 
-    public function testSetHttpTimeoutReturnsSelf(): void
+    public function testHttpReturnsSelf(): void
     {
-        $result = $this->voltTest->setHttpTimeout('60s');
+        $result = $this->voltTest->http(timeout: '60s');
 
         $this->assertSame($this->voltTest, $result);
     }
 
     #[DataProvider('validHttpTimeoutProvider')]
-    public function testSetHttpTimeoutWithValidValues(string $timeout): void
+    public function testHttpTimeoutWithValidValues(Duration|string $timeout, string $expected): void
     {
-        $this->voltTest->setHttpTimeout($timeout);
+        $this->voltTest->http(timeout: $timeout);
 
-        $config = $this->getPrivateProperty($this->voltTest, 'config');
-        $this->assertEquals($timeout, $config->toArray()['http_timeout']);
+        $this->assertSame($expected, $this->voltTest->toArray()['http_timeout']);
     }
 
+    /**
+     * @return array<string, array{Duration|string, string}>
+     */
     public static function validHttpTimeoutProvider(): array
     {
         return [
-            ['30s'],
-            ['60s'],
-            ['1m'],
-            ['5m'],
-            ['1h'],
+            '30s' => ['30s', '30s'],
+            '1m' => ['1m', '1m'],
+            '1h' => ['1h', '1h'],
+            'fraction' => ['1.5h', '1.5h'],
+            'compound' => ['1m30s', '1m30s'],
+            'Duration' => [Duration::minutes(2), '2m'],
         ];
     }
 
     #[DataProvider('invalidHttpTimeoutProvider')]
-    public function testSetHttpTimeoutThrowsOnInvalidValues(string $timeout): void
+    public function testHttpTimeoutThrowsOnInvalidValues(string $timeout): void
     {
-        $this->expectException(VoltTestException::class);
-        $this->expectExceptionMessage('Invalid HTTP timeout format');
+        $this->expectException(ConfigException::class);
+        $this->expectExceptionMessage('http() timeout must be a positive duration');
 
-        $this->voltTest->setHttpTimeout($timeout);
+        $this->voltTest->http(timeout: $timeout);
     }
 
+    /**
+     * @return array<string, array{string}>
+     */
     public static function invalidHttpTimeoutProvider(): array
     {
         return [
-            [''],
-            ['10'],
-            ['s'],
-            ['1x'],
-            ['30min'],
-            ['-1s'],
-            ['1.5h'],
+            'empty' => [''],
+            'no unit' => ['10'],
+            'no number' => ['s'],
+            'bad unit' => ['1x'],
+            'word unit' => ['30min'],
+            'negative' => ['-1s'],
+            'zero' => ['0s'],
         ];
     }
 
-    // --- setTarget (idle timeout) ---
+    // --- http(idleTimeout:) ---
 
-    public function testSetTargetReturnsSelf(): void
+    public function testHttpIdleTimeoutIsTargetIdleTimeout(): void
     {
-        $result = $this->voltTest->setTarget('60s');
+        $this->voltTest->http(idleTimeout: '2m');
 
-        $this->assertSame($this->voltTest, $result);
+        $this->assertSame(['idle_timeout' => '2m'], $this->voltTest->toArray()['target']);
     }
 
-    public function testSetTargetUpdatesIdleTimeout(): void
+    public function testHttpIdleTimeoutThrowsOnInvalidFormat(): void
     {
-        $this->voltTest->setTarget('2m');
+        $this->expectException(ConfigException::class);
+        $this->expectExceptionMessage('http() idleTimeout must be a positive duration');
 
-        $config = $this->getPrivateProperty($this->voltTest, 'config');
-        $array = $config->toArray();
-        $this->assertEquals('2m', $array['target']['idle_timeout']);
+        $this->voltTest->http(idleTimeout: 'invalid');
     }
 
-    public function testSetTargetThrowsOnInvalidFormat(): void
+    public function testRefusedHttpChangesNothing(): void
     {
-        $this->expectException(VoltTestException::class);
-        $this->expectExceptionMessage('Invalid idle timeout format');
+        $this->voltTest->http(timeout: '10s', idleTimeout: '20s');
 
-        $this->voltTest->setTarget('invalid');
+        try {
+            $this->voltTest->http(timeout: '15s', idleTimeout: '0s');
+            $this->fail('http() accepted idleTimeout 0s');
+        } catch (ConfigException) {
+        }
+
+        $array = $this->voltTest->toArray();
+        $this->assertSame('10s', $array['http_timeout']);
+        $this->assertSame(['idle_timeout' => '20s'], $array['target']);
     }
 
     // --- Stages combined with non-exclusive settings ---
 
-    public function testStagesWithHttpTimeout(): void
+    public function testStagesWithHttpOptions(): void
     {
         $this->voltTest
             ->load(Load::stages()->rampTo(10, over: '2m')->rampTo(50, over: '5m'))
-            ->setHttpTimeout('60s');
+            ->http(timeout: '60s', idleTimeout: '2m', debug: true);
 
-        $config = $this->getPrivateProperty($this->voltTest, 'config');
-        $array = $config->toArray();
+        $array = $this->voltTest->toArray();
 
-        $this->assertCount(2, $array['stages']);
-        $this->assertEquals('60s', $array['http_timeout']);
-    }
-
-    public function testStagesWithTarget(): void
-    {
-        $this->voltTest
-            ->load(Load::stages()->rampTo(100, over: '5m'))
-            ->setTarget('2m');
-
-        $config = $this->getPrivateProperty($this->voltTest, 'config');
-        $array = $config->toArray();
-
-        $this->assertCount(1, $array['stages']);
-        $this->assertEquals('2m', $array['target']['idle_timeout']);
-    }
-
-    public function testStagesWithHttpDebug(): void
-    {
-        $this->voltTest
-            ->load(Load::stages()->rampTo(100, over: '5m'))
-            ->setHttpDebug(true);
-
-        $config = $this->getPrivateProperty($this->voltTest, 'config');
-        $array = $config->toArray();
-
-        $this->assertCount(1, $array['stages']);
+        $this->assertSame([
+            ['duration' => '2m', 'target' => 10],
+            ['duration' => '5m', 'target' => 50],
+        ], $array['stages']);
+        $this->assertSame('60s', $array['http_timeout']);
         $this->assertTrue($array['http_debug']);
-    }
-
-    private function getPrivateProperty(object $object, string $propertyName): mixed
-    {
-        $reflection = new \ReflectionClass(get_class($object));
-        $property = $reflection->getProperty($propertyName);
-
-        return $property->getValue($object);
+        $this->assertSame(['idle_timeout' => '2m'], $array['target']);
     }
 }
