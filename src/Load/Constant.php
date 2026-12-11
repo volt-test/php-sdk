@@ -2,6 +2,8 @@
 
 namespace VoltTest\Load;
 
+use VoltTest\Duration;
+use VoltTest\DurationArgument;
 use VoltTest\Exceptions\VoltTestException;
 
 /**
@@ -9,6 +11,12 @@ use VoltTest\Exceptions\VoltTestException;
  */
 final readonly class Constant extends Load
 {
+    private ?string $duration;
+
+    private ?string $rampUp;
+
+    private ?string $stopGrace;
+
     /**
      * @internal Use Load::constant().
      *
@@ -16,9 +24,9 @@ final readonly class Constant extends Load
      */
     public function __construct(
         private int $virtualUsers,
-        private ?string $duration = null,
-        private ?string $rampUp = null,
-        private ?string $stopGrace = null,
+        Duration|string|null $duration = null,
+        Duration|string|null $rampUp = null,
+        Duration|string|null $stopGrace = null,
     ) {
         if ($virtualUsers < 1) {
             throw new VoltTestException(sprintf(
@@ -26,15 +34,15 @@ final readonly class Constant extends Load
                 $virtualUsers
             ));
         }
-        if ($duration !== null) {
-            Duration::assertPositive('Load::constant() duration', $duration);
-        }
-        if ($rampUp !== null) {
-            Duration::assertNonNegative('Load::constant() rampUp', $rampUp);
-        }
-        if ($stopGrace !== null) {
-            Duration::assertNonNegative('Load::constant() stopGrace', $stopGrace);
-        }
+        $this->duration = $duration === null
+            ? null
+            : DurationArgument::positive('Load::constant() duration', $duration);
+        $this->rampUp = $rampUp === null
+            ? null
+            : DurationArgument::nonNegative('Load::constant() rampUp', $rampUp);
+        $this->stopGrace = $stopGrace === null
+            ? null
+            : DurationArgument::nonNegative('Load::constant() stopGrace', $stopGrace);
     }
 
     /**

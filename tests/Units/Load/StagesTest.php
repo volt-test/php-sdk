@@ -3,6 +3,7 @@
 namespace Tests\Units\Load;
 
 use PHPUnit\Framework\TestCase;
+use VoltTest\Duration;
 use VoltTest\Exceptions\VoltTestException;
 use VoltTest\Load\Load;
 use VoltTest\Load\Stages;
@@ -45,6 +46,52 @@ class StagesTest extends TestCase
             'stop_grace' => '1m',
         ], $load->toArray());
         $this->assertNoVusKey($load->toArray());
+    }
+
+    public function testDurationObjectsAreEmittedAsGoStrings(): void
+    {
+        $load = Load::stages(rampDownGrace: Duration::of(minutes: 90), stopGrace: Duration::of())
+            ->rampTo(50, over: Duration::of(hours: 1, minutes: 2))
+            ->hold(Duration::milliseconds(1500));
+
+        $this->assertSame([
+            'stages' => [
+                ['duration' => '1h2m', 'target' => 50],
+                ['duration' => '1s500ms', 'target' => 50],
+            ],
+            'ramp_down_grace' => '1h30m',
+            'stop_grace' => '0s',
+        ], $load->toArray());
+    }
+
+    public function testStringsAreEmittedUnchanged(): void
+    {
+        $load = Load::stages(rampDownGrace: '90s', stopGrace: '1.5m')->rampTo(5, over: '90s')->hold('1.5m');
+
+        $this->assertSame([
+            'stages' => [
+                ['duration' => '90s', 'target' => 5],
+                ['duration' => '1.5m', 'target' => 5],
+            ],
+            'ramp_down_grace' => '90s',
+            'stop_grace' => '1.5m',
+        ], $load->toArray());
+    }
+
+    public function testZeroDurationObjectInRampToFailsExactlyLikeTheZeroString(): void
+    {
+        $this->assertSame(
+            $this->messageOf(static fn () => Load::stages()->rampTo(10, over: '0s')),
+            $this->messageOf(static fn () => Load::stages()->rampTo(10, over: Duration::seconds(0)))
+        );
+    }
+
+    public function testZeroDurationObjectInHoldFailsExactlyLikeTheZeroString(): void
+    {
+        $this->assertSame(
+            $this->messageOf(static fn () => Load::stages()->hold('0s')),
+            $this->messageOf(static fn () => Load::stages()->hold(Duration::of()))
+        );
     }
 
     public function testHoldBeforeAnyStepUsesEngineDefaultOfOne(): void
@@ -164,6 +211,19 @@ class StagesTest extends TestCase
         $this->expectExceptionMessage("hold() duration must be a positive duration like '30s' or '5m', got '0s'");
 
         Load::stages()->hold('0s');
+    }
+
+    /**
+     * @param \Closure(): mixed $call
+     */
+    private function messageOf(\Closure $call): string
+    {
+        try {
+            $call();
+        } catch (VoltTestException $e) {
+            return $e->getMessage();
+        }
+        $this->fail('Expected a VoltTestException');
     }
 
     /**

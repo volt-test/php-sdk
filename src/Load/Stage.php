@@ -2,6 +2,7 @@
 
 namespace VoltTest\Load;
 
+use VoltTest\DurationArgument;
 use VoltTest\Exceptions\VoltTestException;
 
 /**
@@ -18,7 +19,7 @@ final readonly class Stage
         private string $duration,
         private int $target,
     ) {
-        Duration::assertPositive('stage duration', $duration);
+        DurationArgument::positive('stage duration', $duration);
         if ($target < 0) {
             throw new VoltTestException(sprintf('stage target must be 0 or more, got %d', $target));
         }
