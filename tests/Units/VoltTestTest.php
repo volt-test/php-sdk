@@ -5,6 +5,7 @@ namespace Tests\Units;
 use PHPUnit\Framework\TestCase;
 use VoltTest\Exceptions\ErrorHandler;
 use VoltTest\Exceptions\VoltTestException;
+use VoltTest\Load\Load;
 use VoltTest\ProcessManager;
 use VoltTest\TestResult;
 use VoltTest\VoltTest;
@@ -27,36 +28,16 @@ class VoltTestTest extends TestCase
     public function testBasicConfiguration(): void
     {
         $result = $this->voltTest
-            ->setVirtualUsers(10)
-            ->setDuration('1m')
-            ->setRampUp('10s')
+            ->load(Load::constant(virtualUsers: 10, duration: '1m', rampUp: '10s'))
             ->setTarget('30s');
 
         $this->assertInstanceOf(VoltTest::class, $result);
-    }
-
-    public function testInvalidVirtualUsers(): void
-    {
-        $this->expectException(VoltTestException::class);
-        $this->voltTest->setVirtualUsers(0);
     }
 
     public function testSetHttpDebug(): void
     {
         $this->voltTest->setHttpDebug(true);
         $this->assertTrue($this->getPrivateProperty($this->voltTest, 'config')->toArray()['http_debug']);
-    }
-
-    public function testInvalidDuration(): void
-    {
-        $this->expectException(VoltTestException::class);
-        $this->voltTest->setDuration('invalid');
-    }
-
-    public function testInvalidRampUp(): void
-    {
-        $this->expectException(VoltTestException::class);
-        $this->voltTest->setRampUp('invalid');
     }
 
     public function testInvalidTarget(): void
@@ -137,8 +118,7 @@ class VoltTestTest extends TestCase
 
         // Configure test
         $this->voltTest
-            ->setVirtualUsers(1)
-            ->setDuration('1s')
+            ->load(Load::constant(virtualUsers: 1, duration: '1s'))
             ->setTarget('40s');
 
         // Add a scenario

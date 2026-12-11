@@ -229,12 +229,6 @@ parameters:
 			path: src/Scenario.php
 
 		-
-			message: '#^Method VoltTest\\Stage\:\:toArray\(\) return type has no value type specified in iterable type array\.$#'
-			identifier: missingType.iterableValue
-			count: 1
-			path: src/Stage.php
-
-		-
 			message: '#^Method VoltTest\\Step\:\:toArray\(\) return type has no value type specified in iterable type array\.$#'
 			identifier: missingType.iterableValue
 			count: 1
@@ -571,12 +565,6 @@ parameters:
 			path: tests/Units/ConfigurationStagesTest.php
 
 		-
-			message: '#^Parameter \#2 \$haystack of method PHPUnit\\Framework\\Assert\:\:assertCount\(\) expects Countable\|iterable, mixed given\.$#'
-			identifier: argument.type
-			count: 1
-			path: tests/Units/ConfigurationStagesTest.php
-
-		-
 			message: '#^Cannot access offset ''idle_timeout'' on mixed\.$#'
 			identifier: offsetAccess.nonOffsetAccessible
 			count: 2
@@ -589,19 +577,7 @@ parameters:
 			path: tests/Units/ConfigurationTest.php
 
 		-
-			message: '#^Method Tests\\Units\\ConfigurationTest\:\:invalidDurationProvider\(\) return type has no value type specified in iterable type array\.$#'
-			identifier: missingType.iterableValue
-			count: 1
-			path: tests/Units/ConfigurationTest.php
-
-		-
 			message: '#^Method Tests\\Units\\ConfigurationTest\:\:invalidIdleTimeoutProvider\(\) return type has no value type specified in iterable type array\.$#'
-			identifier: missingType.iterableValue
-			count: 1
-			path: tests/Units/ConfigurationTest.php
-
-		-
-			message: '#^Method Tests\\Units\\ConfigurationTest\:\:invalidRampUpProvider\(\) return type has no value type specified in iterable type array\.$#'
 			identifier: missingType.iterableValue
 			count: 1
 			path: tests/Units/ConfigurationTest.php
@@ -625,25 +601,7 @@ parameters:
 			path: tests/Units/ConfigurationTest.php
 
 		-
-			message: '#^Method Tests\\Units\\ConfigurationTest\:\:invalidVirtualUsersProvider\(\) return type has no value type specified in iterable type array\.$#'
-			identifier: missingType.iterableValue
-			count: 1
-			path: tests/Units/ConfigurationTest.php
-
-		-
-			message: '#^Method Tests\\Units\\ConfigurationTest\:\:validDurationProvider\(\) return type has no value type specified in iterable type array\.$#'
-			identifier: missingType.iterableValue
-			count: 1
-			path: tests/Units/ConfigurationTest.php
-
-		-
 			message: '#^Method Tests\\Units\\ConfigurationTest\:\:validIdleTimeoutProvider\(\) return type has no value type specified in iterable type array\.$#'
-			identifier: missingType.iterableValue
-			count: 1
-			path: tests/Units/ConfigurationTest.php
-
-		-
-			message: '#^Method Tests\\Units\\ConfigurationTest\:\:validRampUpProvider\(\) return type has no value type specified in iterable type array\.$#'
 			identifier: missingType.iterableValue
 			count: 1
 			path: tests/Units/ConfigurationTest.php
@@ -656,12 +614,6 @@ parameters:
 
 		-
 			message: '#^Method Tests\\Units\\ConfigurationTest\:\:validTargetUrlProvider\(\) return type has no value type specified in iterable type array\.$#'
-			identifier: missingType.iterableValue
-			count: 1
-			path: tests/Units/ConfigurationTest.php
-
-		-
-			message: '#^Method Tests\\Units\\ConfigurationTest\:\:validVirtualUsersProvider\(\) return type has no value type specified in iterable type array\.$#'
 			identifier: missingType.iterableValue
 			count: 1
 			path: tests/Units/ConfigurationTest.php
@@ -913,18 +865,6 @@ parameters:
 			path: tests/Units/ScenarioTest.php
 
 		-
-			message: '#^Method Tests\\Units\\StageTest\:\:invalidDurationProvider\(\) return type has no value type specified in iterable type array\.$#'
-			identifier: missingType.iterableValue
-			count: 1
-			path: tests/Units/StageTest.php
-
-		-
-			message: '#^Method Tests\\Units\\StageTest\:\:validDurationProvider\(\) return type has no value type specified in iterable type array\.$#'
-			identifier: missingType.iterableValue
-			count: 1
-			path: tests/Units/StageTest.php
-
-		-
 			message: '#^Cannot access offset ''Authorization'' on mixed\.$#'
 			identifier: offsetAccess.nonOffsetAccessible
 			count: 1
@@ -1059,43 +999,19 @@ parameters:
 		-
 			message: '#^Cannot access offset ''stages'' on mixed\.$#'
 			identifier: offsetAccess.nonOffsetAccessible
-			count: 9
+			count: 3
 			path: tests/Units/VoltTestStagesTest.php
 
 		-
 			message: '#^Cannot access offset ''target'' on mixed\.$#'
 			identifier: offsetAccess.nonOffsetAccessible
-			count: 6
-			path: tests/Units/VoltTestStagesTest.php
-
-		-
-			message: '#^Cannot access offset 0 on mixed\.$#'
-			identifier: offsetAccess.nonOffsetAccessible
 			count: 2
-			path: tests/Units/VoltTestStagesTest.php
-
-		-
-			message: '#^Cannot access offset 2 on mixed\.$#'
-			identifier: offsetAccess.nonOffsetAccessible
-			count: 1
-			path: tests/Units/VoltTestStagesTest.php
-
-		-
-			message: '#^Cannot access offset 4 on mixed\.$#'
-			identifier: offsetAccess.nonOffsetAccessible
-			count: 1
-			path: tests/Units/VoltTestStagesTest.php
-
-		-
-			message: '#^Cannot call method hasStages\(\) on mixed\.$#'
-			identifier: method.nonObject
-			count: 1
 			path: tests/Units/VoltTestStagesTest.php
 
 		-
 			message: '#^Cannot call method toArray\(\) on mixed\.$#'
 			identifier: method.nonObject
-			count: 8
+			count: 5
 			path: tests/Units/VoltTestStagesTest.php
 
 		-
@@ -1113,7 +1029,7 @@ parameters:
 		-
 			message: '#^Parameter \#2 \$haystack of method PHPUnit\\Framework\\Assert\:\:assertCount\(\) expects Countable\|iterable, mixed given\.$#'
 			identifier: argument.type
-			count: 5
+			count: 3
 			path: tests/Units/VoltTestStagesTest.php
 
 		-

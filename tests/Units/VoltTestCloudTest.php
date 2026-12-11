@@ -12,6 +12,7 @@ use VoltTest\Exceptions\ErrorHandler;
 use VoltTest\Exceptions\PlanLimitException;
 use VoltTest\Exceptions\RunFailedException;
 use VoltTest\Exceptions\VoltTestException;
+use VoltTest\Load\Load;
 use VoltTest\ProcessManager;
 use VoltTest\TestResult;
 use VoltTest\VoltTest;
@@ -104,8 +105,7 @@ class VoltTestCloudTest extends TestCase
         $this->setPrivateProperty($this->voltTest, 'processManager', $mockProcessManager);
 
         $this->voltTest
-            ->setVirtualUsers(1)
-            ->setDuration('1s')
+            ->load(Load::constant(virtualUsers: 1, duration: '1s'))
             ->setTarget('40s');
 
         $this->voltTest->scenario('Simple Test')
@@ -134,8 +134,7 @@ class VoltTestCloudTest extends TestCase
 
         $this->voltTest->cloud('vt_test_key_123')
             ->setCloudTimeout(120)
-            ->setVirtualUsers(1)
-            ->setDuration('1s');
+            ->load(Load::constant(virtualUsers: 1, duration: '1s'));
 
         $this->voltTest->scenario('Test')
             ->step('Step')
@@ -158,8 +157,7 @@ class VoltTestCloudTest extends TestCase
         $this->setPrivateProperty($this->voltTest, 'processManager', $mockProcessManager);
 
         $this->voltTest->cloud('vt_test_key_123')
-            ->setVirtualUsers(1)
-            ->setDuration('1s');
+            ->load(Load::constant(virtualUsers: 1, duration: '1s'));
 
         $this->voltTest->scenario('Test')
             ->step('Step')
@@ -184,8 +182,7 @@ class VoltTestCloudTest extends TestCase
         $this->setPrivateProperty($this->voltTest, 'processManager', $mockProcessManager);
 
         $this->voltTest->cloud('vt_test_key_123')
-            ->setVirtualUsers(1)
-            ->setDuration('1s');
+            ->load(Load::constant(virtualUsers: 1, duration: '1s'));
 
         $this->voltTest->scenario('Test')
             ->step('Step')
@@ -212,8 +209,7 @@ class VoltTestCloudTest extends TestCase
         $this->setPrivateProperty($this->voltTest, 'processManager', $mockProcessManager);
 
         $this->voltTest->cloud('vt_test_key_123')
-            ->setVirtualUsers(1)
-            ->setDuration('1s');
+            ->load(Load::constant(virtualUsers: 1, duration: '1s'));
 
         $this->voltTest->scenario('Test')
             ->step('Step')
@@ -235,8 +231,7 @@ class VoltTestCloudTest extends TestCase
         $this->setPrivateProperty($this->voltTest, 'processManager', $mockProcessManager);
 
         $this->voltTest->cloud('vt_test_key_123')
-            ->setVirtualUsers(1)
-            ->setDuration('1s');
+            ->load(Load::constant(virtualUsers: 1, duration: '1s'));
 
         $this->voltTest->scenario('Test')
             ->step('Step')
@@ -258,8 +253,7 @@ class VoltTestCloudTest extends TestCase
         $this->setPrivateProperty($this->voltTest, 'processManager', $mockProcessManager);
 
         $this->voltTest->cloud('vt_test_key_123')
-            ->setVirtualUsers(1)
-            ->setDuration('1s');
+            ->load(Load::constant(virtualUsers: 1, duration: '1s'));
 
         $this->voltTest->scenario('Test')
             ->step('Step')
@@ -281,8 +275,7 @@ class VoltTestCloudTest extends TestCase
         $this->setPrivateProperty($this->voltTest, 'processManager', $mockProcessManager);
 
         $this->voltTest->cloud('vt_test_key_123')
-            ->setVirtualUsers(1)
-            ->setDuration('1s');
+            ->load(Load::constant(virtualUsers: 1, duration: '1s'));
 
         $this->voltTest->scenario('Test')
             ->step('Step')
@@ -303,8 +296,7 @@ class VoltTestCloudTest extends TestCase
         $this->setPrivateProperty($this->voltTest, 'processManager', $mockProcessManager);
 
         $this->voltTest->cloud('vt_test_key_123')
-            ->setVirtualUsers(1)
-            ->setDuration('1s');
+            ->load(Load::constant(virtualUsers: 1, duration: '1s'));
 
         $this->voltTest->scenario('Test')
             ->step('Step')
@@ -325,8 +317,7 @@ class VoltTestCloudTest extends TestCase
         $this->setPrivateProperty($this->voltTest, 'processManager', $mockProcessManager);
 
         $this->voltTest->cloud('vt_test_key_123')
-            ->setVirtualUsers(1)
-            ->setDuration('1s');
+            ->load(Load::constant(virtualUsers: 1, duration: '1s'));
 
         $this->voltTest->scenario('Test')
             ->step('Step')
@@ -347,8 +338,7 @@ class VoltTestCloudTest extends TestCase
         $this->setPrivateProperty($this->voltTest, 'processManager', $mockProcessManager);
 
         $this->voltTest->cloud('vt_test_key_123')
-            ->setVirtualUsers(1)
-            ->setDuration('1s');
+            ->load(Load::constant(virtualUsers: 1, duration: '1s'));
 
         $this->voltTest->scenario('Test')
             ->step('Step')
@@ -389,8 +379,7 @@ class VoltTestCloudTest extends TestCase
         $this->setPrivateProperty($this->voltTest, 'processManager', $mockProcessManager);
 
         $this->voltTest->cloud('vt_test_key_123')
-            ->setVirtualUsers(1)
-            ->setDuration('1s');
+            ->load(Load::constant(virtualUsers: 1, duration: '1s'));
 
         // Callback returns the ID of the first test (update it)
         $this->voltTest->setOnConflictPrompt(function (array $existingTests) {
@@ -436,8 +425,7 @@ class VoltTestCloudTest extends TestCase
         $this->setPrivateProperty($this->voltTest, 'processManager', $mockProcessManager);
 
         $this->voltTest->cloud('vt_test_key_123')
-            ->setVirtualUsers(1)
-            ->setDuration('1s');
+            ->load(Load::constant(virtualUsers: 1, duration: '1s'));
 
         // Callback returns null = create new
         $this->voltTest->setOnConflictPrompt(function (array $existingTests) {
@@ -466,8 +454,7 @@ class VoltTestCloudTest extends TestCase
         $this->setPrivateProperty($this->voltTest, 'processManager', $mockProcessManager);
 
         $this->voltTest
-            ->setVirtualUsers(1)
-            ->setDuration('1s')
+            ->load(Load::constant(virtualUsers: 1, duration: '1s'))
             ->setTarget('40s');
 
         $this->voltTest->scenario('Simple Test')
@@ -514,8 +501,7 @@ class VoltTestCloudTest extends TestCase
         $this->setPrivateProperty($this->voltTest, 'processManager', $mockProcessManager);
 
         $this->voltTest->cloud('vt_test_key_123')
-            ->setVirtualUsers(1)
-            ->setDuration('1s');
+            ->load(Load::constant(virtualUsers: 1, duration: '1s'));
 
         $this->voltTest->setOnConflictPrompt(function (array $existingTests) {
             return 'cancel';
@@ -547,8 +533,7 @@ class VoltTestCloudTest extends TestCase
         $this->setPrivateProperty($this->voltTest, 'processManager', $mockProcessManager);
 
         $this->voltTest->cloud('vt_test_key_123')
-            ->setVirtualUsers(1)
-            ->setDuration('1s');
+            ->load(Load::constant(virtualUsers: 1, duration: '1s'));
 
         $this->voltTest->setOnConflictPrompt(function (array $existingTests) {
             return 'cancel';

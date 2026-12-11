@@ -4,6 +4,7 @@ namespace Tests\Units;
 
 use PHPUnit\Framework\TestCase;
 use VoltTest\Exceptions\ErrorHandler;
+use VoltTest\Load\Load;
 use VoltTest\VoltTest;
 
 class VoltTestNameDescriptionTest extends TestCase
@@ -38,7 +39,7 @@ class VoltTestNameDescriptionTest extends TestCase
         $result = $this->test
             ->setName('New Name')
             ->setDescription('New Description')
-            ->setVirtualUsers(10);
+            ->load(Load::constant(virtualUsers: 10));
 
         $this->assertInstanceOf(VoltTest::class, $result);
     }
@@ -48,7 +49,7 @@ class VoltTestNameDescriptionTest extends TestCase
         $result = $this->test
             ->setDescription('New Description')
             ->setName('New Name')
-            ->setDuration('30s');
+            ->load(Load::constant(virtualUsers: 1, duration: '30s'));
 
         $this->assertInstanceOf(VoltTest::class, $result);
     }

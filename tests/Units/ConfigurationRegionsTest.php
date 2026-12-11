@@ -5,6 +5,7 @@ namespace Tests\Units;
 use PHPUnit\Framework\TestCase;
 use VoltTest\Configuration;
 use VoltTest\Exceptions\VoltTestException;
+use VoltTest\Load\Load;
 
 class ConfigurationRegionsTest extends TestCase
 {
@@ -74,7 +75,7 @@ class ConfigurationRegionsTest extends TestCase
 
     public function testRegionsWorkWithStages(): void
     {
-        $this->config->addStage('5m', 100);
+        $this->config->setLoad(Load::stages()->rampTo(100, over: '5m'));
         $this->config->setRegions(['us-east-1' => 60, 'eu-west-1' => 40]);
 
         $array = $this->config->toArray();
@@ -84,7 +85,7 @@ class ConfigurationRegionsTest extends TestCase
 
     public function testRegionsWorkWithConstantLoad(): void
     {
-        $this->config->setVirtualUsers(50);
+        $this->config->setLoad(Load::constant(virtualUsers: 50));
         $this->config->setRegions(['us-east-1' => 60, 'eu-west-1' => 40]);
 
         $array = $this->config->toArray();
