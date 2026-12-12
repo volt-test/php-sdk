@@ -200,21 +200,7 @@ class Configuration
      */
     public function setThresholds(array $thresholds): self
     {
-        if (! array_is_list($thresholds)) {
-            throw new ConfigException("thresholds must be a list of strings, such as ['p95 < 500ms']");
-        }
-        $checked = [];
-        foreach ($thresholds as $i => $threshold) {
-            if (! is_string($threshold) || trim($threshold) === '') {
-                throw new ConfigException(sprintf(
-                    "thresholds[%d] must be a non-blank string such as 'p95 < 500ms', got %s",
-                    $i,
-                    self::describe($threshold)
-                ));
-            }
-            $checked[] = $threshold;
-        }
-        $this->thresholds = $checked;
+        $this->thresholds = ThresholdsArgument::check($thresholds);
 
         return $this;
     }

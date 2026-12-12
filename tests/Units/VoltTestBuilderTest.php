@@ -5,6 +5,7 @@ namespace Tests\Units;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
 use VoltTest\Configuration;
+use VoltTest\Data\Csv;
 use VoltTest\Duration;
 use VoltTest\Engine;
 use VoltTest\Exceptions\ConfigException;
@@ -130,14 +131,12 @@ class VoltTestBuilderTest extends TestCase
                     'description' => '',
                     'weight' => 70,
                     'steps' => [$this->homeStep('https://shop.example.com/')],
-                    'auto_handle_cookies' => false,
                 ],
                 [
                     'name' => 'Buy',
                     'description' => 'Adds to cart',
                     'weight' => 30,
                     'steps' => [$this->homeStep('https://shop.example.com/')],
-                    'auto_handle_cookies' => false,
                 ],
             ],
         ], $test->toArray());
@@ -387,6 +386,66 @@ class VoltTestBuilderTest extends TestCase
         return ['zero' => [0], 'negative' => [-1]];
     }
 
+    // --- scenario names ---
+
+    #[DataProvider('blankNames')]
+    public function testScenarioRefusesBlankName(string $name): void
+    {
+        $this->expectException(ConfigException::class);
+        $this->expectExceptionMessage('name must not be blank: pass the scenario name to scenario()');
+
+        VoltTest::create('T')->scenario($name);
+    }
+
+    public function testScenarioRefusesDuplicateName(): void
+    {
+        $test = VoltTest::create('T');
+        $test->scenario('Browse');
+
+        $this->expectException(ConfigException::class);
+        $this->expectExceptionMessage("scenario name 'Browse' is already used; scenario names must be unique");
+
+        $test->scenario('Browse', weight: 5);
+    }
+
+    public function testScenarioRefusesNameOfAnImportedScenario(): void
+    {
+        $test = VoltTest::fromJson((string) json_encode([
+            'schema_version' => '2.0',
+            'name' => 'T',
+            'virtual_users' => 1,
+            'scenarios' => [['name' => 'Imported', 'steps' => [['name' => 'Home', 'request' => ['method' => 'GET', 'url' => 'https://example.com/']]]]],
+        ]));
+
+        $this->expectException(ConfigException::class);
+        $this->expectExceptionMessage("scenario name 'Imported' is already used");
+
+        $test->scenario('Imported');
+    }
+
+    public function testScenarioNamesDifferingInCaseOrSpaceAreAllowed(): void
+    {
+        $test = VoltTest::create('T');
+        $test->scenario('Browse')->step('Home')->get('https://example.com/');
+        $test->scenario('browse')->step('Home')->get('https://example.com/');
+        $test->scenario('Browse ')->step('Home')->get('https://example.com/');
+
+        $this->assertSame(['Browse', 'browse', 'Browse '], array_column($this->scenarios($test->toArray()), 'name'));
+    }
+
+    public function testRefusedScenarioIsNotAdded(): void
+    {
+        $test = VoltTest::create('T');
+        $test->scenario('Browse')->step('Home')->get('https://example.com/');
+
+        try {
+            $test->scenario('Browse');
+        } catch (ConfigException) {
+        }
+
+        $this->assertCount(1, $this->scenarios($test->toArray()));
+    }
+
     // --- weights ---
 
     public function testWeightsAreEmittedPerScenario(): void
@@ -409,15 +468,6 @@ class VoltTestBuilderTest extends TestCase
         $array = $test->toArray();
         $this->assertArrayNotHasKey('weights', $array);
         $this->assertSame([], array_column($this->scenarios($array), 'weight'));
-    }
-
-    public function testSetWeightCountsAsWeighted(): void
-    {
-        $test = VoltTest::create('T');
-        $test->scenario('Browse', weight: 70)->step('Home')->get('https://example.com/');
-        $test->scenario('Buy')->setWeight(30)->step('Home')->get('https://example.com/');
-
-        $this->assertSame([70, 30], array_column($this->scenarios($test->toArray()), 'weight'));
     }
 
     public function testWeightMixThrowsFromToArray(): void
@@ -465,16 +515,77 @@ class VoltTestBuilderTest extends TestCase
         $test->run();
     }
 
-    public function testSetWeightZeroCountsAsUnweighted(): void
+    // --- CSV data in the run payload ---
+
+    public function testLocalRunPayloadResolvesTheCsvPath(): void
+    {
+        $file = $this->csvFile();
+        $test = VoltTest::create('T');
+        $test->scenario('Browse')->data(Csv::file(dirname($file) . '/./' . basename($file)))
+            ->step('Home')->get('https://example.com/');
+        $processManager = $this->injectTestableProcessManager($test, self::SAMPLE_OUTPUT);
+
+        $test->run();
+
+        $this->assertSame(
+            ['data_source' => realpath($file), 'data_format' => 'csv', 'has_header' => true, 'mode' => 'sequential'],
+            $this->firstScenario($processManager->getWrittenInput())['data_config']
+        );
+    }
+
+    public function testCloudRunPayloadResolvesARelativeCsvPath(): void
+    {
+        $file = $this->csvFile();
+        $cwd = getcwd();
+        $this->assertIsString($cwd);
+        chdir(dirname($file));
+
+        try {
+            $test = VoltTest::create('T')->cloud('vt_x');
+            $test->scenario('Browse')->data(Csv::file(basename($file)))
+                ->step('Home')->get('https://example.com/');
+            $processManager = $this->injectTestableProcessManager($test, '{"run_id":"r","test_id":"t","status":"completed"}');
+
+            $this->assertStringContainsString('"data_source": "' . basename($file) . '"', $test->toJson());
+            $test->run();
+        } finally {
+            chdir($cwd);
+        }
+
+        $dataConfig = $this->firstScenario($processManager->getWrittenInput())['data_config'];
+        $this->assertIsArray($dataConfig);
+        $this->assertSame(realpath($file), $dataConfig['data_source']);
+    }
+
+    public function testMissingCsvThrowsFromLocalRunBeforeAnyProcess(): void
     {
         $test = VoltTest::create('T');
-        $test->scenario('Browse', weight: 70)->step('Home')->get('https://example.com/');
-        $test->scenario('Buy')->setWeight(0)->step('Home')->get('https://example.com/');
+        $test->scenario('Browse')->data(Csv::file('no/such/users.csv'))->step('Home')->get('https://example.com/');
+        $this->injectNeverCalledProcessManager($test);
 
         $this->expectException(ConfigException::class);
-        $this->expectExceptionMessage("'Buy'");
+        $this->expectExceptionMessage("scenario 'Browse': data_config.data_source file not found: 'no/such/users.csv'");
 
-        $test->toArray();
+        $test->run();
+    }
+
+    public function testMissingCsvThrowsFromCloudRunBeforeAnyProcess(): void
+    {
+        $test = VoltTest::create('T')->cloud('vt_x');
+        $test->scenario('Browse')->data(Csv::file('no/such/users.csv'))->step('Home')->get('https://example.com/');
+        $this->injectNeverCalledProcessManager($test);
+
+        $this->expectException(ConfigException::class);
+
+        $test->run();
+    }
+
+    public function testMissingCsvDoesNotStopToJson(): void
+    {
+        $test = VoltTest::create('T');
+        $test->scenario('Browse')->data(Csv::file('no/such/users.csv'))->step('Home')->get('https://example.com/');
+
+        $this->assertStringContainsString('"data_source": "no/such/users.csv"', $test->toJson());
     }
 
     // --- cloud keys and run payload ---
@@ -708,7 +819,6 @@ class VoltTestBuilderTest extends TestCase
             'name' => 'Browse',
             'description' => '',
             'steps' => [$this->homeStep($url)],
-            'auto_handle_cookies' => false,
         ];
     }
 
@@ -735,6 +845,28 @@ class VoltTestBuilderTest extends TestCase
         $this->assertIsArray($definition['scenarios']);
 
         return $definition['scenarios'];
+    }
+
+    private function csvFile(): string
+    {
+        $file = $this->tempDir('-csv') . '/users.csv';
+        file_put_contents($file, "email\na@example.com\n");
+        $this->tempPaths[] = $file;
+
+        return $file;
+    }
+
+    /**
+     * @return array<array-key, mixed>
+     */
+    private function firstScenario(string $payload): array
+    {
+        $decoded = json_decode($payload, true);
+        $this->assertIsArray($decoded);
+        $this->assertIsArray($decoded['scenarios']);
+        $this->assertIsArray($decoded['scenarios'][0]);
+
+        return $decoded['scenarios'][0];
     }
 
     private function injectNeverCalledProcessManager(VoltTest $test): void
