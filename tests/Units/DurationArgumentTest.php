@@ -240,6 +240,152 @@ class DurationArgumentTest extends TestCase
     }
 
     /**
+     * A minimum and a maximum, the range written, and the lo and hi nanoseconds Go gives for it.
+     *
+     * @return array<string, array{Duration|string, Duration|string, string, int, int}>
+     */
+    public static function acceptedThinkTimePairs(): array
+    {
+        return [
+            'two durations' => [Duration::seconds(1), Duration::seconds(5), '1s-5s', 1_000_000_000, 5_000_000_000],
+            'zero to minutes' => ['0s', Duration::of(minutes: 1, seconds: 30), '0s-1m30s', 0, 90_000_000_000],
+            'string then duration' => ['500ms', Duration::of(seconds: 1, milliseconds: 500), '500ms-1s500ms', 500_000_000, 1_500_000_000],
+            'duration then string' => [Duration::seconds(1), '1.5s', '1s-1.5s', 1_000_000_000, 1_500_000_000],
+            'equal bounds' => [Duration::seconds(1), Duration::seconds(1), '1s-1s', 1_000_000_000, 1_000_000_000],
+            'equal bounds, different units' => ['1.5s', Duration::milliseconds(1500), '1.5s-1s500ms', 1_500_000_000, 1_500_000_000],
+            'zero duration minimum' => [Duration::seconds(0), Duration::seconds(1), '0s-1s', 0, 1_000_000_000],
+            'bare zero minimum' => ['0', '1s', '0-1s', 0, 1_000_000_000],
+            'both zero' => [Duration::of(), '0s', '0s-0s', 0, 0],
+            'hours and minutes' => [Duration::minutes(90), Duration::of(hours: 1, minutes: 30, milliseconds: 1), '1h30m-1h30m1ms', 5_400_000_000_000, 5_400_001_000_000],
+            'one ns apart' => [Duration::hours(1), '1h0m0.000000001s', '1h-1h0m0.000000001s', 3_600_000_000_000, 3_600_000_000_001],
+            'go maximum' => ['0s', '2562047h47m16s854775807ns', '0s-2562047h47m16s854775807ns', 0, PHP_INT_MAX],
+            'go maximum both' => ['9223372036854775807ns', '2562047h47m16.854775807s', '9223372036854775807ns-2562047h47m16.854775807s', PHP_INT_MAX, PHP_INT_MAX],
+        ];
+    }
+
+    #[DataProvider('acceptedThinkTimePairs')]
+    public function testThinkTimeWithAMaximumReturnsTheRange(Duration|string $min, Duration|string $max, string $range): void
+    {
+        $this->assertSame($range, DurationArgument::thinkTime('think_time', $min, $max));
+    }
+
+    #[DataProvider('acceptedThinkTimePairs')]
+    public function testThinkTimeWithAMaximumBoundsMatchGo(
+        Duration|string $min,
+        Duration|string $max,
+        string $range,
+        int $lo,
+        int $hi
+    ): void {
+        $bounds = new \ReflectionMethod(DurationArgument::class, 'thinkTimeBounds');
+
+        $this->assertSame(
+            [$lo, $hi],
+            $bounds->invoke(null, 'think_time', DurationArgument::thinkTime('think_time', $min, $max))
+        );
+    }
+
+    /**
+     * The minimum, the maximum and the argument the message quotes.
+     *
+     * @return array<string, array{Duration|string, Duration|string, string}>
+     */
+    public static function thinkTimePairsWithABadArgument(): array
+    {
+        return [
+            'range as minimum' => ['1s-2s', '3s', '1s-2s'],
+            'range as maximum' => ['1s', '2s-3s', '2s-3s'],
+            'range as maximum after a duration' => [Duration::seconds(1), '2s-3s', '2s-3s'],
+            'range as both' => ['1s-2s', '3s-4s', '1s-2s'],
+            'empty minimum' => ['', '1s', ''],
+            'empty maximum' => ['1s', '', ''],
+            'empty both' => ['', '', ''],
+            'empty maximum after a duration' => [Duration::seconds(1), '', ''],
+            'negative minimum' => ['-1s', '2s', '-1s'],
+            'negative maximum' => ['1s', '-2s', '-2s'],
+            'negative zero minimum' => ['-0s', '1s', '-0s'],
+            'plus sign minimum' => ['+1s', '2s', '+1s'],
+            'plus sign maximum' => ['1s', '+2s', '+2s'],
+            'spaced minimum' => ['1 s', '2s', '1 s'],
+            'leading space maximum' => ['1s', ' 2s', ' 2s'],
+            'trailing newline maximum' => ['1s', "2s\n", "2s\n"],
+            'trailing hyphen minimum' => ['1s-', '2s', '1s-'],
+            'only hyphen maximum' => ['1s', '-', '-'],
+            'bare number minimum' => ['1', '2s', '1'],
+            'digit dot maximum' => ['1s', '2.s', '2.s'],
+            'unknown unit maximum' => ['1s', '2x', '2x'],
+        ];
+    }
+
+    #[DataProvider('thinkTimePairsWithABadArgument')]
+    public function testThinkTimeWithAMaximumTakesOneDurationPerArgument(
+        Duration|string $min,
+        Duration|string $max,
+        string $quoted
+    ): void {
+        $this->assertSame(
+            "think_time must be one duration per argument when a maximum is given, such as '1s' and '3s', got '{$quoted}'",
+            $this->messageOf(static fn () => DurationArgument::thinkTime('think_time', $min, $max))
+        );
+    }
+
+    /**
+     * @return array<string, array{Duration|string, Duration|string, string}>
+     */
+    public static function reversedThinkTimePairs(): array
+    {
+        return [
+            'two durations' => [Duration::seconds(5), Duration::seconds(1), '5s-1s'],
+            'two strings' => ['3s', '1s', '3s-1s'],
+            'different units' => ['1501ms', Duration::milliseconds(1500), '1501ms-1s500ms'],
+            'one ns apart' => ['1h0m0.000000001s', Duration::hours(1), '1h0m0.000000001s-1h'],
+            'zero maximum' => [Duration::milliseconds(1), '0', '1ms-0'],
+        ];
+    }
+
+    #[DataProvider('reversedThinkTimePairs')]
+    public function testThinkTimeWithAShorterMaximumIsRefused(Duration|string $min, Duration|string $max, string $joined): void
+    {
+        $this->assertSame(
+            "think_time must give the shorter duration first, such as '1s-3s', got '{$joined}'",
+            $this->messageOf(static fn () => DurationArgument::thinkTime('think_time', $min, $max))
+        );
+    }
+
+    /**
+     * @return array<string, array{Duration|string, Duration|string, string}>
+     */
+    public static function thinkTimePairsOverGoMaximum(): array
+    {
+        return [
+            'maximum one ns over' => ['0s', '2562047h47m16s854775808ns', '0s-2562047h47m16s854775808ns'],
+            'maximum one ns over after a duration' => [Duration::seconds(1), '9223372036854775808ns', '1s-9223372036854775808ns'],
+            'both one ns over' => ['9223372036854775808ns', '9223372036854775808ns', '9223372036854775808ns-9223372036854775808ns'],
+            'minimum over 64 bits' => ['99999999999999999999s', '1s', '99999999999999999999s-1s'],
+        ];
+    }
+
+    #[DataProvider('thinkTimePairsOverGoMaximum')]
+    public function testThinkTimeWithAMaximumOverGoMaximumIsRefused(Duration|string $min, Duration|string $max, string $joined): void
+    {
+        $this->assertSame(
+            "think_time is longer than the engine accepts (at most 2562047h47m16.854775807s), got '{$joined}'",
+            $this->messageOf(static fn () => DurationArgument::thinkTime('think_time', $min, $max))
+        );
+    }
+
+    public function testThinkTimeWithANullMaximumIsTheOneArgumentForm(): void
+    {
+        $this->assertSame('2s', DurationArgument::thinkTime('think_time', '2s', null));
+        $this->assertSame('1s-3s', DurationArgument::thinkTime('think_time', '1s-3s', null));
+        $this->assertSame('2s', DurationArgument::thinkTime('think_time', Duration::seconds(2), null));
+        $this->assertSame(
+            $this->messageOf(static fn () => DurationArgument::thinkTime('think_time', '3s-1s')),
+            $this->messageOf(static fn () => DurationArgument::thinkTime('think_time', '3s-1s', null))
+        );
+    }
+
+    /**
      * @param \Closure(): mixed $call
      */
     private function messageOf(\Closure $call): string

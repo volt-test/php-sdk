@@ -70,13 +70,28 @@ final class DurationArgument
 
     /**
      * Checks a think time: a duration such as '500ms', or a range 'MIN-MAX' such as '1s-3s' with
-     * the shorter one first. Each part must be at most Go's longest duration.
+     * the shorter one first. Each part must be at most Go's longest duration. With $max, $value and
+     * $max are one duration each and the result is the range '$value-$max'.
      *
      * @throws VoltTestException when the value is not such a duration or range
      */
-    public static function thinkTime(string $field, Duration|string $value): string
+    public static function thinkTime(string $field, Duration|string $value, Duration|string|null $max = null): string
     {
         $value = $value instanceof Duration ? (string) $value : $value;
+        if ($max !== null) {
+            $max = $max instanceof Duration ? (string) $max : $max;
+            // PATTERN has no '-', so the joined string has exactly two halves.
+            foreach ([$value, $max] as $argument) {
+                if (! self::matches($argument)) {
+                    throw new VoltTestException(sprintf(
+                        "%s must be one duration per argument when a maximum is given, such as '1s' and '3s', got '%s'",
+                        $field,
+                        $argument
+                    ));
+                }
+            }
+            $value .= '-' . $max;
+        }
         self::thinkTimeBounds($field, $value);
 
         return $value;

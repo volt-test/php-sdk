@@ -215,6 +215,167 @@ class ScenarioTest extends TestCase
         $this->assertSame('300ms', $this->scenario->thinkTime('1s-3s')->thinkTime('300ms')->toArray()['think_time']);
     }
 
+    // --- thinkTime() with a maximum ---
+
+    /**
+     * @return array<string, array{Duration|string, Duration|string, string}>
+     */
+    public static function acceptedThinkTimePairs(): array
+    {
+        return [
+            'two durations' => [Duration::seconds(1), Duration::seconds(5), '1s-5s'],
+            'string then duration' => ['500ms', Duration::of(seconds: 1, milliseconds: 500), '500ms-1s500ms'],
+            'duration then string' => [Duration::seconds(1), '1.5s', '1s-1.5s'],
+            'two strings' => ['1s', '3s', '1s-3s'],
+            'equal bounds' => [Duration::seconds(1), Duration::seconds(1), '1s-1s'],
+            'equal bounds, different units' => ['1.5s', Duration::milliseconds(1500), '1.5s-1s500ms'],
+            'zero minimum' => [Duration::seconds(0), Duration::seconds(1), '0s-1s'],
+            'bare zero minimum' => ['0', '1s', '0-1s'],
+            'both zero' => [Duration::of(), '0s', '0s-0s'],
+            'milliseconds as maximum' => [Duration::seconds(1), Duration::milliseconds(1500), '1s-1s500ms'],
+            'milliseconds as minimum' => [Duration::milliseconds(1500), '2s', '1s500ms-2s'],
+            'go maximum' => ['0s', '2562047h47m16s854775807ns', '0s-2562047h47m16s854775807ns'],
+        ];
+    }
+
+    #[DataProvider('acceptedThinkTimePairs')]
+    public function testThinkTimeWithAMaximumWritesARange(Duration|string $min, Duration|string $max, string $written): void
+    {
+        $this->assertSame($written, $this->scenario->thinkTime($min, $max)->toArray()['think_time']);
+    }
+
+    /**
+     * The minimum, the maximum and the argument the message quotes.
+     *
+     * @return array<string, array{Duration|string, Duration|string, string}>
+     */
+    public static function thinkTimePairsWithABadArgument(): array
+    {
+        return [
+            'range as minimum' => ['1s-2s', '3s', '1s-2s'],
+            'range as maximum' => ['1s', '2s-3s', '2s-3s'],
+            'range as maximum after a duration' => [Duration::seconds(1), '2s-3s', '2s-3s'],
+            'range as both' => ['1s-2s', '3s-4s', '1s-2s'],
+            'empty minimum' => ['', '1s', ''],
+            'empty maximum' => ['1s', '', ''],
+            'empty maximum after a duration' => [Duration::seconds(1), '', ''],
+            'negative minimum' => ['-1s', '2s', '-1s'],
+            'negative maximum' => ['1s', '-2s', '-2s'],
+            'plus sign minimum' => ['+1s', '2s', '+1s'],
+            'plus sign maximum' => ['1s', '+2s', '+2s'],
+            'spaced minimum' => ['1 s', '2s', '1 s'],
+            'spaced maximum' => ['1s', ' 2s', ' 2s'],
+            'trailing hyphen minimum' => ['1s-', '2s', '1s-'],
+            'unknown unit maximum' => ['1s', '2x', '2x'],
+        ];
+    }
+
+    #[DataProvider('thinkTimePairsWithABadArgument')]
+    public function testThinkTimeWithAMaximumTakesOneDurationPerArgument(
+        Duration|string $min,
+        Duration|string $max,
+        string $quoted
+    ): void {
+        try {
+            (new Scenario('Buyer'))->thinkTime($min, $max);
+            $this->fail("thinkTime('{$min}', '{$max}') was accepted");
+        } catch (ConfigException $e) {
+            $this->assertSame(
+                "scenario 'Buyer': think_time must be one duration per argument when a maximum is given, "
+                    . "such as '1s' and '3s', got '{$quoted}'",
+                $e->getMessage()
+            );
+            $this->assertInstanceOf(VoltTestException::class, $e->getPrevious());
+        }
+    }
+
+    /**
+     * @return array<string, array{Duration|string, Duration|string, string}>
+     */
+    public static function reversedThinkTimePairs(): array
+    {
+        return [
+            'two durations' => [Duration::seconds(5), Duration::seconds(1), '5s-1s'],
+            'two strings' => ['3s', '1s', '3s-1s'],
+            'different units' => ['1501ms', Duration::milliseconds(1500), '1501ms-1s500ms'],
+            'one ns apart' => ['1h0m0.000000001s', Duration::hours(1), '1h0m0.000000001s-1h'],
+        ];
+    }
+
+    #[DataProvider('reversedThinkTimePairs')]
+    public function testThinkTimeWithAShorterMaximumIsRefused(Duration|string $min, Duration|string $max, string $joined): void
+    {
+        try {
+            (new Scenario('Buyer'))->thinkTime($min, $max);
+            $this->fail("thinkTime('{$min}', '{$max}') was accepted");
+        } catch (ConfigException $e) {
+            $this->assertSame(
+                "scenario 'Buyer': think_time must give the shorter duration first, such as '1s-3s', got '{$joined}'",
+                $e->getMessage()
+            );
+            $this->assertInstanceOf(VoltTestException::class, $e->getPrevious());
+        }
+    }
+
+    public function testThinkTimeMaximumOverGoMaximumIsRefused(): void
+    {
+        try {
+            $this->scenario->thinkTime('0s', '2562047h47m16s854775808ns');
+            $this->fail('A maximum one nanosecond over the Go maximum was accepted');
+        } catch (ConfigException $e) {
+            $this->assertSame(
+                "scenario 'Buyer': think_time is longer than the engine accepts (at most 2562047h47m16.854775807s), "
+                    . "got '0s-2562047h47m16s854775808ns'",
+                $e->getMessage()
+            );
+            $this->assertInstanceOf(VoltTestException::class, $e->getPrevious());
+        }
+        $this->assertArrayNotHasKey('think_time', $this->scenario->toArray());
+    }
+
+    public function testRefusedThinkTimeWithAMaximumKeepsTheEarlierValue(): void
+    {
+        $this->scenario->thinkTime('2s');
+
+        foreach ([[Duration::seconds(5), Duration::seconds(1)], ['1s-2s', '3s'], ['1s', '']] as [$min, $max]) {
+            try {
+                $this->scenario->thinkTime($min, $max);
+                $this->fail("thinkTime('{$min}', '{$max}') was accepted");
+            } catch (ConfigException) {
+            }
+        }
+
+        $this->assertSame('2s', $this->scenario->toArray()['think_time']);
+    }
+
+    public function testLaterThinkTimeReplacesEarlierWithAMaximum(): void
+    {
+        $this->scenario->thinkTime(Duration::seconds(1), Duration::seconds(5));
+        $this->assertSame('300ms', $this->scenario->thinkTime('300ms')->toArray()['think_time']);
+        $this->assertSame('1s-5s', $this->scenario->thinkTime('1s', Duration::seconds(5))->toArray()['think_time']);
+    }
+
+    public function testThinkTimeWithANullMaximumIsTheOneArgumentForm(): void
+    {
+        $this->assertSame('2s', $this->scenario->thinkTime('2s', null)->toArray()['think_time']);
+        $this->assertSame('1s-3s', $this->scenario->thinkTime('1s-3s', null)->toArray()['think_time']);
+        $this->assertSame('2s', $this->scenario->thinkTime(Duration::seconds(2), null)->toArray()['think_time']);
+    }
+
+    public function testThinkTimeMaximumIsTheNamedArgumentMax(): void
+    {
+        $this->assertSame('1s-5s', $this->scenario->thinkTime('1s', max: '5s')->toArray()['think_time']);
+        $this->assertSame(
+            '1s-5s',
+            (new Scenario('Buyer'))->thinkTime(max: Duration::seconds(5), thinkTime: Duration::seconds(1))->toArray()['think_time']
+        );
+    }
+
+    public function testThinkTimeWithAMaximumReturnsTheScenario(): void
+    {
+        $this->assertSame($this->scenario, $this->scenario->thinkTime(Duration::seconds(1), Duration::seconds(5)));
+    }
+
     // --- cookies() ---
 
     public function testNoCookiesCallWritesNoKey(): void

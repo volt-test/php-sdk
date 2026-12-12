@@ -67,16 +67,20 @@ final class Scenario
 
     /**
      * Sets the pause after each step: a fixed duration, or a range 'MIN-MAX' for a random pause
-     * between the two. A later call replaces it.
+     * between the two. A later call replaces it. With $max, the pause is random between $thinkTime
+     * and $max, and each of the two is one duration, not a range.
      *
      * Example: $scenario->thinkTime('1s-3s') or $scenario->thinkTime(Duration::seconds(2))
+     * Example: $scenario->thinkTime(Duration::seconds(1), Duration::seconds(3))
      *
-     * @throws ConfigException naming think_time when the value is not a duration or a range
+     * @throws ConfigException naming think_time when the value is not a duration or a range, or
+     *                         with $max when either argument is not one duration or $max is
+     *                         shorter than $thinkTime
      */
-    public function thinkTime(Duration|string $thinkTime): self
+    public function thinkTime(Duration|string $thinkTime, Duration|string|null $max = null): self
     {
         try {
-            $this->thinkTime = DurationArgument::thinkTime('think_time', $thinkTime);
+            $this->thinkTime = DurationArgument::thinkTime('think_time', $thinkTime, $max);
         } catch (VoltTestException $e) {
             throw new ConfigException($this->prefix() . $e->getMessage(), 0, $e);
         }
