@@ -1,20 +1,19 @@
 ---
 name: Feature request
-about: Suggest an idea for this project
+about: Suggest a change to the SDK
 title: ''
-labels: ''
+labels: enhancement
 assignees: ''
 
 ---
 
-**Is your feature request related to a problem? Please describe.**
-A clear and concise description of what the problem is. Ex. I'm always frustrated when [...]
+<!-- For a larger change, please start a Discussion first so we can agree on the approach before anyone writes code. -->
 
-**Describe the solution you'd like**
-A clear and concise description of what you want to happen.
+**The problem**
+What are you trying to do, and what gets in the way today?
 
-**Describe alternatives you've considered**
-A clear and concise description of any alternative solutions or features you've considered.
+**The change you'd like**
+What should the SDK do? A short code example of how you'd use it helps.
 
-**Additional context**
-Add any other context or screenshots about the feature request here.
+**Alternatives you've considered**
+Other ways you tried or thought about.
