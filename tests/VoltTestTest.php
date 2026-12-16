@@ -29,7 +29,7 @@ class VoltTestTest extends TestCase
         $voltTest->load(Load::constant(virtualUsers: 1));
 
         // Create first scenario
-        $scenario1 = $voltTest->scenario("Test Scenario")->setWeight(100);
+        $scenario1 = $voltTest->scenario("Test Scenario", weight: 100);
         $scenario1->step("Step 1")
             ->get('https://www.google.com')
             ->setThinkTime('1s')

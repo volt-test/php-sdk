@@ -314,16 +314,27 @@ class VoltTest
 
     /**
      * Adds a scenario. Give every scenario a weight, or none: with no weights, each scenario
-     * is equally likely.
+     * is equally likely. Names must be unique within the test.
      *
      * Example: $test->scenario('Browse', weight: 70); $test->scenario('Buy', weight: 30);
      *
      * @param int|null $weight Relative chance that a virtual user runs this scenario, at least 1.
      *
-     * @throws ConfigException when the weight is below 1
+     * @throws ConfigException when the name is blank or already used, or the weight is below 1
      */
     public function scenario(string $name, ?int $weight = null, string $description = ''): Scenario
     {
+        if (trim($name) === '') {
+            throw new ConfigException('name must not be blank: pass the scenario name to scenario()');
+        }
+        foreach ($this->scenarios as $existing) {
+            if ($existing->getName() === $name) {
+                throw new ConfigException(sprintf(
+                    "scenario name '%s' is already used; scenario names must be unique",
+                    $name
+                ));
+            }
+        }
         if ($weight !== null && $weight < 1) {
             throw new ConfigException(sprintf(
                 "scenario('%s') weight must be 1 or more, got %d; leave it out for no weight",
@@ -331,10 +342,7 @@ class VoltTest
                 $weight
             ));
         }
-        $scenario = new Scenario($name, $description);
-        if ($weight !== null) {
-            $scenario->setWeight($weight);
-        }
+        $scenario = new Scenario($name, $description, $weight);
         $this->scenarios[] = $scenario;
 
         return $scenario;
@@ -351,7 +359,7 @@ class VoltTest
      */
     public function toArray(): array
     {
-        return $this->withScenarios($this->config->toArray());
+        return $this->withScenarios($this->config->toArray(), forRun: false);
     }
 
     /**
@@ -519,12 +527,12 @@ class VoltTest
      *
      * @return array<string, mixed>
      *
-     * @throws ConfigException when some scenarios have a weight and others don't
+     * @throws ConfigException when some scenarios have a weight and others don't, or a data file is missing
      * @throws VoltTestException when a scenario or the load can't be written
      */
     private function runPayload(): array
     {
-        $payload = $this->withScenarios($this->config->toRunArray());
+        $payload = $this->withScenarios($this->config->toRunArray(), forRun: true);
 
         if ($this->cloudApiKey !== null) {
             $payload['cloud'] = true;
@@ -540,16 +548,19 @@ class VoltTest
      *
      * @return array<string, mixed>
      *
-     * @throws ConfigException when some scenarios have a weight and others don't
+     * @throws ConfigException when some scenarios have a weight and others don't, or, for a run,
+     *                         a data file is missing
      * @throws VoltTestException when a scenario can't be written
      */
-    private function withScenarios(array $testLevel): array
+    private function withScenarios(array $testLevel, bool $forRun): array
     {
         $this->checkWeights();
         $testLevel['scenarios'] = array_map(
-            static fn (Scenario|ImportedScenario $scenario): array|\stdClass => $scenario instanceof Scenario
-                ? $scenario->toArray()
-                : $scenario->definition(),
+            static fn (Scenario|ImportedScenario $scenario): array|\stdClass => match (true) {
+                $scenario instanceof ImportedScenario => $scenario->definition(),
+                $forRun => $scenario->toRunArray(),
+                default => $scenario->toArray(),
+            },
             $this->scenarios
         );
 
@@ -566,8 +577,7 @@ class VoltTest
         $built = array_filter($this->scenarios, static fn (Scenario|ImportedScenario $s): bool => $s instanceof Scenario);
         $unweighted = [];
         foreach ($built as $scenario) {
-            $weight = $scenario->getWeight();
-            if ($weight === null || $weight <= 0) {
+            if ($scenario->getWeight() === null) {
                 $unweighted[] = "'" . $scenario->getName() . "'";
             }
         }
