@@ -1,28 +1,30 @@
 ---
 name: Bug report
-about: Create a report to help us improve
+about: Something in the SDK doesn't work as documented
 title: ''
-labels: ''
+labels: bug
 assignees: ''
 
 ---
 
-**Describe the bug**
-A clear and concise description of what the bug is.
+**What happened**
+A short description of the bug, and the error message if there is one.
 
-**To Reproduce**
-Steps to reproduce the behavior:
-Describe in points how to reproduce issues
+**How to reproduce**
+The smallest test file or code that shows the problem, and the command you ran.
 
-**Expected behavior**
-A clear and concise description of what you expected to happen.
+```php
+// your code here
+```
 
+**What you expected**
+What you expected to happen instead.
 
-**Environment (please complete the following information):**
- - OS: [e.g. Windows, Ubuntu]
- - PHP version [e.g. php8.3]
- - Version [e.g. 1.0.0]
+**Environment**
+- SDK version (from `composer show volt-test/php-sdk`):
+- PHP version (`php -v`):
+- OS:
+- Local run or cloud run:
 
-
-**Additional context**
-Add any other context about the problem here.
+**Anything else**
+Logs, screenshots or other context.

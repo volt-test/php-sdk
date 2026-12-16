@@ -1,0 +1,8 @@
+blank_issues_enabled: false
+contact_links:
+  - name: Questions and ideas
+    url: https://github.com/volt-test/php-sdk/discussions
+    about: Ask a question or propose a feature before writing code.
+  - name: Report a security problem
+    url: https://github.com/volt-test/php-sdk/security/advisories/new
+    about: Report vulnerabilities privately, not in a public issue.
