@@ -4,11 +4,14 @@ namespace Tests\Units;
 
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
+use VoltTest\BodyJsonScanner;
 use VoltTest\Duration;
 use VoltTest\Exceptions\ConfigException;
 use VoltTest\Exceptions\ErrorHandler;
 use VoltTest\Exceptions\VoltTestException;
 use VoltTest\Load\Load;
+use VoltTest\RawJson;
+use VoltTest\Step;
 use VoltTest\TestableProcessManager;
 use VoltTest\VoltTest;
 
@@ -18,7 +21,7 @@ class VoltTestFromJsonTest extends TestCase
 
     // Contract v0.10.0 testdata/v2/valid fixtures that fromJson() reads and writes back unchanged.
     private const ROUND_TRIP = [
-        'body_form', 'body_form_empty', 'cloud_body_base64', 'cloud_env_literal', 'cloud_multipart_content',
+        'body_form', 'body_form_empty', 'body_json', 'cloud_body_base64', 'cloud_env_literal', 'cloud_multipart_content',
         'cloud_multipart_fields', 'cloud_multipart_path', 'load_lifecycle', 'minimal', 'multipart',
         'once_per_vu', 'run_once', 'scenario_load', 'setup_teardown', 'staged', 'stages_empty_constant',
         'templated_base', 'think_time_range',
@@ -26,7 +29,6 @@ class VoltTestFromJsonTest extends TestCase
 
     // The rest, with the key the refusal must name.
     private const REFUSED = [
-        'body_json' => 'scenarios[0].steps[0].request.body_json',
         'checks' => 'scenarios[0].steps[3].checks[3].equals',
         'cookies_vars' => "'cookies'",
         'dynamic_steps' => "'vars'",
@@ -422,7 +424,9 @@ class VoltTestFromJsonTest extends TestCase
             'scenario not an object' => [['scenarios' => ['S']], 'scenarios[0]'],
             'scenario without name' => [['scenarios' => [['steps' => []]]], 'scenarios[0].name'],
             'float in a scenario' => [['scenarios' => [['name' => 'S', 'x' => [1, 2.5]]]], 'scenarios[0].x[1]'],
-            'deep body_json' => [['scenarios' => [['name' => 'S', 'a' => ['b' => ['body_json' => []]]]]], 'scenarios[0].a.b.body_json'],
+            'body_json string' => [['scenarios' => [['name' => 'S', 'a' => ['b' => ['body_json' => 'x']]]]], "scenarios[0].a.b.body_json must be a JSON object or array, got 'x'"],
+            'body_json null' => [['scenarios' => [['name' => 'S', 'body_json' => null]]], 'scenarios[0].body_json must be a JSON object or array, got null'],
+            'body_json number' => [['scenarios' => [['name' => 'S', 'body_json' => 1]]], 'scenarios[0].body_json must be a JSON object or array, got 1'],
         ];
     }
 
@@ -461,6 +465,275 @@ class VoltTestFromJsonTest extends TestCase
         VoltTest::fromJson('{"schema_version":"2.0","name":"a","virtual_users":1,"scenarios":[{"name":"S","v":' . $literal . '}]}');
     }
 
+    // --- JSON bodies ---
+
+    private const LITERALS_BODY = '{"price":19.90,"e":1e3,"E":-1.5E+2,"big":12345678901234567890,"neg":-0,"o":{},"l":[],'
+        . '"u":"\u00e9\ud83d\ude00","s":"a\/b","sp":"x  y","q":"say \"hi\"","bs":"c:\\\\d","n":null,"t":true}';
+
+    public function testBodyLiteralsSurviveByteForByteInToJsonAndRun(): void
+    {
+        // White space only between tokens: "c:\\d" and "x  y" hold a colon and spaces of their own.
+        $spaced = (string) preg_replace('/("(?:[^"\\\\]|\\\\.)*")|([,:\[{])/', "\$1\$2 \n\t", self::LITERALS_BODY);
+        $json = $this->bodyDefinition($spaced);
+        $this->assertNotSame(self::LITERALS_BODY, $spaced);
+
+        $test = VoltTest::fromJson($json);
+        $text = $test->toJson();
+        $this->assertStringContainsString('"body_json": ' . self::LITERALS_BODY . "\n", $text);
+        $this->assertSame(self::stripWhitespace($json), self::stripWhitespace($text));
+
+        $written = $this->runPayload(VoltTest::fromJson($json));
+        $this->assertStringContainsString('"body_json": ' . self::LITERALS_BODY . "\n", $written);
+    }
+
+    public function testTopLevelArrayBodyAndEmptyBodiesSurvive(): void
+    {
+        foreach (['[]', '{}', '[{}]', '[[],{"a":[]}]', '[1,19.90,"x"]'] as $body) {
+            $text = VoltTest::fromJson($this->bodyDefinition($body))->toJson();
+            $this->assertStringContainsString('"body_json": ' . $body . "\n", $text, $body);
+        }
+    }
+
+    public function testImportedBodyIsStableAcrossRoundTrips(): void
+    {
+        $first = VoltTest::fromJson($this->fixture('body_json'))->toJson();
+        $second = VoltTest::fromJson($first)->toJson();
+
+        $this->assertSame($first, $second);
+        $this->assertSame($second, VoltTest::fromJson($second)->toJson());
+    }
+
+    public function testToArrayHoldsTheBodyTextAndJsonEncodeStillWorks(): void
+    {
+        $definition = VoltTest::fromJson($this->bodyDefinition('{"p":19.90,"o":{}}'))->toArray();
+
+        $body = self::at($definition, 'scenarios', 0, 'steps', 0, 'request', 'body_json');
+        $this->assertInstanceOf(RawJson::class, $body);
+        $this->assertSame('{"p":19.90,"o":{}}', $body->json);
+        $this->assertStringContainsString('"body_json":{"p":19.9,"o":{}}', json_encode($definition, JSON_THROW_ON_ERROR));
+    }
+
+    /**
+     * @return array<string, array{\Closure(): VoltTest}>
+     */
+    public static function bodyBuilders(): array
+    {
+        /** @param \Closure(Step): mixed $body */
+        $step = static function (\Closure $body): \Closure {
+            return static function () use ($body): VoltTest {
+                $test = VoltTest::create('Bodies');
+                $body($test->scenario('S')->step('A')->post('https://api.example.com/a'));
+
+                return $test;
+            };
+        };
+
+        return [
+            'json array' => [$step(static fn (Step $s) => $s->json([
+                'price' => 19.9, 'whole' => 10.0, 'big' => PHP_INT_MAX, 'empty' => new \stdClass(), 'list' => [],
+                'text' => 'é / "q" \\ x  y', 'nested' => ['a' => [1, [2, ['b' => null, 't' => true]]]],
+            ]))],
+            'json list' => [$step(static fn (Step $s) => $s->json([[], new \stdClass(), [1.5, -0.0]]))],
+            'json string' => [$step(static fn (Step $s) => $s->json('{"price": 19.90}'))],
+            'form' => [$step(static fn (Step $s) => $s->form(['a' => 'x  y', 'n' => 2, 'e' => '${email}']))],
+            'body' => [$step(static fn (Step $s) => $s->body('<a>19.90</a>', contentType: 'application/xml'))],
+            'bearer' => [$step(static fn (Step $s) => $s->json(['a' => 1])->bearer('${token}'))],
+            'basicAuth' => [$step(static fn (Step $s) => $s->json(['o' => new \stdClass()])->basicAuth('user', 'p@ss'))],
+        ];
+    }
+
+    /**
+     * @param \Closure(): VoltTest $build
+     */
+    #[DataProvider('bodyBuilders')]
+    public function testBodiesBuiltWithEachMethodRoundTrip(\Closure $build): void
+    {
+        $built = $build()->toJson();
+        $imported = VoltTest::fromJson($built)->toJson();
+
+        // A json() body is pretty-printed when built and kept compact once read back.
+        $this->assertSame(self::stripWhitespace($built), self::stripWhitespace($imported));
+        $this->assertEquals(json_decode($built), json_decode($imported));
+        $this->assertSame($imported, VoltTest::fromJson($imported)->toJson());
+        $this->assertSame(self::stripWhitespace($this->runPayload($build())), self::stripWhitespace($this->runPayload(VoltTest::fromJson($built))));
+    }
+
+    public function testEscapedKeySpellingCounts(): void
+    {
+        $json = $this->definitionText('{"name":"A","request":{"method":"POST","url":"https://e.example/","body_type":"json",'
+            . '"body\u005fjson":{"p":19.90}}}');
+
+        $text = VoltTest::fromJson($json)->toJson();
+        $this->assertStringContainsString('"body_json": {"p":19.90}', $text);
+    }
+
+    public function testCaseVariantIsNotABody(): void
+    {
+        // The sibling step's real body_json makes fromJson() run the scanner over the whole text.
+        $real = ',{"name":"B","request":{"method":"POST","url":"https://e.example/","body_type":"json","body_json":{"r":1.50}}}';
+
+        $kept = VoltTest::fromJson($this->definitionText('{"name":"A","Body_Json":{"a":1,"o":{}}}' . $real))->toArray();
+        $this->assertInstanceOf(\stdClass::class, self::at($kept, 'scenarios', 0, 'steps', 0, 'Body_Json'));
+        $this->assertInstanceOf(RawJson::class, self::at($kept, 'scenarios', 0, 'steps', 1, 'request', 'body_json'));
+
+        $this->expectException(ConfigException::class);
+        $this->expectExceptionMessage("can't keep the number at scenarios[0].steps[0].BODY_JSON.p yet");
+        VoltTest::fromJson($this->definitionText('{"name":"A","BODY_JSON":{"p":19.90}}' . $real));
+    }
+
+    public function testBodyJsonInsideABodyIsPartOfIt(): void
+    {
+        $body = '{"body_json":{"body_json":[1.50,{}]},"x":{"body_json":"y"}}';
+        $text = VoltTest::fromJson($this->bodyDefinition($body))->toJson();
+
+        $this->assertStringContainsString('"body_json": ' . $body . "\n", $text);
+    }
+
+    /**
+     * @return array<string, array{string, string}>
+     */
+    public static function duplicateKeys(): array
+    {
+        $req = static fn (string $body): string => '{"method":"POST","url":"https://e.example/","body_type":"json","body_json":' . $body . '}';
+
+        return [
+            'body_json twice' => [
+                '{"name":"A","request":{"method":"POST","url":"https://e.example/","body_json":{"a":1.50},"body_type":"json","body_json":[2.50]}}',
+                '[2.50]',
+            ],
+            'escaped spelling after the plain one' => [
+                '{"name":"A","request":{"body_json":{"a":1.50},"body\u005fjson":{"b":2.50}}}',
+                '{"b":2.50}',
+            ],
+            'request twice' => ['{"name":"A","request":' . $req('{"a":1.50}') . ',"request":' . $req('{"b":2.50}') . '}', '{"b":2.50}'],
+            'request twice, the last without a body' => ['{"name":"A","request":' . $req('{"a":1.50}') . ',"request":{"method":"GET","url":"https://e.example/"}}', ''],
+            'keys inside a body are kept as written' => ['{"name":"A","request":' . $req('{"a":1.50,"a":2.50}') . '}', '{"a":1.50,"a":2.50}'],
+        ];
+    }
+
+    #[DataProvider('duplicateKeys')]
+    public function testDuplicateKeysResolveLastWins(string $step, string $body): void
+    {
+        $definition = VoltTest::fromJson($this->definitionText($step))->toArray();
+        $request = self::at($definition, 'scenarios', 0, 'steps', 0, 'request');
+        $this->assertInstanceOf(\stdClass::class, $request);
+
+        if ($body === '') {
+            $this->assertObjectNotHasProperty('body_json', $request);
+
+            return;
+        }
+        $this->assertInstanceOf(RawJson::class, $request->body_json);
+        $this->assertSame($body, $request->body_json->json);
+    }
+
+    public function testLaterMemberWithoutABodyReplacesAnEarlierOne(): void
+    {
+        $post = '{"method":"POST","url":"https://e.example/","body_type":"json","body_json":{"a":1.50}}';
+        $json = $this->definitionText('{"name":"A","request":' . $post . ',"request":{"method":"GET","url":"https://e.example/"}},'
+            . '{"name":"B","request":' . $post . '}');
+
+        $definition = VoltTest::fromJson($json)->toArray();
+
+        $request = self::at($definition, 'scenarios', 0, 'steps', 0, 'request');
+        $this->assertInstanceOf(\stdClass::class, $request);
+        $this->assertObjectNotHasProperty('body_json', $request);
+        $this->assertSame('{"a":1.50}', self::rawAt($definition, 'scenarios', 0, 'steps', 1, 'request', 'body_json'));
+    }
+
+    public function testDuplicateStepsListsOfDifferentLengthsResolveLastWins(): void
+    {
+        $step = static fn (string $name, string $body): string => '{"name":"' . $name . '","request":{"method":"POST","url":"https://e.example/","body_type":"json","body_json":' . $body . '}}';
+        $json = '{"schema_version":"2.0","name":"T","virtual_users":1,"duration":"30s","scenarios":[{"name":"S",'
+            . '"steps":[' . $step('A', '{"a":1.50}') . ',' . $step('B', '{"b":1.50}') . ',' . $step('C', '{"c":1.50}') . '],'
+            . '"steps":[' . $step('X', '[19.90]') . ']}],'
+            . '"scenarios":[{"name":"S2","steps":[{"name":"P"},' . $step('Q', '{"q":0.10}') . ']}]}';
+
+        $definition = VoltTest::fromJson($json)->toArray();
+
+        $this->assertIsArray($definition['scenarios']);
+        $this->assertCount(1, $definition['scenarios']);
+        $this->assertSame('S2', self::at($definition, 'scenarios', 0, 'name'));
+        $body = self::at($definition, 'scenarios', 0, 'steps', 1, 'request', 'body_json');
+        $this->assertInstanceOf(RawJson::class, $body);
+        $this->assertSame('{"q":0.10}', $body->json);
+
+        $definition = VoltTest::fromJson(substr($json, 0, (int) strpos($json, ',"scenarios":[{"name":"S2"')) . '}');
+        $this->assertSame('X', self::at($definition->toArray(), 'scenarios', 0, 'steps', 0, 'name'));
+        $this->assertSame('[19.90]', self::rawAt($definition->toArray(), 'scenarios', 0, 'steps', 0, 'request', 'body_json'));
+    }
+
+    public function testBodyInARepeatGroupIsKept(): void
+    {
+        $json = $this->definitionText('{"name":"Wait","repeat":{"until":"done","max":3},"steps":[{"name":"Poll","request":'
+            . '{"method":"POST","url":"https://e.example/","body_type":"json","body_json":{"n":0.50,"o":{}}}}]}');
+
+        $text = VoltTest::fromJson($json)->toJson();
+        $this->assertStringContainsString('"body_json": {"n":0.50,"o":{}}', $text);
+    }
+
+    public function testBodyDeeperThanTheJsonMethodLimitIsKept(): void
+    {
+        $body = str_repeat('{"a":[', 200) . '19.90' . str_repeat(']}', 200);
+        $json = $this->bodyDefinition($body);
+
+        $this->assertStringContainsString('"body_json": ' . $body . "\n", VoltTest::fromJson($json)->toJson());
+        $this->assertStringContainsString('"body_json": ' . $body . "\n", $this->runPayload(VoltTest::fromJson($json)));
+    }
+
+    public function testStringShapedLikeTheInternalMarkerRoundTrips(): void
+    {
+        $guess = 'volttest-raw-json-' . str_repeat('0', 32) . '-0';
+        $json = $this->definitionText('{"name":"' . $guess . '","request":{"method":"POST","url":"https://e.example/","body_type":"json",'
+            . '"body_json":{"' . $guess . '":"' . $guess . '","p":19.90}},"note":"\"' . $guess . '\""}');
+
+        $text = VoltTest::fromJson($json)->toJson();
+        $this->assertSame(self::stripWhitespace($json), self::stripWhitespace($text));
+        $this->assertSame(self::scenariosText($json), self::scenariosText($this->runPayload(VoltTest::fromJson($json))));
+    }
+
+    /**
+     * @return array<string, array{string, string}>
+     */
+    public static function mismatches(): array
+    {
+        return [
+            'string vs int' => ['{"a":"1"}', '{"a":1}'],
+            'float vs int' => ['{"a":1e3}', '{"a":1000}'],
+            'int vs float' => ['{"a":1}', '{"a":1.0}'],
+            'list vs object' => ['[]', '{}'],
+            'key order' => ['{"b":1,"a":2}', '{"a":2,"b":1}'],
+            'null vs false' => ['[null]', '[false]'],
+            'not JSON' => ['{"a":', '{"a":1}'],
+        ];
+    }
+
+    #[DataProvider('mismatches')]
+    public function testTextThatDecodesDifferentlyFailsClosed(string $raw, string $decoded): void
+    {
+        $node = json_decode('{"body_json":' . $decoded . '}', false, 512, JSON_THROW_ON_ERROR);
+
+        $this->expectException(ConfigException::class);
+        $this->expectExceptionMessage('scenarios[0].body_json could not be kept exactly as written');
+
+        BodyJsonScanner::restore([$node], [0 => ['body_json' => $raw]], 'scenarios');
+    }
+
+    public function testTextForAMissingNodeFailsClosed(): void
+    {
+        $this->expectException(ConfigException::class);
+        $this->expectExceptionMessage('scenarios[0].request.body_json could not be kept exactly as written');
+
+        BodyJsonScanner::restore([(object) ['request' => new \stdClass()]], [0 => ['request' => ['body_json' => '{}']]], 'scenarios');
+    }
+
+    public function testScannerIsUsedOnlyForObjectAndArrayBodies(): void
+    {
+        $this->assertFalse(BodyJsonScanner::hasBody([(object) ['body_json' => 'x', 'a' => [(object) ['body_json' => null]]]]));
+        $this->assertFalse(BodyJsonScanner::hasBody([(object) ['Body_Json' => new \stdClass()]]));
+        $this->assertTrue(BodyJsonScanner::hasBody([(object) ['a' => [(object) ['body_json' => []]]]]));
+    }
+
     // --- helpers ---
 
     /**
@@ -479,6 +752,46 @@ class VoltTestFromJsonTest extends TestCase
         }
 
         return $value;
+    }
+
+    /**
+     * The RawJson text at $path.
+     */
+    private static function rawAt(mixed $value, string|int ...$path): string
+    {
+        $raw = self::at($value, ...$path);
+        self::assertInstanceOf(RawJson::class, $raw);
+
+        return $raw->json;
+    }
+
+    /**
+     * What run() writes to the engine for $test.
+     */
+    private function runPayload(VoltTest $test): string
+    {
+        $processManager = new TestableProcessManager('/never/used');
+        $processManager->setMockOutput("Success Rate: 100.00%\n");
+        (new \ReflectionProperty(VoltTest::class, 'processManager'))->setValue($test, $processManager);
+        $test->run();
+
+        return $processManager->getWrittenInput();
+    }
+
+    /**
+     * A definition text with one scenario whose only step is $step, written as given.
+     */
+    private function definitionText(string $step): string
+    {
+        return '{"schema_version":"2.0","name":"T","virtual_users":1,"duration":"30s","scenarios":[{"name":"S","steps":[' . $step . ']}]}';
+    }
+
+    /**
+     * A definition text whose only step posts $body as body_json, written as given.
+     */
+    private function bodyDefinition(string $body): string
+    {
+        return $this->definitionText('{"name":"A","request":{"method":"POST","url":"https://e.example/","body_type":"json","body_json":' . $body . '}}');
     }
 
     private function fixture(string $name): string

@@ -20,8 +20,8 @@ use VoltTest\Validators\Validator;
 class Step
 {
     /**
-     * Arrays and objects a json() body may nest. The definition wraps the body in 6 more levels,
-     * and json_encode() stops at 512, so this leaves wide room and stops a body that contains itself.
+     * How many levels deep a json() body can be. Without a limit, a body that contains itself
+     * would run until PHP is out of memory. Must stay well under json_encode()'s limit of 512.
      */
     private const MAX_JSON_DEPTH = 64;
 
