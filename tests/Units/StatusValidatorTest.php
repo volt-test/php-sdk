@@ -23,12 +23,12 @@ class StatusValidatorTest extends TestCase
     public function testBasicValidatorCreation(): void
     {
         $expected = [
+            'type' => 'status',
+            'in' => [200],
             'name' => 'success',
-            'expected' => 200,
-            'type' => 'status_code',
         ];
 
-        $this->assertEquals($expected, $this->validator->toArray());
+        $this->assertSame($expected, $this->validator->toArray());
     }
 
     public function testDifferentStatusCodes(): void
@@ -43,9 +43,9 @@ class StatusValidatorTest extends TestCase
             $validator = new StatusValidator($name, $code);
             $result = $validator->toArray();
 
-            $this->assertEquals($name, $result['name']);
-            $this->assertEquals($code, $result['expected']);
-            $this->assertEquals('status_code', $result['type']);
+            $this->assertEquals($name, $result['name'] ?? null);
+            $this->assertEquals([$code], $result['in']);
+            $this->assertEquals('status', $result['type']);
         }
     }
 
@@ -54,9 +54,9 @@ class StatusValidatorTest extends TestCase
         $validator = new StatusValidator('custom_error', 418); // I'm a teapot!
         $result = $validator->toArray();
 
-        $this->assertEquals('custom_error', $result['name']);
-        $this->assertEquals(418, $result['expected']);
-        $this->assertEquals('status_code', $result['type']);
+        $this->assertEquals('custom_error', $result['name'] ?? null);
+        $this->assertEquals([418], $result['in']);
+        $this->assertEquals('status', $result['type']);
     }
 
     public function testMultipleValidators(): void
@@ -67,9 +67,9 @@ class StatusValidatorTest extends TestCase
         $result1 = $validator1->toArray();
         $result2 = $validator2->toArray();
 
-        $this->assertEquals('success', $result1['name']);
-        $this->assertEquals(200, $result1['expected']);
-        $this->assertEquals('error', $result2['name']);
-        $this->assertEquals(400, $result2['expected']);
+        $this->assertEquals('success', $result1['name'] ?? null);
+        $this->assertEquals([200], $result1['in']);
+        $this->assertEquals('error', $result2['name'] ?? null);
+        $this->assertEquals([400], $result2['in']);
     }
 }

@@ -5,6 +5,7 @@ namespace Tests;
 use PHPUnit\Framework\TestCase;
 use VoltTest\Exceptions\ErrorHandler;
 use VoltTest\Load\Load;
+use VoltTest\TestResult;
 use VoltTest\VoltTest;
 
 class VoltTestTest extends TestCase
@@ -42,7 +43,8 @@ class VoltTestTest extends TestCase
 
         $result = $voltTest->run(true);
 
-        $this->assertNotNull($result);
+        $this->assertInstanceOf(TestResult::class, $result);
+        $this->assertGreaterThan(0, $result->getTotalRequests(), 'The engine ran no requests; it may have refused the test');
 
         $avgResponseTime = $result->getAvgResponseTime();
         if ($avgResponseTime !== null) {

@@ -2,6 +2,7 @@
 
 namespace VoltTest;
 
+use VoltTest\Exceptions\ConfigException;
 use VoltTest\Exceptions\InvalidJsonPathException;
 use VoltTest\Exceptions\InvalidRegexException;
 use VoltTest\Exceptions\InvalidRequestValidationException;
@@ -24,6 +25,7 @@ class Step
 
     private array $extracts = [];
 
+    /** @var list<StatusValidator> */
     private array $validations = [];
 
     private string $thinkTime = ''; // Default think time which is the think time after the step is executed
@@ -202,9 +204,37 @@ class Step
         return $this;
     }
 
+    /**
+     * Checks that the response status is $expected. A failed status check fails the run.
+     *
+     * Example: $step->validateStatus('ok', 200)
+     *
+     * @param string $name the check's label in the results; blank means "status in [<code>]"
+     *
+     * @throws ConfigException when $expected is not from 100 to 599, or the step already has a
+     *                         status check with the same label
+     */
     public function validateStatus(string $name, int $expected): self
     {
-        $this->validations[] = new StatusValidator($name, $expected);
+        if ($expected < 100 || $expected > 599) {
+            throw new ConfigException(sprintf(
+                'validateStatus() takes an HTTP status code from 100 to 599, got %d (step "%s")',
+                $expected,
+                $this->name
+            ));
+        }
+
+        $validator = new StatusValidator($name, $expected);
+        foreach ($this->validations as $existing) {
+            if ($existing->label() === $validator->label()) {
+                throw new ConfigException(sprintf(
+                    'Step "%s" already has a status check labelled "%s"; give each validateStatus() in a step its own name',
+                    $this->name,
+                    $validator->label()
+                ));
+            }
+        }
+        $this->validations[] = $validator;
 
         return $this;
     }
@@ -224,13 +254,13 @@ class Step
         $array = [
             'name' => $this->name,
             'request' => $this->request->toArray(),
-            'extract' => array_map(function (Extractor $extract) {
-                return $extract->toArray();
-            }, $this->extracts),
-            'validate' => array_map(function (Validator $validate) {
-                return $validate->toArray();
-            }, $this->validations),
         ];
+        if ($this->extracts !== []) {
+            $array['extract'] = array_map(static fn (Extractor $extract): array => $extract->toArray(), $this->extracts);
+        }
+        if ($this->validations !== []) {
+            $array['checks'] = array_map(static fn (Validator $check): array => $check->toArray(), $this->validations);
+        }
         if (trim($this->thinkTime) !== '') {
             $array['think_time'] = $this->thinkTime;
         }

@@ -28,7 +28,7 @@ class RequestTest extends TestCase
         $expectedArray = [
             'method' => 'POST',
             'url' => 'http://example.com',
-            'header' => ['Content-Type' => 'application/json'],
+            'headers' => (object) ['Content-Type' => 'application/json'],
             'body' => '{"key": "value"}',
         ];
 
@@ -105,7 +105,7 @@ class RequestTest extends TestCase
     public function testValidHeaders(string $name, string $value): void
     {
         $this->request->addHeader($name, $value);
-        $headers = $this->request->toArray()['header'];
+        $headers = (array) $this->request->toArray()['headers'];
         $this->assertArrayHasKey($name, $headers);
         $this->assertEquals($value, $headers[$name]);
     }

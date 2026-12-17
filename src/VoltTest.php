@@ -381,6 +381,17 @@ class VoltTest
         }
     }
 
+    /**
+     * Runs the test on the engine and returns its result.
+     *
+     * Cloud runs aren't available in SDK 2.x yet: after cloud(), run() throws. With
+     * Engine::locate() and no engine installed, the engine is still downloaded before that.
+     *
+     * @throws ConfigException when the test is invalid, the engine is missing or can't run 2.0
+     *                         definitions, or cloud() was called
+     * @throws VoltTestException when the engine refuses the test or can't start it; the message
+     *                           is the engine's
+     */
     public function run(bool $streamOutput = false): TestResult|CloudRun|null
     {
         // Built first, so an invalid test fails before the engine is looked up or started.
