@@ -69,6 +69,22 @@ class ProcessManager
     }
 
     /**
+     * The stdin payload the engine reads.
+     *
+     * @param array<array-key, mixed> $config
+     *
+     * @throws ConfigException when the definition can't be encoded, e.g. invalid UTF-8
+     */
+    protected static function encodeDefinition(array $config): string
+    {
+        try {
+            return DefinitionJson::encode($config, pretty: true);
+        } catch (\JsonException $e) {
+            throw new ConfigException('The test definition cannot be encoded as JSON: ' . $e->getMessage(), 0, $e);
+        }
+    }
+
+    /**
      * Cloud runs need the 2.0 cloud path, which SDK 2.x doesn't have yet.
      *
      * @throws ConfigException always, before any process starts
@@ -85,12 +101,15 @@ class ProcessManager
      * Runs the test on the engine and returns its stdout. The first call on an instance checks
      * that the engine can run 2.0 definitions.
      *
-     * @throws ConfigException when the engine is missing or can't run 2.0 definitions
+     * @throws ConfigException when the definition can't be encoded, or the engine is missing or
+     *                         can't run 2.0 definitions
      * @throws VoltTestException when the engine exits with code 2: it refused the definition or
      *                           failed to start the test
      */
     public function execute(array $config, bool $streamOutput): string
     {
+        // Encoded first, so a definition that can't be written never starts a process.
+        $input = self::encodeDefinition($config);
         $this->checkEngineVersion();
 
         [$success, $process, $pipes] = $this->openProcess();
@@ -102,7 +121,7 @@ class ProcessManager
         }
 
         try {
-            $this->writeInput($pipes[0], json_encode($config, JSON_PRETTY_PRINT));
+            $this->writeInput($pipes[0], $input);
             fclose($pipes[0]);
 
             [$output, $stderrContent] = $this->handleProcess($pipes, $streamOutput);

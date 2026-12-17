@@ -2,148 +2,258 @@
 
 namespace VoltTest;
 
+use VoltTest\Exceptions\ConfigException;
 use VoltTest\Exceptions\InvalidRequestValidationException;
 
-class Request
+/**
+ * The request of one step. Build it with the Step methods.
+ *
+ * @internal
+ */
+final class Request
 {
     private const METHODS = ['GET', 'POST', 'PUT', 'DELETE', 'PATCH', 'HEAD', 'OPTIONS'];
 
-    private string $method = 'GET';
+    private const METHODS_WITHOUT_BODY = ['GET', 'HEAD', 'OPTIONS'];
+
+    // Null until a verb is called.
+    private ?string $method = null;
 
     private string $url = '';
 
+    /** @var array<string, string> */
     private array $headers = [];
+
+    // Null until json(), form() or body() is called; a body of '' or '0' is still a body.
+    private ?string $bodyType = null;
 
     private string $body = '';
 
-    /*
-     * Sets the HTTP method for the request with validation
-     * @param string $method
-     * @return self
-     * @throws InvalidRequestValidationException
-     * */
-    public function setMethod(string $method): self
-    {
-        $method = strtoupper($method);
-        if (! in_array($method, self::METHODS)) {
-            throw new InvalidRequestValidationException('Invalid HTTP method provided');
-        }
-        $this->method = $method;
+    /** @var array<array-key, mixed>|\stdClass */
+    private array|\stdClass $bodyJson = [];
 
-        return $this;
+    /** @var array<string, string> */
+    private array $fields = [];
+
+    // The Content-Type json(string) or body() sends; a Content-Type header replaces it.
+    private ?string $contentType = null;
+
+    public function __construct(private readonly string $stepName)
+    {
     }
 
-    /*
-     * Sets the URL for the request with validation
-     * @param string $url
-     * @return self
-     * @throws \InvalidRequestValidationException
-     * */
-    public function setUrl(string $url): self
+    /**
+     * @throws InvalidRequestValidationException when the method or URL is not accepted, or a body
+     *                                           is already set and the method can't have one
+     */
+    public function setMethod(string $method, string $url): self
     {
-        // confirm it start with https:// or http://
-        if (! preg_match('/^https?:\/\//', $url)) {
-            throw new InvalidRequestValidationException('URL should start with http:// or https://');
+        $method = strtoupper($method);
+        if (! in_array($method, self::METHODS, true)) {
+            throw new InvalidRequestValidationException($this->prefix() . sprintf("'%s' is not an HTTP method the SDK supports", $method));
         }
-        // confirm it is a valid URL
-        if (! filter_var($url, FILTER_VALIDATE_URL)) {
-            throw new InvalidRequestValidationException('Invalid URL provided');
+        $problem = self::urlProblem($url);
+        if ($problem !== null) {
+            throw new InvalidRequestValidationException($this->prefix() . sprintf("the URL %s, got '%s'", $problem, $url));
         }
+        if ($this->bodyType !== null && in_array($method, self::METHODS_WITHOUT_BODY, true)) {
+            throw new InvalidRequestValidationException($this->prefix() . sprintf(
+                '%s() can\'t be used after json(), form() or body(): a %s request has no body',
+                strtolower($method),
+                $method
+            ));
+        }
+        $this->method = $method;
         $this->url = $url;
 
         return $this;
     }
 
-    /*
-     * Sets the body for the request with validation
-     * @param string $body
-     * @return self
-     * @throws InvalidRequestValidationException
-     * */
-    public function setBody(string $body): self
+    /**
+     * @throws InvalidRequestValidationException when the method can't have a body, or the content
+     *                                           type is blank or has a line break
+     */
+    public function setRawBody(string $body, string $contentType): self
     {
-        if (in_array($this->method, ['GET', 'HEAD', 'OPTIONS'])) {
-            throw new InvalidRequestValidationException(sprintf(('%s method should not have a body'), $this->method));
+        $this->checkMethodTakesBody();
+        if (trim($contentType) === '') {
+            throw new InvalidRequestValidationException($this->prefix() . "the content type must not be blank; pass one such as 'application/xml'");
         }
+        $this->checkHeaderValue($contentType);
+        $this->setBodyType('raw');
         $this->body = $body;
+        $this->contentType = $contentType;
 
         return $this;
     }
 
-    /*
-     * Adds a header to the request with validation
-     * @param string $name
-     * @param string $value
-     * @return self
-     * @throws InvalidRequestValidationException
-     * */
+    /**
+     * @param array<array-key, mixed>|\stdClass $body checked by the caller
+     *
+     * @throws InvalidRequestValidationException when the method can't have a body
+     */
+    public function setJsonBody(array|\stdClass $body): self
+    {
+        $this->checkMethodTakesBody();
+        $this->setBodyType('json');
+        $this->bodyJson = $body;
+
+        return $this;
+    }
+
+    /**
+     * @param array<string, string> $fields
+     *
+     * @throws InvalidRequestValidationException when the method can't have a body
+     */
+    public function setFormBody(array $fields): self
+    {
+        $this->checkMethodTakesBody();
+        $this->setBodyType('form');
+        $this->fields = $fields;
+
+        return $this;
+    }
+
+    /**
+     * Sets a header, replacing one whose name matches in any case.
+     *
+     * @throws InvalidRequestValidationException when the name is not a header name or the value has a line break
+     */
     public function addHeader(string $name, string $value): self
     {
-        // Validate header name format (RFC 7230)
+        // RFC 7230 token characters.
         if (! preg_match('/^[a-zA-Z0-9\'`#$%&*+.^_|~!-]+$/', $name)) {
-            throw new InvalidRequestValidationException(
-                'Invalid header name. Header names should only contain printable US-ASCII characters except delimiters'
-            );
+            throw new InvalidRequestValidationException($this->prefix()
+                . 'Invalid header name. Header names should only contain printable US-ASCII characters except delimiters');
         }
-
-        // Validate header value
-        if (preg_match('/[\r\n]/', $value)) {
-            throw new InvalidRequestValidationException('Header value cannot contain CR or LF characters');
+        $this->checkHeaderValue($value);
+        foreach (array_keys($this->headers) as $existing) {
+            if (strcasecmp((string) $existing, $name) === 0) {
+                unset($this->headers[$existing]);
+            }
         }
         $this->headers[$name] = $value;
 
         return $this;
     }
 
-    /*
-     * Converts the request to an array
-     * @return array
-     * */
+    /**
+     * The URL when it is a path that needs target(), else null.
+     */
+    public function relativeUrl(): ?string
+    {
+        return str_starts_with($this->url, '/') && ! str_starts_with($this->url, '//') ? $this->url : null;
+    }
+
+    /**
+     * @return array<string, mixed>
+     *
+     * @throws ConfigException when no verb was called
+     */
     public function toArray(): array
     {
+        if ($this->method === null) {
+            throw new ConfigException($this->prefix() . 'no request: call get(), post() or another verb with the URL');
+        }
         $array = [
             'method' => $this->method,
             'url' => $this->url,
         ];
-        if (count($this->headers) > 0) {
+        $headers = $this->headers;
+        if ($this->contentType !== null && ! $this->hasHeader('Content-Type')) {
+            $headers['Content-Type'] = $this->contentType;
+        }
+        if ($headers !== []) {
             // An object even when every header name is numeric, e.g. "0".
-            $array['headers'] = (object) $this->headers;
+            $array['headers'] = (object) $headers;
         }
-        if ($this->body !== '') {
-            $array['body'] = $this->body;
+        if ($this->bodyType !== null) {
+            $array['body_type'] = $this->bodyType;
         }
+        match ($this->bodyType) {
+            'raw' => $array['body'] = $this->body,
+            'json' => $array['body_json'] = $this->bodyJson,
+            // An object even when it is empty or every field name is numeric.
+            'form' => $array['fields'] = (object) $this->fields,
+            default => null,
+        };
 
         return $array;
     }
 
     /**
-     * Validates the entire request
-     * @return bool
-     * @throws InvalidRequestValidationException
+     * Mirrors the contract's step URL rule, without the base_url part, which VoltTest checks.
      */
-    public function validate(): bool
+    private static function urlProblem(string $url): ?string
     {
-        // Validate required fields
-        if (empty($this->url)) {
-            throw new InvalidRequestValidationException('URL is required');
+        if ($url === '') {
+            return "must not be empty; pass an absolute URL such as 'https://api.example.com/login', or a path such as '/login' with target()";
         }
-
-        // Validate content type header if body is present
-        if (! empty($this->body)) {
-            $hasContentType = false;
-            foreach ($this->headers as $name => $value) {
-                if (strtolower($name) === 'content-type') {
-                    $hasContentType = true;
-
-                    break;
-                }
-            }
-
-            if (! $hasContentType) {
-                throw new InvalidRequestValidationException('Content-Type header is required when body is present');
+        $lower = strtolower($url);
+        foreach (['http://', 'https://'] as $scheme) {
+            if (str_starts_with($lower, $scheme) && strlen($url) > strlen($scheme)) {
+                return null;
             }
         }
+        if (str_starts_with($url, '${')) {
+            return null;
+        }
+        if (str_starts_with($url, '//')) {
+            return "must not start with '//'; use an absolute URL or a path starting with a single '/'";
+        }
+        if (str_starts_with($url, '/')) {
+            return null;
+        }
 
-        return true;
+        return "must be an absolute http(s) URL, start with \${...}, or be a path starting with '/'";
+    }
+
+    /**
+     * @throws InvalidRequestValidationException when the value has a CR or LF
+     */
+    private function checkHeaderValue(string $value): void
+    {
+        if (preg_match('/[\r\n]/', $value)) {
+            throw new InvalidRequestValidationException($this->prefix() . 'Header value cannot contain CR or LF characters');
+        }
+    }
+
+    /**
+     * @throws InvalidRequestValidationException when the method is GET, HEAD or OPTIONS
+     */
+    private function checkMethodTakesBody(): void
+    {
+        if ($this->method !== null && in_array($this->method, self::METHODS_WITHOUT_BODY, true)) {
+            throw new InvalidRequestValidationException($this->prefix() . sprintf(
+                'a %s request can\'t have a body; use post(), put(), patch() or delete() with json(), form() or body()',
+                $this->method
+            ));
+        }
+    }
+
+    private function setBodyType(string $bodyType): void
+    {
+        $this->bodyType = $bodyType;
+        $this->body = '';
+        $this->bodyJson = [];
+        $this->fields = [];
+        $this->contentType = null;
+    }
+
+    private function hasHeader(string $name): bool
+    {
+        foreach (array_keys($this->headers) as $existing) {
+            if (strcasecmp((string) $existing, $name) === 0) {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    private function prefix(): string
+    {
+        return sprintf("step '%s': ", $this->stepName);
     }
 }

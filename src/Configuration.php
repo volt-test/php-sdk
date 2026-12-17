@@ -117,6 +117,16 @@ class Configuration
     }
 
     /**
+     * Whether target.base_url is set, so step URLs may be paths.
+     *
+     * @internal
+     */
+    public function hasBaseUrl(): bool
+    {
+        return $this->baseUrl !== null;
+    }
+
+    /**
      * Sets target.url as given; used by VoltTest::fromJson().
      *
      * @internal

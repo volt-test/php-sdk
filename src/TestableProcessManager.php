@@ -86,7 +86,7 @@ class TestableProcessManager extends ProcessManager
 
     public function executeCloud(array $config): string
     {
-        $this->writtenInput = json_encode($config, JSON_PRETTY_PRINT);
+        $this->writtenInput = self::encodeDefinition($config);
         $this->processStarted = true;
         $this->processClosed = true;
         $this->processCompleted = true;
