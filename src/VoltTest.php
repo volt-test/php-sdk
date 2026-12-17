@@ -66,10 +66,13 @@ class VoltTest
     /**
      * Reads a test definition written by toJson() or another schema_version "2.0" tool.
      *
-     * Scenarios are kept exactly as written and are not checked here. Not supported yet: the
-     * top-level load, http, tls, cookies, vars and region_config keys, object thresholds,
-     * scenario-only load, zero http_timeout or target.idle_timeout, and in scenarios any
-     * body_json or non-integer number.
+     * Scenarios are kept exactly as written and are not checked here. A body_json object or array
+     * is kept as its JSON text with only the white space outside strings removed, so numbers such
+     * as 19.90 and 12345678901234567890, {} and [], and string escapes are written back as read.
+     *
+     * Not supported yet: the top-level load, http, tls, cookies, vars and region_config keys,
+     * object thresholds, scenario-only load, zero http_timeout or target.idle_timeout, a body_json
+     * that is not an object or array, and in scenarios a non-integer number outside body_json.
      *
      * Example: $test = VoltTest::fromJson(file_get_contents('checkout.json'));
      *
@@ -151,7 +154,7 @@ class VoltTest
         }
 
         if (array_key_exists('scenarios', $fields)) {
-            $test->scenarios = self::importScenarios($fields['scenarios']);
+            $test->scenarios = self::importScenarios($fields['scenarios'], $json);
         }
 
         return $test;
@@ -351,6 +354,8 @@ class VoltTest
     /**
      * The test definition, schema_version "2.0". Keys that are not set are left out.
      * Scenarios read by fromJson() are their decoded stdClass trees, so empty JSON objects stay objects.
+     * Each body_json in them is an internal object holding the JSON text: toJson() and run() write
+     * that text as read, while your own json_encode() writes the decoded value, so 19.90 becomes 19.9.
      *
      * @return array<string, mixed>
      *
@@ -751,10 +756,15 @@ class VoltTest
      *
      * @throws ConfigException naming the path of the first value fromJson() can't keep
      */
-    private static function importScenarios(mixed $scenarios): array
+    private static function importScenarios(mixed $scenarios, string $json): array
     {
         if (! is_array($scenarios) || ! array_is_list($scenarios)) {
             throw new ConfigException('fromJson(): scenarios must be a list, got ' . self::describe($scenarios));
+        }
+        // json_decode() loses number literals (19.90, big integers) and string escapes, so bodies are taken from the text.
+        if (BodyJsonScanner::hasBody($scenarios)) {
+            $tree = BodyJsonScanner::scan($json)['scenarios'] ?? [];
+            BodyJsonScanner::restore($scenarios, is_array($tree) ? $tree : [], 'scenarios');
         }
         $imported = [];
         foreach ($scenarios as $i => $scenario) {
@@ -774,8 +784,9 @@ class VoltTest
     }
 
     /**
-     * Refuses what json_encode() would not write back as read: body_json (kept as raw text by the
-     * contract) and floats (number literals such as 1.50 or 1e3 would change).
+     * Refuses what json_encode() would not write back as read: floats (number literals such as 1.50
+     * or 1e3 would change) outside a body_json kept as text, and a body_json that is not an object
+     * or array.
      *
      * @throws ConfigException naming the full path
      */
@@ -790,8 +801,14 @@ class VoltTest
         if ($value instanceof \stdClass) {
             foreach (get_object_vars($value) as $key => $child) {
                 $childPath = $path . '.' . $key;
-                if ($key === 'body_json') {
-                    throw new ConfigException(sprintf('fromJson() can\'t keep %s yet; use body with a JSON string', $childPath));
+                if ($key === 'body_json' && ! $child instanceof RawJson) {
+                    throw new ConfigException(sprintf(
+                        $child instanceof \stdClass || is_array($child)
+                            ? 'fromJson(): %s could not be kept exactly as written (got %s); please report this with the definition'
+                            : 'fromJson(): %s must be a JSON object or array, got %s',
+                        $childPath,
+                        self::describe($child)
+                    ));
                 }
                 self::checkKeepable($child, $childPath);
             }

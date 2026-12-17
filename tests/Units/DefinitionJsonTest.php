@@ -2,8 +2,10 @@
 
 namespace Tests\Units;
 
+use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
 use VoltTest\DefinitionJson;
+use VoltTest\RawJson;
 
 class DefinitionJsonTest extends TestCase
 {
@@ -64,5 +66,66 @@ class DefinitionJsonTest extends TestCase
         $this->expectException(\JsonException::class);
 
         DefinitionJson::encode(["\xB1"]);
+    }
+
+    public function testRawJsonIsWrittenAsItsText(): void
+    {
+        $value = ['a' => new RawJson('{"p":19.90,"o":{}}'), 'b' => [new RawJson('[]'), (object) ['c' => new RawJson('[1e3]')]]];
+
+        $this->assertSame('{"a":{"p":19.90,"o":{}},"b":[[],{"c":[1e3]}]}', DefinitionJson::encode($value));
+        $this->assertSame("{\n    \"a\": [12345678901234567890],\n    \"b\": 1\n}", DefinitionJson::encode(['a' => new RawJson('[12345678901234567890]'), 'b' => 1], pretty: true));
+    }
+
+    public function testRawJsonOutsideEncodeIsItsDecodedValue(): void
+    {
+        $this->assertSame('{"a":{"p":19.9,"o":{}}}', json_encode(['a' => new RawJson('{"p":19.90,"o":{}}')], JSON_THROW_ON_ERROR));
+    }
+
+    public function testStringsShapedLikeThePlaceholderAreKept(): void
+    {
+        $guesses = ['volttest-raw-json-' . str_repeat('0', 32) . '-0', '"volttest-raw-json-', 'volttest-raw-json--0'];
+
+        $this->assertSame(
+            '{"g":["volttest-raw-json-' . str_repeat('0', 32) . '-0","\"volttest-raw-json-","volttest-raw-json--0"],"r":{"p":1.50}}',
+            DefinitionJson::encode(['g' => $guesses, 'r' => new RawJson('{"p":1.50}')])
+        );
+    }
+
+    public function testStateIsResetWhenEncodingFails(): void
+    {
+        try {
+            DefinitionJson::encode([new RawJson('[1.50]'), NAN]);
+            $this->fail('NAN was encoded');
+        } catch (\JsonException) {
+        }
+
+        $this->assertNull(DefinitionJson::placeholder('[]'));
+        $this->assertSame('[1.5]', json_encode(new RawJson('[1.50]'), JSON_THROW_ON_ERROR));
+    }
+
+    /**
+     * @return array<string, array{string}>
+     */
+    public static function badPlaceholders(): array
+    {
+        $marker = '"volttest-raw-json-' . str_repeat('a', 32) . '-';
+
+        return [
+            'missing' => ['{"a":1}'],
+            'repeated' => ['[' . $marker . '0",' . $marker . '0"]'],
+            'unknown index' => ['[' . $marker . '1"]'],
+            'no index' => ['[' . $marker . '"]'],
+        ];
+    }
+
+    #[DataProvider('badPlaceholders')]
+    public function testEachPlaceholderMustAppearExactlyOnce(string $json): void
+    {
+        $putBack = new \ReflectionMethod(DefinitionJson::class, 'putBack');
+
+        $this->expectException(\JsonException::class);
+        $this->expectExceptionMessage('could not be written back');
+
+        $putBack->invoke(null, $json, ['[1.50]'], str_repeat('a', 32));
     }
 }
