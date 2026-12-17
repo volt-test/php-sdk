@@ -33,12 +33,12 @@ class VoltTestTest extends TestCase
         $scenario1 = $voltTest->scenario("Test Scenario", weight: 100);
         $scenario1->step("Step 1")
             ->get('https://www.google.com')
-            ->setThinkTime('1s')
+            ->thinkTime('1s')
             ->validateStatus('success', 200);
 
         $scenario1->step("Step 2")
             ->get('https://www.google.com')
-            ->setThinkTime('1s')
+            ->thinkTime('1s')
             ->validateStatus('success', 200);
 
         $result = $voltTest->run(true);

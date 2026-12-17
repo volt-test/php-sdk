@@ -146,6 +146,25 @@ final class Scenario
     }
 
     /**
+     * The first step whose URL is a path that needs VoltTest::target(), as its name and URL.
+     *
+     * @internal
+     *
+     * @return array{string, string}|null
+     */
+    public function firstRelativeUrl(): ?array
+    {
+        foreach ($this->steps as $step) {
+            $relative = $step->relativeUrl();
+            if ($relative !== null) {
+                return $relative;
+            }
+        }
+
+        return null;
+    }
+
+    /**
      * The scenario definition. Keys that are not set are left out; description is always written.
      *
      * @return array<string, mixed>

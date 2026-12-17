@@ -114,7 +114,7 @@ class ScenarioTest extends TestCase
             ->cookies(true)
             ->thresholds(['p95 < 800ms', 'iteration_duration < 10s'])
             ->steps(function (Steps $s): void {
-                $s->step('Login')->post('https://example.com/login', '{"u":"${email}"}')->header('Content-Type', 'application/json');
+                $s->step('Login')->post('https://example.com/login')->json(['u' => '${email}']);
             });
 
         $definition = json_decode($test->toJson(), true);
@@ -527,7 +527,7 @@ class ScenarioTest extends TestCase
 
     public function testStepReturnsAStep(): void
     {
-        $this->assertInstanceOf(Step::class, $this->scenario->step('login'));
+        $this->assertInstanceOf(Step::class, $this->scenario->step('login')->get('https://example.com/'));
         $this->assertCount(1, $this->steps($this->scenario->toArray()));
     }
 

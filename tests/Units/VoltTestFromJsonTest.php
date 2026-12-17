@@ -201,8 +201,18 @@ class VoltTestFromJsonTest extends TestCase
                 $test = VoltTest::create('Weighted');
                 $test->scenario('Browse', weight: 70)->step('Home')->get('https://example.com/');
                 $test->scenario('Buy', weight: 30)->step('Cart')
-                    ->post('https://example.com/cart', '{"id":1}')
-                    ->header('Content-Type', 'application/json');
+                    ->post('https://example.com/cart')
+                    ->json('{"id":1}');
+
+                return $test;
+            }],
+            'form and raw bodies with a target' => [static function (): VoltTest {
+                $test = VoltTest::create('Bodies')->target('https://shop.example.com');
+                $s = $test->scenario('Buy');
+                $s->step('Form')->post('/cart')->form(['product_id' => '42', 'qty' => 2, 'note' => 'red & blue', 'email' => '${email}']);
+                $s->step('Raw')->put('/import')->body('<order id="1"/>', contentType: 'application/xml')->header('X-Request-Id', '${uuid}');
+                $s->step('Empty raw')->post('/ping')->body('', 'text/plain');
+                $s->step('Auth')->get('/me')->bearer('${env.API_TOKEN}')->thinkTime('1s-2s');
 
                 return $test;
             }],

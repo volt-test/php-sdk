@@ -66,13 +66,9 @@ class StepFormatTest extends TestCase
         $this->assertArrayHasKey('extract', $step->extractFromJson('id', 'data.id')->toArray());
     }
 
-    public function testEmptyBodyIsLeftOut(): void
+    public function testStepWithoutBodyWritesNoBodyKeys(): void
     {
-        $this->assertArrayNotHasKey('body', $this->request((new Step('Post'))->post(self::URL)));
-        $this->assertSame(
-            ['method' => 'POST', 'url' => self::URL, 'headers' => ['Content-Type' => 'text/plain'], 'body' => 'x'],
-            $this->decoded((new Step('Post'))->post(self::URL, 'x')->header('Content-Type', 'text/plain'))['request']
-        );
+        $this->assertSame(['method' => 'POST', 'url' => self::URL], $this->request((new Step('Post'))->post(self::URL)));
     }
 
     public function testValidateStatusWritesAStatusCheck(): void
@@ -214,17 +210,5 @@ class StepFormatTest extends TestCase
     private function json(Step $step): string
     {
         return json_encode($step->toArray(), JSON_THROW_ON_ERROR | JSON_UNESCAPED_SLASHES);
-    }
-
-    /**
-     * @return array<string, mixed>
-     */
-    private function decoded(Step $step): array
-    {
-        $decoded = json_decode($this->json($step), true, 512, JSON_THROW_ON_ERROR);
-        $this->assertIsArray($decoded);
-
-        /** @var array<string, mixed> $decoded */
-        return $decoded;
     }
 }

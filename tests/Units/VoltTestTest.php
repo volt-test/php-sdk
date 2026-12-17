@@ -75,8 +75,8 @@ class VoltTestTest extends TestCase
         $scenario = $this->voltTest->scenario('Login Flow', description: 'Test login functionality');
 
         $scenario->step('Login')
-            ->post('http://example.com/login', '{"username": "test", "password": "test"}')
-            ->header('Content-Type', 'application/json')
+            ->post('http://example.com/login')
+            ->json(['username' => 'test', 'password' => 'test'])
             ->validateStatus('success', 200);
 
         $this->assertCount(1, $this->getPrivateProperty($this->voltTest, 'scenarios'));

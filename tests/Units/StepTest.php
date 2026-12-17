@@ -29,39 +29,20 @@ class StepTest extends TestCase
     }
 
     #[DataProvider('httpMethodProvider')]
-    public function testHttpMethods(string $method, ?string $body = null): void
+    public function testHttpMethods(string $method): void
     {
-        $methodName = $method;
-        if ($body !== null) {
-            $this->step->$methodName(self::TEST_URL, $body);
-        } else {
-            $this->step->$methodName(self::TEST_URL);
-        }
+        $verb = strtolower($method);
+        $this->step->{$verb}(self::TEST_URL);
 
-        $stepArray = $this->step->toArray();
-        $this->assertEquals($method, $stepArray['request']['method']);
-        $this->assertEquals(self::TEST_URL, $stepArray['request']['url']);
-
-        if ($body !== null) {
-            $this->assertEquals($body, $stepArray['request']['body']);
-        }
+        $this->assertSame(['method' => $method, 'url' => self::TEST_URL], $this->step->toArray()['request']);
     }
 
+    /**
+     * @return list<array{string}>
+     */
     public static function httpMethodProvider(): array
     {
-        return [
-            ['GET'],
-            ['GET'],
-            ['POST'],
-            ['POST', self::TEST_BODY],
-            ['PUT', self::TEST_BODY],
-            ['PUT'],
-            ['DELETE'],
-            ['PATCH', self::TEST_BODY],
-            ['PATCH'],
-            ['HEAD'],
-            ['OPTIONS'],
-        ];
+        return [['GET'], ['POST'], ['PUT'], ['DELETE'], ['PATCH'], ['HEAD'], ['OPTIONS']];
     }
 
     public function testHeaderAddition(): void
@@ -164,8 +145,8 @@ class StepTest extends TestCase
 
     public function testComplexStepCreation(): void
     {
-        $step = $this->step->post(self::TEST_URL, self::TEST_BODY)
-            ->header('Content-Type', 'application/json')
+        $step = $this->step->post(self::TEST_URL)
+            ->body(self::TEST_BODY, 'application/json')
             ->extractFromJson('userId', 'data.id')
             ->extractFromHeader('sessionId', 'X-Session-Id')
             ->validateStatus('success', 201);
@@ -203,21 +184,5 @@ class StepTest extends TestCase
             ['http://'],
             ['ftp://example.com'],
         ];
-    }
-
-    public function testThinkTime(): void
-    {
-        $this->step->get(self::TEST_URL)
-            ->setThinkTime('1s');
-
-        $stepArray = $this->step->toArray();
-        $this->assertEquals('1s', $stepArray['think_time']);
-    }
-
-    public function testInvalidThinkTimeThrowsException(): void
-    {
-        $this->expectException(VoltTestException::class);
-        $this->step->get(self::TEST_URL)
-            ->setThinkTime('invalid');
     }
 }

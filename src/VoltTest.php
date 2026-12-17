@@ -354,7 +354,8 @@ class VoltTest
      *
      * @return array<string, mixed>
      *
-     * @throws ConfigException when some scenarios have a weight and others don't
+     * @throws ConfigException when some scenarios have a weight and others don't, or a step URL is
+     *                         a path and target() was not called
      * @throws VoltTestException when a scenario or the load can't be written
      */
     public function toArray(): array
@@ -365,17 +366,15 @@ class VoltTest
     /**
      * The test definition as pretty-printed JSON.
      *
-     * @throws ConfigException when some scenarios have a weight and others don't, or the
-     *                         definition can't be encoded (e.g. invalid UTF-8)
+     * @throws ConfigException when some scenarios have a weight and others don't, a step URL is a
+     *                         path and target() was not called, or the definition can't be encoded
+     *                         (e.g. invalid UTF-8)
      * @throws VoltTestException when a scenario or the load can't be written
      */
     public function toJson(): string
     {
         try {
-            return json_encode(
-                $this->toArray(),
-                JSON_THROW_ON_ERROR | JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE | JSON_PRETTY_PRINT
-            );
+            return DefinitionJson::encode($this->toArray(), pretty: true);
         } catch (\JsonException $e) {
             throw new ConfigException('The test definition cannot be encoded as JSON: ' . $e->getMessage(), 0, $e);
         }
@@ -566,6 +565,7 @@ class VoltTest
     private function withScenarios(array $testLevel, bool $forRun): array
     {
         $this->checkWeights();
+        $this->checkRelativeUrls();
         $testLevel['scenarios'] = array_map(
             static fn (Scenario|ImportedScenario $scenario): array|\stdClass => match (true) {
                 $scenario instanceof ImportedScenario => $scenario->definition(),
@@ -576,6 +576,30 @@ class VoltTest
         );
 
         return $testLevel;
+    }
+
+    /**
+     * Checks only scenarios added with scenario(); fromJson() scenarios are kept as written.
+     *
+     * @throws ConfigException when a step URL is a path and target() was not called
+     */
+    private function checkRelativeUrls(): void
+    {
+        if ($this->config->hasBaseUrl()) {
+            return;
+        }
+        foreach ($this->scenarios as $scenario) {
+            $relative = $scenario instanceof Scenario ? $scenario->firstRelativeUrl() : null;
+            if ($relative !== null) {
+                throw new ConfigException(sprintf(
+                    "scenario '%s', step '%s': the URL '%s' is a path, so set the base URL with target() first, "
+                        . "such as \$test->target('https://api.example.com'), or use an absolute URL",
+                    $scenario->getName(),
+                    $relative[0],
+                    $relative[1]
+                ));
+            }
+        }
     }
 
     /**
