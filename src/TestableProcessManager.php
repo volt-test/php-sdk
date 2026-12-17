@@ -24,6 +24,26 @@ class TestableProcessManager extends ProcessManager
 
     private bool $resourcedCleaned = false;
 
+    private int $mockEngineVersionExitCode = 0;
+
+    private string $mockEngineVersionOutput = '{"engine_version":"2.0.0-preview.1","protocol_version":2,"supported_schema_versions":["1","2.0"]}';
+
+    private int $engineVersionReads = 0;
+
+    /**
+     * What the engine answers to `--version --json`. By default, a 2.0 preview engine.
+     */
+    public function setMockEngineVersion(int $exitCode, string $output): void
+    {
+        $this->mockEngineVersionExitCode = $exitCode;
+        $this->mockEngineVersionOutput = $output;
+    }
+
+    public function engineVersionReads(): int
+    {
+        return $this->engineVersionReads;
+    }
+
     public function setMockOutput(string $output): void
     {
         $this->mockOutput = $output;
@@ -73,6 +93,13 @@ class TestableProcessManager extends ProcessManager
         $this->resourcedCleaned = true;
 
         return $this->mockOutput;
+    }
+
+    protected function readEngineVersion(): array
+    {
+        $this->engineVersionReads++;
+
+        return [$this->mockEngineVersionExitCode, $this->mockEngineVersionOutput];
     }
 
     protected function openProcess(): array

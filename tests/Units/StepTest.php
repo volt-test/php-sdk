@@ -71,11 +71,10 @@ class StepTest extends TestCase
             ->header('Authorization', 'Bearer token');
 
         $stepArray = $this->step->toArray();
-        $this->assertEquals('application/json', $stepArray['request']['header']['Content-Type']);
-        $this->assertEquals('Bearer token', $stepArray['request']['header']['Authorization']);
-        $this->assertEquals([
+        $this->assertIsArray($stepArray['request']);
+        $this->assertEquals((object) [
             'Content-Type' => 'application/json', 'Authorization' => 'Bearer token',
-        ], $stepArray['request']['header']);
+        ], $stepArray['request']['headers']);
     }
 
     public function testExtractFromCookie(): void
@@ -160,11 +159,7 @@ class StepTest extends TestCase
             ->validateStatus('success', 200);
 
         $stepArray = $this->step->toArray();
-        $validation = $stepArray['validate'][0];
-
-        $this->assertEquals('success', $validation['name']);
-        $this->assertEquals(200, $validation['expected']);
-        $this->assertEquals('status_code', $validation['type']);
+        $this->assertSame([['type' => 'status', 'in' => [200], 'name' => 'success']], $stepArray['checks']);
     }
 
     public function testComplexStepCreation(): void
@@ -181,7 +176,8 @@ class StepTest extends TestCase
         $this->assertEquals('POST', $stepArray['request']['method']);
         $this->assertEquals(self::TEST_URL, $stepArray['request']['url']);
         $this->assertEquals(self::TEST_BODY, $stepArray['request']['body']);
-        $this->assertEquals(['Content-Type' => 'application/json'], $stepArray['request']['header']);
+        $this->assertIsArray($stepArray['request']);
+        $this->assertEquals((object) ['Content-Type' => 'application/json'], $stepArray['request']['headers']);
 
         // Verify extracts
         $this->assertCount(2, $stepArray['extract']);
@@ -189,9 +185,7 @@ class StepTest extends TestCase
         $this->assertEquals('header', $stepArray['extract'][1]['type']);
 
         // Verify validations
-        $this->assertCount(1, $stepArray['validate']);
-        $this->assertEquals('status_code', $stepArray['validate'][0]['type']);
-        $this->assertEquals(201, $stepArray['validate'][0]['expected']);
+        $this->assertSame([['type' => 'status', 'in' => [201], 'name' => 'success']], $stepArray['checks']);
     }
 
     #[DataProvider('invalidUrlProvider')]

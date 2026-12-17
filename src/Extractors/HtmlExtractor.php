@@ -25,12 +25,16 @@ class HtmlExtractor implements Extractor
             throw new VoltTestException('Invalid HTML Extractor');
         }
 
-        return [
+        $array = [
             'variable_name' => $this->variableName,
             'selector' => $this->selector,
-            'attribute' => $this->attribute,
-            'type' => 'html',
         ];
+        if ($this->attribute !== null) {
+            $array['attribute'] = $this->attribute;
+        }
+        $array['type'] = 'html';
+
+        return $array;
     }
 
     public function validate(): bool

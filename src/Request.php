@@ -104,10 +104,13 @@ class Request
         $array = [
             'method' => $this->method,
             'url' => $this->url,
-            'body' => $this->body,
         ];
         if (count($this->headers) > 0) {
-            $array['header'] = $this->headers;
+            // An object even when every header name is numeric, e.g. "0".
+            $array['headers'] = (object) $this->headers;
+        }
+        if ($this->body !== '') {
+            $array['body'] = $this->body;
         }
 
         return $array;

@@ -829,9 +829,7 @@ class VoltTestBuilderTest extends TestCase
     {
         return [
             'name' => 'Home',
-            'request' => ['method' => 'GET', 'url' => $url, 'body' => ''],
-            'extract' => [],
-            'validate' => [],
+            'request' => ['method' => 'GET', 'url' => $url],
         ];
     }
 
@@ -901,7 +899,8 @@ class VoltTestBuilderTest extends TestCase
     }
 
     /**
-     * An executable that saves its stdin and prints a minimal summary.
+     * An executable that answers --version --json like a 2.0 engine, and otherwise saves its
+     * stdin and prints a minimal summary.
      *
      * @return array{path: string, stdin: string}
      */
@@ -910,7 +909,12 @@ class VoltTestBuilderTest extends TestCase
         $dir = $this->tempDir($dirSuffix);
         $stdinFile = $dir . '/stdin.json';
         $script = $dir . '/fake-engine';
-        file_put_contents($script, "#!/bin/sh\ncat > " . escapeshellarg($stdinFile) . "\nprintf 'Success Rate: 100.00%%\\n'\n");
+        file_put_contents(
+            $script,
+            "#!/bin/sh\n"
+            . "if [ \"\$1\" = '--version' ]; then echo '{\"supported_schema_versions\":[\"1\",\"2.0\"]}'; exit 0; fi\n"
+            . 'cat > ' . escapeshellarg($stdinFile) . "\nprintf 'Success Rate: 100.00%%\\n'\n"
+        );
         chmod($script, 0755);
         $this->tempPaths[] = $script;
         $this->tempPaths[] = $stdinFile;
