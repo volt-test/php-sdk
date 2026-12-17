@@ -14,9 +14,9 @@ use VoltTest\VoltTest;
 
 class VoltTestFromJsonTest extends TestCase
 {
-    private const FIXTURES = __DIR__ . '/files/contract-v0.9.0';
+    private const FIXTURES = __DIR__ . '/files/contract-v0.10.0';
 
-    // Contract v0.9.0 testdata/v2/valid fixtures that fromJson() reads and writes back unchanged.
+    // Contract v0.10.0 testdata/v2/valid fixtures that fromJson() reads and writes back unchanged.
     private const ROUND_TRIP = [
         'body_form', 'body_form_empty', 'cloud_body_base64', 'cloud_env_literal', 'cloud_multipart_content',
         'cloud_multipart_fields', 'cloud_multipart_path', 'load_lifecycle', 'minimal', 'multipart',
