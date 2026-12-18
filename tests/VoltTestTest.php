@@ -7,18 +7,26 @@ use VoltTest\Exceptions\ErrorHandler;
 use VoltTest\Load\Load;
 use VoltTest\TestResult;
 use VoltTest\VoltTest;
+use Tests\Support\LocalServer;
 
 class VoltTestTest extends TestCase
 {
+
+    private LocalServer $server;
+
     protected function setUp(): void
     {
         parent::setUp();
         // Ensure error handlers are registered at the start of each test
         ErrorHandler::register();
+
+        $this->server = new LocalServer();
+        $this->server->start();
     }
 
     protected function tearDown(): void
     {
+        $this->server->stop();
         // Clean up error handlers after each test
         ErrorHandler::unregister();
         parent::tearDown();
@@ -32,12 +40,12 @@ class VoltTestTest extends TestCase
         // Create first scenario
         $scenario1 = $voltTest->scenario("Test Scenario", weight: 100);
         $scenario1->step("Step 1")
-            ->get('https://www.google.com')
+            ->get($this->server->url())
             ->thinkTime('1s')
             ->checkStatus(200, name: 'success');
 
         $scenario1->step("Step 2")
-            ->get('https://www.google.com')
+            ->get($this->server->url())
             ->thinkTime('1s')
             ->checkStatus(200, name: 'success');
 
