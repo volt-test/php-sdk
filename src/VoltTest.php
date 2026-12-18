@@ -69,10 +69,13 @@ class VoltTest
      * Scenarios are kept exactly as written and are not checked here. A body_json object or array
      * is kept as its JSON text with only the white space outside strings removed, so numbers such
      * as 19.90 and 12345678901234567890, {} and [], and string escapes are written back as read.
+     * A number that is a check's equals or contains value is kept as written too, such as 1.50,
+     * -1e3 or -0.
      *
      * Not supported yet: the top-level load, http, tls, cookies, vars and region_config keys,
      * object thresholds, scenario-only load, zero http_timeout or target.idle_timeout, a body_json
-     * that is not an object or array, and in scenarios a non-integer number outside body_json.
+     * that is not an object or array, and in scenarios any other non-integer number outside
+     * body_json. A number beyond the range of a 64-bit float, such as 1e999, is refused.
      *
      * Example: $test = VoltTest::fromJson(file_get_contents('checkout.json'));
      *
@@ -354,8 +357,9 @@ class VoltTest
     /**
      * The test definition, schema_version "2.0". Keys that are not set are left out.
      * Scenarios read by fromJson() are their decoded stdClass trees, so empty JSON objects stay objects.
-     * Each body_json in them is an internal object holding the JSON text: toJson() and run() write
-     * that text as read, while your own json_encode() writes the decoded value, so 19.90 becomes 19.9.
+     * Each body_json, and each check's equals or contains number other than a plain integer, in them
+     * is an internal object holding the JSON text: toJson() and run() write that text as read, while your own
+     * json_encode() writes the decoded value, so 19.90 becomes 19.9.
      *
      * @return array<string, mixed>
      *
@@ -761,8 +765,8 @@ class VoltTest
         if (! is_array($scenarios) || ! array_is_list($scenarios)) {
             throw new ConfigException('fromJson(): scenarios must be a list, got ' . self::describe($scenarios));
         }
-        // json_decode() loses number literals (19.90, big integers) and string escapes, so bodies are taken from the text.
-        if (BodyJsonScanner::hasBody($scenarios)) {
+        // json_decode() loses number literals (19.90, -0, big integers) and string escapes, so bodies and check numbers are taken from the text.
+        if (BodyJsonScanner::needsScan($scenarios, $json)) {
             $tree = BodyJsonScanner::scan($json)['scenarios'] ?? [];
             BodyJsonScanner::restore($scenarios, is_array($tree) ? $tree : [], 'scenarios');
         }
@@ -785,8 +789,7 @@ class VoltTest
 
     /**
      * Refuses what json_encode() would not write back as read: floats (number literals such as 1.50
-     * or 1e3 would change) outside a body_json kept as text, and a body_json that is not an object
-     * or array.
+     * or 1e3 would change) not kept as text, and a body_json that is not an object or array.
      *
      * @throws ConfigException naming the full path
      */
@@ -794,7 +797,9 @@ class VoltTest
     {
         if (is_float($value)) {
             throw new ConfigException(sprintf(
-                'fromJson() can\'t keep the number at %s yet; only integers within 64 bits are supported in scenarios',
+                is_finite($value)
+                    ? 'fromJson() can\'t keep the number at %s yet; in scenarios, only integers within 64 bits, numbers in body_json, and a check\'s equals or contains number are supported'
+                    : 'fromJson(): the number at %s is out of range: the definition format reads numbers as 64-bit floats',
                 $path
             ));
         }

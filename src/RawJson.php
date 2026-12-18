@@ -3,8 +3,9 @@
 namespace VoltTest;
 
 /**
- * A body_json read by VoltTest::fromJson(), held as its JSON text with white space outside strings
- * removed, so number literals such as 19.90, {} and string escapes are written back as read.
+ * A body_json, or a check number other than a plain integer, read by VoltTest::fromJson(), held
+ * as its JSON text with white space outside strings removed, so number literals such as 19.90, {}
+ * and string escapes are written back as read.
  *
  * @internal
  */

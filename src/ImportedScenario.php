@@ -4,7 +4,7 @@ namespace VoltTest;
 
 /**
  * A scenario read by VoltTest::fromJson(), kept as the decoded JSON tree so it is written back unchanged;
- * each body_json object or array in it is a RawJson holding its text.
+ * each body_json object or array, and each check's equals or contains number other than a plain integer, is a RawJson holding its text.
  *
  * @internal
  */

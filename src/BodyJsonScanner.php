@@ -5,7 +5,8 @@ namespace VoltTest;
 use VoltTest\Exceptions\ConfigException;
 
 /**
- * Finds the text of each "body_json" member in a JSON document, so fromJson() can keep it as written.
+ * Finds the text of each "body_json" member in a JSON document, and of each number that is a
+ * check's "equals" or "contains" value, so fromJson() can keep them as written.
  *
  * @internal
  */
@@ -13,7 +14,13 @@ final class BodyJsonScanner
 {
     private const SPACE = " \t\n\r";
 
+    // The keys whose number value is kept in an object that is an element of a "checks" list.
+    private const CHECK_VALUE_KEYS = ['equals', 'contains'];
+
     private int $at = 0;
+
+    /** @var array<array-key, string> One copy of each key the tree holds, shared by every step. */
+    private array $keys = [];
 
     private readonly int $length;
 
@@ -23,19 +30,45 @@ final class BodyJsonScanner
     }
 
     /**
-     * Whether $node holds a body_json object or array outside another body_json.
+     * Whether $node holds, outside a body_json, a body_json object or array or a check number
+     * that json_encode() may not write back as read. $json is the text $node was decoded from.
      */
-    public static function hasBody(mixed $node): bool
+    public static function needsScan(mixed $node, string $json): bool
+    {
+        $minusZero = null;
+
+        return self::find($node, false, $json, $minusZero);
+    }
+
+    /**
+     * @param bool|null $minusZero whether $json may hold a -0, worked out once when first needed
+     */
+    private static function find(mixed $node, bool $check, string $json, ?bool &$minusZero): bool
     {
         if ($node instanceof \stdClass) {
             foreach (get_object_vars($node) as $key => $child) {
-                if ($key === 'body_json' ? ($child instanceof \stdClass || is_array($child)) : self::hasBody($child)) {
+                if ($key === 'body_json') {
+                    if ($child instanceof \stdClass || is_array($child)) {
+                        return true;
+                    }
+                } elseif ($check && in_array($key, self::CHECK_VALUE_KEYS, true) && (is_int($child) || is_float($child))) {
+                    // json_decode() reads -0 as int 0; any other int is written back as read.
+                    if (is_float($child) || ($child === 0 && ($minusZero ??= preg_match('/(?<=[:\s])-0(?![.0-9eE])/', $json) !== 0))) {
+                        return true;
+                    }
+                } elseif ($key === 'checks' && is_array($child)) {
+                    foreach ($child as $element) {
+                        if (self::find($element, true, $json, $minusZero)) {
+                            return true;
+                        }
+                    }
+                } elseif (($child instanceof \stdClass || is_array($child)) && self::find($child, false, $json, $minusZero)) {
                     return true;
                 }
             }
         } elseif (is_array($node)) {
             foreach ($node as $child) {
-                if (self::hasBody($child)) {
+                if (($child instanceof \stdClass || is_array($child)) && self::find($child, false, $json, $minusZero)) {
                     return true;
                 }
             }
@@ -46,7 +79,8 @@ final class BodyJsonScanner
 
     /**
      * A tree with the document's keys and list indexes down to each "body_json" member, whose
-     * value is its text with white space outside strings removed. Branches without one are left
+     * value is its text with white space outside strings removed, and to each check number other
+     * than a plain integer within 64 bits, whose value is its text. Branches without one are left
      * out. Keys are compared unescaped and duplicate keys resolve last-wins, as json_decode() does.
      * One pass over the text; $json must be a JSON object that json_decode() accepted.
      *
@@ -63,9 +97,10 @@ final class BodyJsonScanner
     }
 
     /**
-     * Replaces each body_json object or array in $node that $tree has text for with a RawJson,
-     * after checking that the text decodes to the identical value. A body_json of another type is
-     * left for the caller to refuse.
+     * Replaces each body_json object or array and each check number in $node that $tree has text
+     * for with a RawJson, after checking that the text decodes to the identical value. A body_json
+     * of another type, and a number beyond the range of a float (1e999), are left for the caller
+     * to refuse.
      *
      * @param array<array-key, mixed> $tree from scan(), at the same place as $node
      *
@@ -82,7 +117,15 @@ final class BodyJsonScanner
                 }
                 $value = $node->{$key};
                 if (is_string($child)) {
-                    if ($value instanceof \stdClass || is_array($value)) {
+                    if ($key !== 'body_json') {
+                        if (! is_int($value) && ! is_float($value)) {
+                            throw self::mismatch($childPath);
+                        }
+                        self::checkSame($child, $value, $childPath);
+                        if (is_int($value) || is_finite($value)) {
+                            $node->{$key} = new RawJson($child);
+                        }
+                    } elseif ($value instanceof \stdClass || is_array($value)) {
                         self::checkSame($child, $value, $childPath);
                         $node->{$key} = new RawJson($child);
                     }
@@ -102,11 +145,11 @@ final class BodyJsonScanner
     }
 
     /**
-     * @param \stdClass|array<array-key, mixed> $value
+     * @param \stdClass|array<array-key, mixed>|int|float $value
      *
      * @throws ConfigException when $raw doesn't decode to a value identical to $value
      */
-    private static function checkSame(string $raw, \stdClass|array $value, string $path): void
+    private static function checkSame(string $raw, mixed $value, string $path): void
     {
         try {
             $decoded = json_decode($raw, false, 512, JSON_THROW_ON_ERROR);
@@ -153,16 +196,18 @@ final class BodyJsonScanner
     }
 
     /**
-     * @return array<array-key, mixed>|null null when the value holds no body_json
+     * @param bool $checks the value is a "checks" member's, so an object element of it is a check
+     *
+     * @return array<array-key, mixed>|null null when the value holds no text to keep
      */
-    private function value(): ?array
+    private function value(bool $checks = false): ?array
     {
         $c = $this->char();
         if ($c === '{') {
             return $this->object();
         }
         if ($c === '[') {
-            return $this->list();
+            return $this->list($checks);
         }
         $this->skipScalar();
 
@@ -170,9 +215,11 @@ final class BodyJsonScanner
     }
 
     /**
+     * @param bool $check the object is an element of a "checks" list
+     *
      * @return array<array-key, mixed>|null
      */
-    private function object(): ?array
+    private function object(bool $check = false): ?array
     {
         $tree = [];
         $this->at++;
@@ -185,14 +232,24 @@ final class BodyJsonScanner
         while (true) {
             $key = $this->key();
             if ($key === 'body_json') {
-                $tree[$key] = $this->compactValue();
+                $tree[$this->keys[$key] ??= $key] = $this->compactValue();
+            } elseif ($check && in_array($key, self::CHECK_VALUE_KEYS, true) && strspn($this->char(), '-0123456789') === 1) {
+                $start = $this->at;
+                $this->skipScalar();
+                $literal = substr($this->text, $start, $this->at - $start);
+                // A plain integer is written back as read; -0, big integers and floats are kept.
+                if ((string) (int) $literal !== $literal) {
+                    $tree[$this->keys[$key] ??= $key] = $literal;
+                } else {
+                    unset($tree[$key]);
+                }
             } else {
-                $child = $this->value();
-                // A later duplicate replaces the earlier member whole, including when it has no body_json.
+                $child = $this->value($key === 'checks');
+                // A later duplicate replaces the earlier member whole, including when it has nothing to keep.
                 if ($child === null) {
                     unset($tree[$key]);
                 } else {
-                    $tree[$key] = $child;
+                    $tree[$this->keys[$key] ??= $key] = $child;
                 }
             }
             $this->skipSpace();
@@ -204,9 +261,11 @@ final class BodyJsonScanner
     }
 
     /**
+     * @param bool $checks the list is a "checks" member's value
+     *
      * @return array<int, mixed>|null
      */
-    private function list(): ?array
+    private function list(bool $checks = false): ?array
     {
         $tree = [];
         $this->at++;
@@ -217,7 +276,7 @@ final class BodyJsonScanner
             return null;
         }
         for ($i = 0; ; $i++) {
-            $child = $this->value();
+            $child = $checks && $this->char() === '{' ? $this->object(check: true) : $this->value();
             if ($child !== null) {
                 $tree[$i] = $child;
             }
