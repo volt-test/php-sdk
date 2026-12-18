@@ -1,0 +1,139 @@
+<?php
+
+namespace VoltTest\Checks;
+
+use VoltTest\OnFail;
+
+/**
+ * One check of a step's response: a type, an optional selector, one operator and its value.
+ * Values are checked by the Step method that builds it.
+ *
+ * @internal
+ */
+final readonly class Check
+{
+    /** Derived labels longer than this many bytes are cut, as the definition format does. */
+    public const MAX_LABEL_BYTES = 128;
+
+    // Operators that take no value in a label, and those whose string value is JSON-encoded there.
+    private const FLAG_OPERATORS = ['exists', 'missing', 'empty'];
+
+    private const QUOTED_OPERATORS = ['equals', 'contains', 'not_contains', 'matches'];
+
+    private OnFail $onFail;
+
+    /**
+     * @param list<int>|string|int|bool $value status codes for in, not_in and between; true for
+     *                                         exists, missing and empty
+     * @param OnFail|null $onFail null means the type's default
+     */
+    public function __construct(
+        private string $type,
+        private ?string $selector,
+        private string $operator,
+        private array|string|int|bool $value,
+        private ?string $name = null,
+        ?OnFail $onFail = null,
+    ) {
+        $this->onFail = $onFail ?? self::defaultOnFail($type);
+    }
+
+    /**
+     * What a failure does when on_fail is left out: Fail for status checks, Record for the rest.
+     */
+    public static function defaultOnFail(string $type): OnFail
+    {
+        return $type === 'status' ? OnFail::Fail : OnFail::Record;
+    }
+
+    public function name(): ?string
+    {
+        return $this->name;
+    }
+
+    /**
+     * The check's identity in results, as contract Check.Label() derives it: the name when it is
+     * not blank, else "<type>[ <selector>] <operator>[ <value>]" cut to MAX_LABEL_BYTES.
+     */
+    public function label(): string
+    {
+        if ($this->name !== null && ! Blank::is($this->name)) {
+            return $this->name;
+        }
+        $label = $this->type;
+        if ($this->selector !== null && $this->selector !== '') {
+            $label .= ' ' . $this->selector;
+        }
+        $label .= ' ' . $this->operator;
+        $value = $this->labelValue();
+        // Header values never appear in results.
+        if ($value !== '' && $this->type !== 'header') {
+            $label .= ' ' . $value;
+        }
+
+        return self::cut($label);
+    }
+
+    /**
+     * Keys in the order type, selector, operator, name, on_fail. on_fail is left out when it is
+     * the type's default.
+     *
+     * @return array<string, mixed>
+     */
+    public function toArray(): array
+    {
+        $check = ['type' => $this->type];
+        if ($this->selector !== null) {
+            $check['selector'] = $this->selector;
+        }
+        $check[$this->operator] = $this->value;
+        if ($this->name !== null) {
+            $check['name'] = $this->name;
+        }
+        if ($this->onFail !== self::defaultOnFail($this->type)) {
+            $check['on_fail'] = $this->onFail->value;
+        }
+
+        return $check;
+    }
+
+    private function labelValue(): string
+    {
+        $value = $this->value;
+        if (is_array($value)) {
+            return '[' . implode(',', $value) . ']';
+        }
+        if (in_array($this->operator, self::FLAG_OPERATORS, true)) {
+            return '';
+        }
+        if (is_bool($value)) {
+            return $value ? 'true' : 'false';
+        }
+        if (is_int($value)) {
+            return (string) $value;
+        }
+        if (in_array($this->operator, self::QUOTED_OPERATORS, true)) {
+            // Same escapes as Go's encoder without HTML escaping. Callers refuse invalid UTF-8 first.
+            return (string) json_encode($value, JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE | JSON_INVALID_UTF8_SUBSTITUTE);
+        }
+
+        return $value;
+    }
+
+    /**
+     * Cuts to MAX_LABEL_BYTES without splitting a UTF-8 character.
+     */
+    private static function cut(string $label): string
+    {
+        if (strlen($label) <= self::MAX_LABEL_BYTES) {
+            return $label;
+        }
+        $cut = self::MAX_LABEL_BYTES;
+        // Step back over continuation bytes (10xxxxxx) to the start of a character.
+        while ($cut > 0 && (ord($label[$cut]) & 0xC0) === 0x80) {
+            $cut--;
+        }
+
+        return substr($label, 0, $cut);
+    }
+}

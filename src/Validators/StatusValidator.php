@@ -2,6 +2,8 @@
 
 namespace VoltTest\Validators;
 
+use VoltTest\Checks\Blank;
+
 /**
  * A 2.0 status check: the response status must be the expected code.
  */
@@ -41,7 +43,6 @@ class StatusValidator implements Validator
 
     private function isBlank(): bool
     {
-        // Blank as Go's strings.TrimSpace sees it, which is how the definition format derives labels.
-        return preg_match('/[^\s\x{85}\p{Z}]/u', $this->name) !== 1;
+        return Blank::is($this->name);
     }
 }
