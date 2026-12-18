@@ -54,7 +54,7 @@
     "test": "phpunit",
     "cs": "PHP_CS_FIXER_IGNORE_ENV=1 php-cs-fixer fix --diff",
     "cs-check": "PHP_CS_FIXER_IGNORE_ENV=1 php-cs-fixer fix --dry-run --diff",
-    "analyze": "phpstan analyze",
+    "analyze": "phpstan analyze --memory-limit=512M",
     "check": [
       "@cs-check",
       "@analyze",

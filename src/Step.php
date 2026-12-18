@@ -4,6 +4,8 @@ namespace VoltTest;
 
 use VoltTest\Checks\Blank;
 use VoltTest\Checks\Check;
+use VoltTest\Checks\Comparison;
+use VoltTest\Checks\FinalUrl;
 use VoltTest\Exceptions\ConfigException;
 use VoltTest\Exceptions\InvalidJsonPathException;
 use VoltTest\Exceptions\InvalidRegexException;
@@ -449,6 +451,366 @@ class Step
     }
 
     /**
+     * Checks that the response header $header equals $value. The name is matched in any case;
+     * when the header repeats, any of its values may match. The value is compared exactly, and a
+     * ${var} in it is compared as written. A failed check is counted in the check rate unless
+     * onFail: says otherwise.
+     *
+     * Leave name: out to use the derived label, "header <name> equals". Header labels never show
+     * the value, so two checks of one header need names.
+     *
+     * Example: $step->checkHeader(header: 'Cache-Control', value: 'no-store')
+     *
+     * @throws ConfigException naming the step when $header is blank or not a header name, a string
+     *                         is not valid UTF-8, name: is blank, or the label is already used by
+     *                         another check in the step
+     */
+    public function checkHeader(string $header, string $value, ?string $name = null, OnFail $onFail = OnFail::Record): self
+    {
+        $header = $this->headerName('checkHeader', $header);
+        $this->checkUtf8('checkHeader', 'value', $value);
+
+        return $this->addCheck('checkHeader', new Check('header', $header, 'equals', $value, $name, $onFail));
+    }
+
+    /**
+     * Checks that the response header $header, matched in any case, contains $text. A ${var} in
+     * $text is compared as written. A failed check is counted in the check rate unless onFail:
+     * says otherwise.
+     *
+     * Leave name: out to use the derived label, "header <name> contains".
+     *
+     * Example: $step->checkHeaderContains(header: 'Content-Type', text: 'json')
+     *
+     * @throws ConfigException naming the step when $header is blank or not a header name, $text is
+     *                         empty, a string is not valid UTF-8, name: is blank, or the label is
+     *                         already used by another check in the step
+     */
+    public function checkHeaderContains(string $header, string $text, ?string $name = null, OnFail $onFail = OnFail::Record): self
+    {
+        $header = $this->headerName('checkHeaderContains', $header);
+        $this->checkNotEmpty('checkHeaderContains', 'text', $text);
+
+        return $this->addCheck('checkHeaderContains', new Check('header', $header, 'contains', $text, $name, $onFail));
+    }
+
+    /**
+     * Checks that the response has the header $header, matched in any case. A failed check is
+     * counted in the check rate unless onFail: says otherwise.
+     *
+     * Leave name: out to use the derived label, "header <name> exists".
+     *
+     * Example: $step->checkHeaderExists(header: 'X-Request-Id')
+     *
+     * @throws ConfigException naming the step when $header is blank, not a header name or not
+     *                         valid UTF-8, name: is blank, or the label is already used by another
+     *                         check in the step
+     */
+    public function checkHeaderExists(string $header, ?string $name = null, OnFail $onFail = OnFail::Record): self
+    {
+        $header = $this->headerName('checkHeaderExists', $header);
+
+        return $this->addCheck('checkHeaderExists', new Check('header', $header, 'exists', true, $name, $onFail));
+    }
+
+    /**
+     * Checks that the response header $header, matched in any case, matches $pattern, in RE2
+     * syntax with no delimiters: '^ok$', not '/^ok$/'. A ${var} in it is read as written. The
+     * engine checks the syntax before the first request. A failed check is counted in the check
+     * rate unless onFail: says otherwise.
+     *
+     * Leave name: out to use the derived label, "header <name> matches".
+     *
+     * Example: $step->checkHeaderMatches(header: 'ETag', pattern: '^"[a-f0-9]+"$')
+     *
+     * @throws ConfigException naming the step when $header is blank or not a header name,
+     *                         $pattern is empty, a string is not valid UTF-8, name: is blank, or
+     *                         the label is already used by another check in the step
+     */
+    public function checkHeaderMatches(string $header, string $pattern, ?string $name = null, OnFail $onFail = OnFail::Record): self
+    {
+        $header = $this->headerName('checkHeaderMatches', $header);
+        $this->checkNotEmpty('checkHeaderMatches', 'pattern', $pattern);
+
+        return $this->addCheck('checkHeaderMatches', new Check('header', $header, 'matches', $pattern, $name, $onFail));
+    }
+
+    /**
+     * Checks that the response body equals $body exactly; '' checks for an empty body. A ${var}
+     * in $body is compared as written. A failed check is counted in the check rate unless
+     * onFail: says otherwise.
+     *
+     * Leave name: out to use the derived label, such as 'body equals "OK"'. It shows the value,
+     * so set a name when the value is secret.
+     *
+     * Example: $step->checkBodyEquals(body: 'OK')
+     *
+     * @throws ConfigException naming the step when $body or name: is not valid UTF-8, name: is
+     *                         blank, or the label is already used by another check in the step
+     */
+    public function checkBodyEquals(string $body, ?string $name = null, OnFail $onFail = OnFail::Record): self
+    {
+        $this->checkUtf8('checkBodyEquals', 'body', $body);
+
+        return $this->addCheck('checkBodyEquals', new Check('body', null, 'equals', $body, $name, $onFail));
+    }
+
+    /**
+     * Checks that the response body contains $text. A ${var} in $text is compared as written. A
+     * failed check is counted in the check rate unless onFail: says otherwise.
+     *
+     * Leave name: out to use the derived label, such as 'body contains "Order placed"'. It shows
+     * the value, so set a name when the value is secret.
+     *
+     * Example: $step->checkBodyContains(text: 'Order placed')
+     *
+     * @throws ConfigException naming the step when $text is empty, a string is not valid UTF-8,
+     *                         name: is blank, or the label is already used by another check in
+     *                         the step
+     */
+    public function checkBodyContains(string $text, ?string $name = null, OnFail $onFail = OnFail::Record): self
+    {
+        $this->checkNotEmpty('checkBodyContains', 'text', $text);
+
+        return $this->addCheck('checkBodyContains', new Check('body', null, 'contains', $text, $name, $onFail));
+    }
+
+    /**
+     * Checks that the response body does not contain $text. A ${var} in $text is compared as
+     * written. A failed check is counted in the check rate unless onFail: says otherwise.
+     *
+     * Leave name: out to use the derived label, such as 'body not_contains "error"'. It shows the
+     * value, so set a name when the value is secret.
+     *
+     * Example: $step->checkBodyNotContains(text: 'Fatal error')
+     *
+     * @throws ConfigException naming the step when $text is empty, a string is not valid UTF-8,
+     *                         name: is blank, or the label is already used by another check in
+     *                         the step
+     */
+    public function checkBodyNotContains(string $text, ?string $name = null, OnFail $onFail = OnFail::Record): self
+    {
+        $this->checkNotEmpty('checkBodyNotContains', 'text', $text);
+
+        return $this->addCheck('checkBodyNotContains', new Check('body', null, 'not_contains', $text, $name, $onFail));
+    }
+
+    /**
+     * Checks that the response body matches $pattern, in RE2 syntax with no delimiters: '^ok$',
+     * not '/^ok$/'. A ${var} in it is read as written. The engine checks the syntax before the
+     * first request. A failed check is counted in the check rate unless onFail: says otherwise.
+     *
+     * Leave name: out to use the derived label, such as 'body matches "^ok$"'.
+     *
+     * Example: $step->checkBodyMatches(pattern: '"id":\s*[0-9]+')
+     *
+     * @throws ConfigException naming the step when $pattern is empty, a string is not valid
+     *                         UTF-8, name: is blank, or the label is already used by another
+     *                         check in the step
+     */
+    public function checkBodyMatches(string $pattern, ?string $name = null, OnFail $onFail = OnFail::Record): self
+    {
+        $this->checkNotEmpty('checkBodyMatches', 'pattern', $pattern);
+
+        return $this->addCheck('checkBodyMatches', new Check('body', null, 'matches', $pattern, $name, $onFail));
+    }
+
+    /**
+     * Checks the size of the decoded response body, in bytes. Give exactly one of below:,
+     * atMost:, above:, atLeast: or exactly:, as a named argument: an int number of bytes, or a
+     * string with an optional unit (b, kb, mb, gb, kib, mib or gib; kb is 1000 bytes, kib 1024),
+     * any case.
+     * A failed check is counted in the check rate unless onFail: says otherwise.
+     *
+     * Leave name: out to use the derived label, such as "body size < 50kb".
+     *
+     * Example: $step->checkBodySize(below: '50kb')
+     * Example: $step->checkBodySize(above: 0, name: 'has a body')
+     *
+     * @param int|string|null $below Passes when the size is less than this.
+     * @param int|string|null $atMost Passes when the size is this or less.
+     * @param int|string|null $above Passes when the size is more than this.
+     * @param int|string|null $atLeast Passes when the size is this or more.
+     * @param int|string|null $exactly Passes when the size is this.
+     *
+     * @throws ConfigException naming the step when not exactly one of the five is given, the value
+     *                         is not a whole number of bytes, has an operator in it or is below: 0,
+     *                         name: is blank or not valid UTF-8, or the label is already used by
+     *                         another check in the step
+     */
+    public function checkBodySize(
+        int|string|null $below = null,
+        int|string|null $atMost = null,
+        int|string|null $above = null,
+        int|string|null $atLeast = null,
+        int|string|null $exactly = null,
+        ?string $name = null,
+        OnFail $onFail = OnFail::Record,
+    ): self {
+        try {
+            $size = Comparison::size('checkBodySize', compact('below', 'atMost', 'above', 'atLeast', 'exactly'));
+        } catch (ConfigException $e) {
+            throw new ConfigException($this->prefix() . $e->getMessage(), 0, $e);
+        }
+
+        return $this->addCheck('checkBodySize', new Check('body', null, 'size', $size, $name, $onFail));
+    }
+
+    /**
+     * Checks that the response body is empty. A failed check is counted in the check rate unless
+     * onFail: says otherwise.
+     *
+     * Leave name: out to use the derived label, "body empty".
+     *
+     * Example: $step->checkBodyEmpty()
+     *
+     * @throws ConfigException naming the step when name: is blank or not valid UTF-8, or the label
+     *                         is already used by another check in the step
+     */
+    public function checkBodyEmpty(?string $name = null, OnFail $onFail = OnFail::Record): self
+    {
+        return $this->addCheck('checkBodyEmpty', new Check('body', null, 'empty', true, $name, $onFail));
+    }
+
+    /**
+     * Checks the total time of this step's request, the same measurement as the duration
+     * thresholds. Give exactly one of below:, atMost:, above:, atLeast: or exactly:, as a named
+     * argument: a Duration, or a string with a number and one unit (us, ms, s or m) such as
+     * '500ms' or '1.5s'. A failed check is counted in the check rate unless onFail: says otherwise.
+     *
+     * Leave name: out to use the derived label, such as "timing duration < 500ms".
+     *
+     * Example: $step->checkResponseTime(below: '500ms')
+     * Example: $step->checkResponseTime(atMost: Duration::seconds(2), onFail: OnFail::Fail)
+     *
+     * @param Duration|string|null $below Passes when the time is less than this.
+     * @param Duration|string|null $atMost Passes when the time is this or less.
+     * @param Duration|string|null $above Passes when the time is more than this.
+     * @param Duration|string|null $atLeast Passes when the time is this or more.
+     * @param Duration|string|null $exactly Passes when the time is this.
+     *
+     * @throws ConfigException naming the step when not exactly one of the five is given, the value
+     *                         is not a duration, has an operator in it or is below: 0, name: is
+     *                         blank or not valid UTF-8, or the label is already used by another
+     *                         check in the step
+     */
+    public function checkResponseTime(
+        Duration|string|null $below = null,
+        Duration|string|null $atMost = null,
+        Duration|string|null $above = null,
+        Duration|string|null $atLeast = null,
+        Duration|string|null $exactly = null,
+        ?string $name = null,
+        OnFail $onFail = OnFail::Record,
+    ): self {
+        try {
+            $duration = Comparison::duration('checkResponseTime', compact('below', 'atMost', 'above', 'atLeast', 'exactly'));
+        } catch (ConfigException $e) {
+            throw new ConfigException($this->prefix() . $e->getMessage(), 0, $e);
+        }
+
+        return $this->addCheck('checkResponseTime', new Check('timing', null, 'duration', $duration, $name, $onFail));
+    }
+
+    /**
+     * Checks that the final URL, after any redirects, equals $url exactly. With redirects off it
+     * is the request URL. A ${var} in $url is compared as written. A failed check is counted in
+     * the check rate unless onFail: says otherwise.
+     *
+     * Leave name: out to use the derived label, such as 'url equals "https://shop.example.com/cart"'.
+     *
+     * Example: $step->checkFinalUrl(url: 'https://shop.example.com/cart')
+     *
+     * @param string $url An absolute http(s) URL with a lower-case scheme, a host, a numeric port
+     *                    if any, and valid %XX escapes. To check part of it, use
+     *                    checkFinalUrlContains().
+     *
+     * @throws ConfigException naming the step when $url is not an absolute http(s) URL, a string
+     *                         is not valid UTF-8, name: is blank, or the label is already used by
+     *                         another check in the step
+     */
+    public function checkFinalUrl(string $url, ?string $name = null, OnFail $onFail = OnFail::Record): self
+    {
+        $this->checkUtf8('checkFinalUrl', 'url', $url);
+        // The engine compares with Go's url.URL.String(), so a value Go can't parse, or one
+        // without a lower-case scheme and a host, would fail on every request.
+        if (! FinalUrl::isValid($url)) {
+            $lowered = (string) preg_replace_callback('/\Ahttps?(?=:\/\/)/i', static fn (array $m): string => strtolower($m[0]), $url);
+            $hint = $lowered !== $url && FinalUrl::isValid($lowered)
+                ? 'write the scheme in lower case: ' . Check::quoteShort($lowered)
+                : 'to check part of the URL, use checkFinalUrlContains(text: ' . Check::quoteShort($url) . ')';
+
+            throw new ConfigException($this->prefix() . sprintf(
+                'checkFinalUrl() takes an absolute http(s) URL, got %s; %s',
+                Check::quoteShort($url),
+                $hint
+            ));
+        }
+
+        return $this->addCheck('checkFinalUrl', new Check('url', null, 'equals', $url, $name, $onFail));
+    }
+
+    /**
+     * Checks that the final URL, after any redirects, contains $text. With redirects off it is
+     * the request URL. A ${var} in $text is compared as written. A failed check is counted in the
+     * check rate unless onFail: says otherwise.
+     *
+     * Leave name: out to use the derived label, such as 'url contains "/cart"'.
+     *
+     * Example: $step->checkFinalUrlContains(text: '/cart')
+     *
+     * @throws ConfigException naming the step when $text is empty, a string is not valid UTF-8,
+     *                         name: is blank, or the label is already used by another check in
+     *                         the step
+     */
+    public function checkFinalUrlContains(string $text, ?string $name = null, OnFail $onFail = OnFail::Record): self
+    {
+        $this->checkNotEmpty('checkFinalUrlContains', 'text', $text);
+
+        return $this->addCheck('checkFinalUrlContains', new Check('url', null, 'contains', $text, $name, $onFail));
+    }
+
+    /**
+     * Checks that the final URL, after any redirects, matches $pattern, in RE2 syntax with no
+     * delimiters: '^ok$', not '/^ok$/'. With redirects off it is the request URL. A ${var} in it
+     * is read as written. The engine checks the syntax before the first request. A failed check
+     * is counted in the check rate unless onFail: says otherwise.
+     *
+     * Leave name: out to use the derived label, such as 'url matches "/orders/[0-9]+$"'.
+     *
+     * Example: $step->checkFinalUrlMatches(pattern: '/orders/[0-9]+$')
+     *
+     * @throws ConfigException naming the step when $pattern is empty, a string is not valid
+     *                         UTF-8, name: is blank, or the label is already used by another
+     *                         check in the step
+     */
+    public function checkFinalUrlMatches(string $pattern, ?string $name = null, OnFail $onFail = OnFail::Record): self
+    {
+        $this->checkNotEmpty('checkFinalUrlMatches', 'pattern', $pattern);
+
+        return $this->addCheck('checkFinalUrlMatches', new Check('url', null, 'matches', $pattern, $name, $onFail));
+    }
+
+    /**
+     * Checks that the response, or a redirect followed to reach it, sets the cookie $cookie in a
+     * Set-Cookie header. A failed check is counted in the check rate unless onFail: says otherwise.
+     *
+     * Leave name: out to use the derived label, "cookie <name> exists".
+     *
+     * Example: $step->checkCookieExists(cookie: 'session')
+     *
+     * @throws ConfigException naming the step when $cookie is blank, not a cookie name or not
+     *                         valid UTF-8, name: is blank, or the label is already used by another
+     *                         check in the step
+     */
+    public function checkCookieExists(string $cookie, ?string $name = null, OnFail $onFail = OnFail::Record): self
+    {
+        $cookie = $this->token('checkCookieExists', 'cookie', $cookie, 'session');
+
+        return $this->addCheck('checkCookieExists', new Check('cookie', $cookie, 'exists', true, $name, $onFail));
+    }
+
+    /**
      * Sets the pause after this step, as Scenario::thinkTime() does for every step: a duration, or
      * a range 'MIN-MAX' for a random pause between the two. A later call replaces it.
      *
@@ -579,7 +941,7 @@ class Step
                 throw new ConfigException($this->prefix() . sprintf(
                     '%s(): the label %s is already used by checks[%d]; set a name: that is unique in the step',
                     $method,
-                    json_encode($label, JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE | JSON_INVALID_UTF8_SUBSTITUTE),
+                    Check::quoteShort($label),
                     $k
                 ));
             }
@@ -587,6 +949,66 @@ class Step
         $this->checks[] = $check;
 
         return $this;
+    }
+
+    /**
+     * @throws ConfigException naming the step and $method when $value is not valid UTF-8
+     */
+    private function checkUtf8(string $method, string $argument, string $value): void
+    {
+        if (preg_match('//u', $value) !== 1) {
+            throw new ConfigException($this->prefix() . sprintf('%s() %s must be valid UTF-8', $method, $argument));
+        }
+    }
+
+    /**
+     * Refuses '', which is in every value, or for not_contains and matches means no operator.
+     *
+     * @throws ConfigException naming the step and $method when $value is empty or not valid UTF-8
+     */
+    private function checkNotEmpty(string $method, string $argument, string $value): void
+    {
+        $this->checkUtf8($method, $argument, $value);
+        if ($value === '') {
+            throw new ConfigException($this->prefix() . sprintf('%s() %s must not be empty', $method, $argument));
+        }
+    }
+
+    /**
+     * @throws ConfigException naming the step and $method when $header is blank, not valid UTF-8
+     *                         or not a header name
+     */
+    private function headerName(string $method, string $header): string
+    {
+        return $this->token($method, 'header', $header, 'Content-Type');
+    }
+
+    /**
+     * Checks a header or cookie name: HTTP token characters only, the rule header() also uses. A
+     * name with other characters could never match.
+     *
+     * @param string $argument 'header' or 'cookie'
+     *
+     * @throws ConfigException naming the step and $method when $value is blank, not valid UTF-8 or
+     *                         not a token
+     */
+    private function token(string $method, string $argument, string $value, string $example): string
+    {
+        $this->checkUtf8($method, $argument, $value);
+        if (Blank::is($value)) {
+            throw new ConfigException($this->prefix() . sprintf('%s() %s is blank; pass a %s name such as "%s"', $method, $argument, $argument, $example));
+        }
+        if (preg_match('/\A[a-zA-Z0-9\'`#$%&*+.^_|~!-]+\z/', $value) !== 1) {
+            throw new ConfigException($this->prefix() . sprintf(
+                "%s() %s %s is not a %s name; use letters, digits and !#\$%%&'*+-.^_`|~ only",
+                $method,
+                $argument,
+                Check::quoteShort($value),
+                $argument
+            ));
+        }
+
+        return $value;
     }
 
     /**
