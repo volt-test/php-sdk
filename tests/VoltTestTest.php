@@ -3,15 +3,14 @@
 namespace Tests;
 
 use PHPUnit\Framework\TestCase;
+use Tests\Support\LocalServer;
 use VoltTest\Exceptions\ErrorHandler;
 use VoltTest\Load\Load;
 use VoltTest\TestResult;
 use VoltTest\VoltTest;
-use Tests\Support\LocalServer;
 
 class VoltTestTest extends TestCase
 {
-
     private LocalServer $server;
 
     protected function setUp(): void
