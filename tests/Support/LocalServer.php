@@ -21,7 +21,7 @@ class LocalServer
             $pipes
         );
 
-        if (!is_resource($process)) {
+        if (! is_resource($process)) {
             throw new RuntimeException('Could not start the local server');
         }
 
@@ -52,7 +52,7 @@ class LocalServer
     private function findFreePort(): int
     {
         $socket = stream_socket_server('tcp://127.0.0.1:0');
-        
+
         if ($socket === false) {
             throw new RuntimeException('Could not find a free port');
         }
