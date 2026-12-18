@@ -11,8 +11,9 @@ use VoltTest\TestableProcessManager;
 use VoltTest\VoltTest;
 
 /**
- * Random definitions with body_json, checked against the compact text the generator wrote for
- * each winning body. The generator never uses the scanner, so it is an independent oracle.
+ * Random definitions with body_json and number literals in checks, checked against the text the
+ * generator wrote for each winning body or check value. The generator never uses the scanner, so
+ * it is an independent oracle.
  */
 class FromJsonBodyFuzzTest extends TestCase
 {
@@ -30,13 +31,28 @@ class FromJsonBodyFuzzTest extends TestCase
         '"\t\n"', '"}"', '"]"', '"{\"a\":1}"', '"body_json"', '"<b> & </b>"', '"\u0000"', '"tab\there"',
     ];
 
+    // Check values: number literals kept as text, plain integers and non-numbers that must not become RawJson.
+    private const CHECK_NUMBERS = [
+        '1.50', '-1e3', '1E2', '42.0', '-0', '12345678901234567890', '1e-400', '-1.5e-3', '0.10', '100.0',
+        '9223372036854775808', '-9223372036854775809', '1E+2',
+    ];
+
+    private const CHECK_INTEGERS = ['0', '7', '-7', '200', '9223372036854775807', '-9223372036854775808'];
+
+    private const CHECK_OTHERS = ['"x"', '""', '"1.50"', 'true', 'false'];
+
     private const KEYS = [
         '"a"', '"b"', '""', '"x y"', '"body_json"', '"body_json"', '"Body_Json"', '"0"', '"é"', '"a"', '"k\"q"',
     ];
 
     private Randomizer $random;
 
+    // Draws everything about checks, so the body cases are the same as without them.
+    private Randomizer $checkRandom;
+
     private int $names = 0;
+
+    private int $checkNames = 0;
 
     protected function tearDown(): void
     {
@@ -48,21 +64,23 @@ class FromJsonBodyFuzzTest extends TestCase
     {
         $cases = self::cases(self::SEED, 2000, ancestorDuplicates: true);
         $bodies = 0;
+        $literals = 0;
         foreach ($cases as $i => [$json, $expected]) {
             $test = VoltTest::fromJson($json);
             $definition = $test->toArray();
             $again = VoltTest::fromJson($test->toJson())->toArray();
-            foreach ($expected as [$path, $body]) {
+            foreach ($expected as [$path, $body, $plain]) {
                 foreach ([$definition, $again] as $tree) {
                     $node = self::at($tree, $path);
                     if ($body === null) {
-                        $this->assertNull($node, "case {$i}: " . implode('.', $path));
+                        $this->assertNotInstanceOf(RawJson::class, $node, "case {$i}: " . implode('.', $path));
+                        $this->assertSame($plain, $node === null ? null : json_encode($node), "case {$i}: " . implode('.', $path));
 
                         continue;
                     }
                     $this->assertInstanceOf(RawJson::class, $node, "case {$i}: " . implode('.', $path));
                     $this->assertSame($body, $node->json, "case {$i}: " . implode('.', $path));
-                    $bodies++;
+                    in_array('checks', $path, true) ? $literals++ : $bodies++;
                 }
             }
             if ($i % 50 === 0) {
@@ -74,19 +92,22 @@ class FromJsonBodyFuzzTest extends TestCase
             }
         }
         $this->assertGreaterThan(4000, $bodies);
+        $this->assertGreaterThan(3000, $literals);
     }
 
     /**
-     * Definitions and, for each, the compact text expected at each body_json path (null: no body).
-     * Valid for contract v0.10.0 Parse. Without ancestor duplicates, only a body_json key itself is
-     * repeated in an object.
+     * Definitions and, for each, the text expected at each body_json path and check value path,
+     * or null with the plain value's json_encode() text (null: no value). Valid for contract
+     * v0.10.0 Parse. Without ancestor duplicates, only a body_json key itself is repeated in an
+     * object.
      *
-     * @return list<array{string, list<array{list<string|int>, ?string}>}>
+     * @return list<array{string, list<array{list<string|int>, ?string, ?string}>}>
      */
     public static function cases(int $seed, int $count, bool $ancestorDuplicates): array
     {
         $generator = new self('fuzz');
         $generator->random = new Randomizer(new Mt19937($seed));
+        $generator->checkRandom = new Randomizer(new Mt19937($seed + 1));
         $cases = [];
         for ($i = 0; $i < $count; $i++) {
             $cases[] = $generator->definition($ancestorDuplicates);
@@ -96,7 +117,7 @@ class FromJsonBodyFuzzTest extends TestCase
     }
 
     /**
-     * @return array{string, list<array{list<string|int>, ?string}>}
+     * @return array{string, list<array{list<string|int>, ?string, ?string}>}
      */
     private function definition(bool $ancestorDuplicates): array
     {
@@ -129,8 +150,8 @@ class FromJsonBodyFuzzTest extends TestCase
     }
 
     /**
-     * @param list<string|int>                              $path
-     * @param list<array{list<string|int>, ?string}> $expected
+     * @param list<string|int>                                       $path
+     * @param list<array{list<string|int>, ?string, ?string}> $expected
      */
     private function step(array $path, array &$expected, bool $ancestorDuplicates, bool $nested): string
     {
@@ -155,7 +176,8 @@ class FromJsonBodyFuzzTest extends TestCase
         }
         if ($this->random->getInt(0, 6) === 0) {
             $members[] = '"request"' . $this->colon() . '{"method":"GET","url":"https://e.example/"}';
-            $expected[] = [[...$path, 'request', 'body_json'], null];
+            $expected[] = [[...$path, 'request', 'body_json'], null, null];
+            $this->checks($members, $path, $expected, $ancestorDuplicates);
 
             return $this->object($members);
         }
@@ -167,9 +189,75 @@ class FromJsonBodyFuzzTest extends TestCase
             $text = $decoy . $this->sp() . ',' . $this->sp() . $key . $this->colon() . $text;
         }
         $members[] = '"request"' . $this->colon() . $this->request($text, $key);
-        $expected[] = [[...$path, 'request', 'body_json'], $compact];
+        $expected[] = [[...$path, 'request', 'body_json'], $compact, null];
+        $this->checks($members, $path, $expected, $ancestorDuplicates);
 
         return $this->object($members);
+    }
+
+    /**
+     * Sometimes adds a checks member to $members, drawn from $checkRandom.
+     *
+     * @param list<string>                                      $members
+     * @param list<string|int>                                  $path
+     * @param list<array{list<string|int>, ?string, ?string}> $expected
+     */
+    private function checks(array &$members, array $path, array &$expected, bool $ancestorDuplicates): void
+    {
+        [$main, $this->random] = [$this->random, $this->checkRandom];
+
+        try {
+            if ($this->random->getInt(0, 2) === 0) {
+                return;
+            }
+            if ($ancestorDuplicates && $this->random->getInt(0, 5) === 0) {
+                // An earlier checks list; only the last one counts.
+                $ignored = [];
+                $members[] = '"checks"' . $this->colon() . $this->list($this->checkList(['ignored'], $ignored, true));
+            }
+            $members[] = '"checks"' . $this->colon() . $this->list($this->checkList([...$path, 'checks'], $expected, $ancestorDuplicates));
+        } finally {
+            $this->random = $main;
+        }
+    }
+
+    /**
+     * @param list<string|int>                                  $path
+     * @param list<array{list<string|int>, ?string, ?string}> $expected
+     *
+     * @return list<string>
+     */
+    private function checkList(array $path, array &$expected, bool $ancestorDuplicates): array
+    {
+        $checks = [];
+        $count = $this->random->getInt(1, 4);
+        for ($i = 0; $i < $count; $i++) {
+            $operator = $this->pick(['equals', 'contains']);
+            // The key may be spelled with an escape; it is the same key.
+            $key = $this->random->getInt(0, 4) === 0 ? '"' . substr($operator, 0, 4) . '\u00' . bin2hex($operator[4]) . substr($operator, 5) . '"' : '"' . $operator . '"';
+            $value = $this->checkValue();
+            $members = ['"type"' . $this->colon() . '"json"', '"selector"' . $this->colon() . '"$.c' . ++$this->checkNames . '"'];
+            if ($ancestorDuplicates && $this->random->getInt(0, 3) === 0) {
+                // An earlier value under the same key; the last one counts.
+                $decoy = $this->checkValue();
+                $members[] = '"' . $operator . '"' . $this->colon() . $decoy;
+            }
+            $members[] = $key . $this->colon() . $value;
+            $checks[] = $this->object($members);
+            $kept = in_array($value, self::CHECK_NUMBERS, true);
+            $expected[] = [[...$path, $i, $operator], $kept ? $value : null, $kept ? null : json_encode(json_decode($value), JSON_THROW_ON_ERROR)];
+        }
+
+        return $checks;
+    }
+
+    private function checkValue(): string
+    {
+        return match ($this->random->getInt(0, 5)) {
+            0 => $this->pick(self::CHECK_OTHERS),
+            1, 2 => $this->pick(self::CHECK_INTEGERS),
+            default => $this->pick(self::CHECK_NUMBERS),
+        };
     }
 
     private function request(string $body, string $key): string
