@@ -1,0 +1,2011 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://raw.githubusercontent.com/volt-test/contract/main/schema/test-definition.schema.json",
+  "$defs": {
+    "Check": {
+      "properties": {
+        "name": {
+          "type": "string",
+          "description": "Name of the check in results, unique within the step; required for\ntype assert. Without one, the check is named after its type,\nselector, operator and value, and for every type except header that\nlabel contains the expected value as written; give a check whose\nvalue is sensitive a name."
+        },
+        "type": {
+          "type": "string",
+          "enum": [
+            "status",
+            "header",
+            "body",
+            "json",
+            "html",
+            "timing",
+            "url",
+            "cookie",
+            "assert"
+          ],
+          "description": "What the check reads: \"status\" (the status code), \"header\", \"body\",\n\"json\" (the body as JSON), \"html\" (the body as HTML), \"timing\", \"url\"\n(the final URL after redirects; the request URL when redirects are\nnot followed) or \"cookie\". When redirects are followed, status,\nheader, body, json and html read the final response, and cookie\nreads the Set-Cookie headers of the final response and of every\nredirect followed to reach it, a later one winning for the same name.\n\"assert\" evaluates expr against the response."
+        },
+        "selector": {
+          "type": "string",
+          "description": "What to read, by type: the header name for header (case-insensitive;\nwhen the header repeats, any of its values may match), a JSON path\nsuch as \"$.data.items[0].id\" for json, a CSS selector for html, the\ncookie name for cookie. Other types take no selector."
+        },
+        "in": {
+          "items": {
+            "type": "integer",
+            "maximum": 599,
+            "minimum": 100
+          },
+          "type": "array",
+          "description": "status: the status code is one of these."
+        },
+        "not_in": {
+          "items": {
+            "type": "integer",
+            "maximum": 599,
+            "minimum": 100
+          },
+          "type": "array",
+          "description": "status: the status code is none of these."
+        },
+        "between": {
+          "anyOf": [
+            {
+              "maxItems": 0
+            },
+            {
+              "maxItems": 2,
+              "minItems": 2
+            }
+          ],
+          "items": {
+            "type": "integer",
+            "maximum": 599,
+            "minimum": 100
+          },
+          "type": "array",
+          "description": "status: the status code is within [low, high], both included."
+        },
+        "equals": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "number"
+            },
+            {
+              "type": "boolean"
+            }
+          ],
+          "description": "header, body, html, url (a string) and json (a string, number or\ntrue/false): the value is exactly this. For html, the value is the\ntext content of the first matching element (its text and its\ndescendants' text, without tags) with leading and trailing white\nspace trimmed. For json, equality is between scalars only; an object\nor array never equals. A string equals a string with the same text,\ntrue/false the same value, and a number a number with the same exact\ndecimal value (42 equals 42.0 and 4.2e1, with no float64 rounding);\na string never equals a number or true/false."
+        },
+        "contains": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "number"
+            },
+            {
+              "type": "boolean"
+            }
+          ],
+          "description": "header, body, url (a non-empty string): the value contains this\ntext. json (a string, number or true/false): the array contains\nthis element, compared as equals compares; any other JSON kind\nfails the check."
+        },
+        "not_contains": {
+          "type": "string",
+          "description": "body: the body does not contain this text."
+        },
+        "matches": {
+          "type": "string",
+          "description": "header, body, url and json: the value matches this regular\nexpression (RE2 syntax). For json, it applies to string values; any\nother JSON kind fails the check."
+        },
+        "exists": {
+          "type": "boolean",
+          "const": true,
+          "description": "header, html, cookie and json: the header, element, cookie or path\nis present. For header, it reads the final response. For cookie, it\nreads the Set-Cookie headers of the response and of every redirect\nfollowed to reach it, a later one winning for the same name. Must be\ntrue."
+        },
+        "missing": {
+          "type": "boolean",
+          "const": true,
+          "description": "json: the path is absent. Must be true."
+        },
+        "empty": {
+          "type": "boolean",
+          "const": true,
+          "description": "body: the body is empty. Must be true."
+        },
+        "is": {
+          "anyOf": [
+            {
+              "enum": [
+                "array",
+                "object",
+                "string",
+                "number",
+                "bool",
+                "null"
+              ]
+            },
+            {
+              "maxLength": 0
+            }
+          ],
+          "type": "string",
+          "description": "json: the value at the path is of this JSON kind: \"array\",\n\"object\", \"string\", \"number\", \"bool\" or \"null\"."
+        },
+        "count": {
+          "type": "string",
+          "description": "json: the array at the path has this many elements, e.g. \"\u003e 0\". A\nvalue that is not an array fails the check."
+        },
+        "size": {
+          "type": "string",
+          "description": "body: the size of the decoded response body in bytes, e.g. \"\u003c 50kb\"."
+        },
+        "duration": {
+          "type": "string",
+          "description": "timing: the total request time, the same measurement the duration\nthresholds use, e.g. \"\u003c 500ms\"."
+        },
+        "expr": {
+          "type": "string",
+          "description": "assert: an expression over the response that must be true, e.g.\n\"status == 200 \u0026\u0026 duration_ms \u003c 500\". It takes no selector."
+        },
+        "on_fail": {
+          "anyOf": [
+            {
+              "enum": [
+                "record",
+                "fail",
+                "abort"
+              ]
+            },
+            {
+              "maxLength": 0
+            }
+          ],
+          "type": "string",
+          "description": "What a failure does: \"record\" counts it toward the check rate only,\n\"fail\" also fails the run, and \"abort\" fails the run and ends the\nvirtual user's current iteration after the step's other checks are\nevaluated (the test goes on). Defaults: \"fail\" for status, \"record\"\nfor every other type."
+        }
+      },
+      "additionalProperties": false,
+      "type": "object",
+      "required": [
+        "type"
+      ],
+      "description": "An assertion on the response: a type, a selector where the type needs one, and exactly one operator."
+    },
+    "DataConfig": {
+      "anyOf": [
+        {
+          "required": [
+            "data_source"
+          ]
+        },
+        {
+          "required": [
+            "data_content"
+          ]
+        }
+      ],
+      "dependentSchemas": {
+        "has_header": {
+          "anyOf": [
+            {
+              "properties": {
+                "has_header": {
+                  "const": false
+                }
+              }
+            },
+            {
+              "properties": {
+                "data_format": {
+                  "const": "csv"
+                }
+              }
+            }
+          ]
+        }
+      },
+      "properties": {
+        "data_source": {
+          "type": "string",
+          "description": "Name or path of the data file."
+        },
+        "data_content": {
+          "type": "string",
+          "description": "Base64-encoded content of the data file."
+        },
+        "data_format": {
+          "type": "string",
+          "enum": [
+            "csv",
+            "json"
+          ],
+          "description": "File format: \"csv\", or \"json\" (an array of objects, one per row,\nwhose keys name the variables)."
+        },
+        "has_header": {
+          "type": "boolean",
+          "description": "The first row holds column names. CSV only."
+        },
+        "mode": {
+          "type": "string",
+          "enum": [
+            "sequential",
+            "random",
+            "unique"
+          ],
+          "description": "How virtual users take rows: in order, at random, or each row once."
+        }
+      },
+      "additionalProperties": false,
+      "type": "object",
+      "required": [
+        "data_format",
+        "mode"
+      ],
+      "description": "A CSV or JSON data source. Each virtual user takes rows according to mode."
+    },
+    "Extract": {
+      "dependentSchemas": {
+        "on_fail": {
+          "anyOf": [
+            {
+              "properties": {
+                "on_fail": {
+                  "maxLength": 0
+                }
+              }
+            },
+            {
+              "properties": {
+                "required": {
+                  "const": true
+                }
+              },
+              "required": [
+                "required"
+              ]
+            }
+          ]
+        },
+        "pick": {
+          "anyOf": [
+            {
+              "properties": {
+                "pick": {
+                  "maxLength": 0
+                }
+              }
+            },
+            {
+              "properties": {
+                "type": {
+                  "enum": [
+                    "json",
+                    "regex",
+                    "html"
+                  ]
+                }
+              }
+            }
+          ]
+        }
+      },
+      "properties": {
+        "variable_name": {
+          "type": "string",
+          "pattern": "\\S",
+          "description": "Name of the variable that receives the value."
+        },
+        "selector": {
+          "type": "string",
+          "pattern": "\\S",
+          "description": "What to read, by type: a JSON path, a regex, a header name, a cookie\nname or a CSS selector. When redirects are followed, header, json,\nregex and html read the final response, and cookie reads the\nSet-Cookie headers of the final response and of every redirect\nfollowed to reach it, a later one winning for the same name."
+        },
+        "attribute": {
+          "type": "string",
+          "description": "HTML attribute to read, for type html."
+        },
+        "type": {
+          "type": "string",
+          "enum": [
+            "json",
+            "regex",
+            "header",
+            "cookie",
+            "html"
+          ],
+          "description": "Where to read the value from: the body as JSON (\"json\"), the body\nwith a regex (\"regex\"), a response header (\"header\"), a cookie set\nby the response or by any redirect followed to reach it (\"cookie\"),\nor the body as HTML (\"html\")."
+        },
+        "required": {
+          "type": "boolean",
+          "description": "Treat a miss (nothing found, or a JSON null) as a failed check\nlabelled \"extract \u003cvariable_name\u003e\". Required or not, an extractor\nalways assigns its variable; a miss assigns \"\"."
+        },
+        "on_fail": {
+          "anyOf": [
+            {
+              "enum": [
+                "record",
+                "fail",
+                "abort"
+              ]
+            },
+            {
+              "maxLength": 0
+            }
+          ],
+          "type": "string",
+          "description": "What a miss does when required is true: \"record\", \"fail\" or \"abort\"\n(the default). Only applies with required: true."
+        },
+        "pick": {
+          "anyOf": [
+            {
+              "enum": [
+                "random",
+                "first",
+                "last",
+                "all"
+              ]
+            },
+            {
+              "maxLength": 0
+            }
+          ],
+          "type": "string",
+          "description": "Which value to take when the selector finds several or an array, for\ntypes json, regex and html: \"random\", \"first\", \"last\" or \"all\" (every\nvalue as a JSON array)."
+        }
+      },
+      "additionalProperties": false,
+      "type": "object",
+      "required": [
+        "variable_name",
+        "selector",
+        "type"
+      ],
+      "description": "A value to capture from the response."
+    },
+    "FilePart": {
+      "oneOf": [
+        {
+          "properties": {
+            "path": {
+              "minLength": 1
+            }
+          },
+          "required": [
+            "path"
+          ]
+        },
+        {
+          "properties": {
+            "content_base64": {
+              "minLength": 1
+            }
+          },
+          "required": [
+            "content_base64"
+          ]
+        }
+      ],
+      "properties": {
+        "path": {
+          "type": "string",
+          "description": "Path of the file on the machine that runs the test. A relative path\nresolves against the working directory of the process that runs the\ntest. Use instead of content_base64. Not blank, and no line break or\nNUL."
+        },
+        "content_base64": {
+          "type": "string",
+          "description": "The file's content as standard base64 with padding and no line\nbreaks. Use instead of path."
+        },
+        "filename": {
+          "type": "string",
+          "description": "File name sent in the part's Content-Disposition header, after\n${variable} substitution (default: the last element of path, or the\nfield name with content_base64)."
+        },
+        "content_type": {
+          "type": "string",
+          "description": "Media type sent in the part's Content-Type header, e.g. \"image/png\"\n(default \"application/octet-stream\")."
+        }
+      },
+      "additionalProperties": false,
+      "type": "object",
+      "description": "One file of a multipart request body: a path or base64 content, with an optional file name and media type."
+    },
+    "Foreach": {
+      "properties": {
+        "var": {
+          "not": {
+            "enum": [
+              "env",
+              "fake"
+            ]
+          },
+          "type": "string",
+          "pattern": "^[A-Za-z_][A-Za-z0-9_]*$",
+          "description": "Variable that holds the current element, readable as ${var} and in\nexpressions: ASCII letters, digits and \"_\", not starting with a\ndigit, not \"env\" or \"fake\", and not a variable the scenario extracts,\na setup global or a vars name."
+        },
+        "in": {
+          "not": {
+            "enum": [
+              "${env}",
+              "${fake}"
+            ]
+          },
+          "type": "string",
+          "pattern": "^\\$\\{[A-Za-z0-9_-]+\\}$",
+          "description": "The list: exactly one ${name} reference to a variable that holds a\nJSON array, such as one extracted with pick \"all\"."
+        }
+      },
+      "additionalProperties": false,
+      "type": "object",
+      "required": [
+        "var",
+        "in"
+      ],
+      "description": "Runs a step once per element of a list variable."
+    },
+    "HTTPOptions": {
+      "properties": {
+        "follow_redirects": {
+          "type": "boolean",
+          "description": "Follow redirects (default true). With false, the 3xx response and\nits Location header are what checks and extractors see. Set it to\nfalse to stop following redirects."
+        },
+        "max_redirects": {
+          "type": "integer",
+          "minimum": 0,
+          "description": "Most redirects followed for one request (default 10; 0 or absent\nmeans the default). A request that needs more fails. There is no\nupper bound; http_timeout still bounds the whole request, redirects\nincluded."
+        },
+        "version": {
+          "anyOf": [
+            {
+              "enum": [
+                "1.1"
+              ]
+            },
+            {
+              "maxLength": 0
+            }
+          ],
+          "type": "string",
+          "description": "HTTP version: \"1.1\" forces HTTP/1.1. Absent, HTTP/2 is used over TLS\nwhen the server offers it, else HTTP/1.1."
+        },
+        "max_body_size": {
+          "type": "string",
+          "description": "Most bytes of a response body kept in memory for checks and\nextractors (default \"1mib\", at most \"1gib\"), as a size such as\n\"512kb\" or \"4mib\". The rest of a longer body is read and dropped so\nthe connection can be reused."
+        },
+        "discard_bodies": {
+          "type": "boolean",
+          "description": "Read and drop response bodies without keeping them (default false),\nexcept on a step with a check or extractor that reads the body (see\na step's discard_body, which overrides this for that step)."
+        },
+        "connect_timeout": {
+          "type": "string",
+          "description": "Most time to open a TCP connection, e.g. \"5s\" (default \"10s\")."
+        },
+        "tls_handshake_timeout": {
+          "type": "string",
+          "description": "Most time for the TLS handshake, e.g. \"5s\" (default \"10s\")."
+        },
+        "response_header_timeout": {
+          "type": "string",
+          "description": "Most time to wait for the response headers once the request is sent,\ne.g. \"30s\" (default: no limit of its own; the request timeout still\napplies)."
+        }
+      },
+      "additionalProperties": false,
+      "type": "object",
+      "description": "HTTP client options for every request: redirects, the HTTP version, response bodies and connection timeouts."
+    },
+    "Load": {
+      "anyOf": [
+        {
+          "properties": {
+            "type": {
+              "const": "rate"
+            },
+            "rate": {
+              "minimum": 1
+            },
+            "duration": {
+              "minLength": 1
+            },
+            "stages": {
+              "maxItems": 0
+            },
+            "virtual_users": {
+              "maximum": 0
+            },
+            "preallocated_virtual_users": {
+              "minimum": 1
+            },
+            "initial_virtual_users": false,
+            "ramp_down_grace": {
+              "maxLength": 0
+            }
+          },
+          "required": [
+            "rate",
+            "duration",
+            "preallocated_virtual_users"
+          ]
+        },
+        {
+          "properties": {
+            "type": {
+              "const": "ramping_rate"
+            },
+            "rate": {
+              "maximum": 0
+            },
+            "duration": {
+              "maxLength": 0
+            },
+            "stages": {
+              "contains": {
+                "properties": {
+                  "target": {
+                    "minimum": 1
+                  }
+                },
+                "required": [
+                  "target"
+                ]
+              },
+              "minItems": 1
+            },
+            "virtual_users": {
+              "maximum": 0
+            },
+            "preallocated_virtual_users": {
+              "minimum": 1
+            },
+            "initial_virtual_users": false,
+            "ramp_down_grace": {
+              "maxLength": 0
+            }
+          },
+          "required": [
+            "stages",
+            "preallocated_virtual_users"
+          ]
+        },
+        {
+          "properties": {
+            "type": {
+              "const": "constant"
+            },
+            "virtual_users": {
+              "minimum": 1
+            },
+            "duration": {
+              "minLength": 1
+            },
+            "rate": {
+              "maximum": 0
+            },
+            "time_unit": {
+              "maxLength": 0
+            },
+            "stages": {
+              "maxItems": 0
+            },
+            "preallocated_virtual_users": {
+              "maximum": 0
+            },
+            "max_virtual_users": {
+              "maximum": 0
+            },
+            "initial_virtual_users": false,
+            "ramp_down_grace": {
+              "maxLength": 0
+            }
+          },
+          "required": [
+            "virtual_users",
+            "duration"
+          ]
+        },
+        {
+          "anyOf": [
+            {
+              "properties": {
+                "stages": {
+                  "contains": {
+                    "properties": {
+                      "target": {
+                        "minimum": 1
+                      }
+                    },
+                    "required": [
+                      "target"
+                    ]
+                  }
+                }
+              }
+            },
+            {
+              "properties": {
+                "initial_virtual_users": {
+                  "minimum": 1
+                }
+              },
+              "required": [
+                "initial_virtual_users"
+              ]
+            }
+          ],
+          "properties": {
+            "type": {
+              "const": "stages"
+            },
+            "stages": {
+              "minItems": 1
+            },
+            "rate": {
+              "maximum": 0
+            },
+            "time_unit": {
+              "maxLength": 0
+            },
+            "duration": {
+              "maxLength": 0
+            },
+            "virtual_users": {
+              "maximum": 0
+            },
+            "preallocated_virtual_users": {
+              "maximum": 0
+            },
+            "max_virtual_users": {
+              "maximum": 0
+            }
+          },
+          "required": [
+            "stages"
+          ]
+        }
+      ],
+      "properties": {
+        "type": {
+          "type": "string",
+          "enum": [
+            "rate",
+            "ramping_rate",
+            "constant",
+            "stages"
+          ],
+          "description": "\"rate\" starts iterations at a constant rate for duration;\n\"ramping_rate\" moves the rate through stages. On a scenario only,\n\"constant\" runs virtual_users for duration and \"stages\" moves the\nnumber of virtual users through stages."
+        },
+        "rate": {
+          "type": "integer",
+          "minimum": 0,
+          "description": "Type rate: iterations started per time_unit (at least 1)."
+        },
+        "time_unit": {
+          "type": "string",
+          "description": "Types rate and ramping_rate: the period rate and stage targets count\nover, e.g. \"1m\" (default \"1s\")."
+        },
+        "duration": {
+          "type": "string",
+          "description": "Types rate and constant: how long the load runs, e.g. \"5m\"."
+        },
+        "stages": {
+          "items": {
+            "$ref": "#/$defs/RateStage"
+          },
+          "type": "array",
+          "description": "Types ramping_rate and stages: the value moves linearly to each\nstage's target over that stage's duration. The rate starts at 0; the\nnumber of virtual users starts at initial_virtual_users."
+        },
+        "virtual_users": {
+          "type": "integer",
+          "minimum": 0,
+          "description": "Type constant: the scenario's virtual users (at least 1)."
+        },
+        "preallocated_virtual_users": {
+          "type": "integer",
+          "minimum": 0,
+          "description": "Types rate and ramping_rate: virtual users started before the load\nbegins (at least 1)."
+        },
+        "max_virtual_users": {
+          "type": "integer",
+          "minimum": 0,
+          "description": "Types rate and ramping_rate: most virtual users the load may run\n(default preallocated_virtual_users). When all are busy, an iteration\nthat is due is dropped and counted."
+        },
+        "initial_virtual_users": {
+          "type": "integer",
+          "minimum": 0,
+          "description": "Type stages: virtual users running when the scenario's load starts\n(at start_at); the first stage moves linearly from this number to its\ntarget (default 1; 0 ramps from zero)."
+        },
+        "stop_grace": {
+          "type": "string",
+          "description": "Any type, on a scenario's load: how long each virtual user may finish\nits current iteration when the load's duration or last stage ends,\ne.g. \"30s\" (default \"30s\"; \"0s\" cuts at once). No new iteration\nstarts; one still running is then cancelled and counted in\ninterrupted_iterations. The test-level stop_grace does not apply here."
+        },
+        "ramp_down_grace": {
+          "type": "string",
+          "description": "Type stages: how long a virtual user removed by a stage that lowers\nthe target may finish its current iteration before it exits (default\n\"30s\"; \"0s\" cuts at once). One still running is then cancelled and\ncounted in interrupted_iterations."
+        }
+      },
+      "additionalProperties": false,
+      "type": "object",
+      "required": [
+        "type"
+      ],
+      "description": "A load profile: an arrival rate (rate, ramping_rate), where iterations start at a set rate and are picked up by idle virtual users, or, on a scenario only, the scenario's own virtual users (constant, stages)."
+    },
+    "RateStage": {
+      "properties": {
+        "duration": {
+          "type": "string",
+          "minLength": 1,
+          "description": "How long the stage lasts, e.g. \"1m\"."
+        },
+        "target": {
+          "type": "integer",
+          "minimum": 0,
+          "description": "Type ramping_rate: iterations started per time_unit at the end of the\nstage. Type stages: virtual users at the end of the stage."
+        }
+      },
+      "additionalProperties": false,
+      "type": "object",
+      "required": [
+        "duration"
+      ],
+      "description": "One stage of a ramping_rate or stages load profile. The value moves linearly to each stage's target over that stage's duration; the rate starts at 0 and the number of virtual users at initial_virtual_users."
+    },
+    "RegionWeight": {
+      "properties": {
+        "region": {
+          "type": "string",
+          "pattern": "\\S",
+          "description": "VoltTest Cloud region code, e.g. us-east-1."
+        },
+        "weight": {
+          "type": "integer",
+          "minimum": 0,
+          "description": "Percent of the virtual users; on VoltTest Cloud the weights sum to 100."
+        }
+      },
+      "additionalProperties": false,
+      "type": "object",
+      "required": [
+        "region"
+      ],
+      "description": "One VoltTest Cloud region and its percent of the virtual users."
+    },
+    "Repeat": {
+      "properties": {
+        "until": {
+          "type": "string",
+          "pattern": "\\S",
+          "description": "Expression that ends the repeat when true, evaluated after each run."
+        },
+        "max": {
+          "type": "integer",
+          "maximum": 1000,
+          "minimum": 1,
+          "description": "Most runs, from 1 to 1000. Reaching it while until is still false\nfails the step."
+        }
+      },
+      "additionalProperties": false,
+      "type": "object",
+      "required": [
+        "until",
+        "max"
+      ],
+      "description": "Runs a step or a step group again until an expression is true, at most max times."
+    },
+    "Request": {
+      "dependentSchemas": {
+        "body": {
+          "anyOf": [
+            {
+              "properties": {
+                "body": {
+                  "maxLength": 0
+                }
+              }
+            },
+            {
+              "properties": {
+                "body_type": {
+                  "enum": [
+                    "",
+                    "raw"
+                  ]
+                }
+              }
+            }
+          ]
+        },
+        "body_base64": {
+          "anyOf": [
+            {
+              "properties": {
+                "body_base64": {
+                  "maxLength": 0
+                }
+              }
+            },
+            {
+              "allOf": [
+                {
+                  "properties": {
+                    "body_type": {
+                      "enum": [
+                        "",
+                        "raw"
+                      ]
+                    }
+                  }
+                },
+                {
+                  "properties": {
+                    "body": {
+                      "maxLength": 0
+                    }
+                  }
+                }
+              ]
+            }
+          ]
+        },
+        "body_json": {
+          "properties": {
+            "body_type": {
+              "const": "json"
+            }
+          },
+          "required": [
+            "body_type"
+          ]
+        },
+        "body_type": {
+          "allOf": [
+            {
+              "anyOf": [
+                {
+                  "properties": {
+                    "body_type": {
+                      "not": {
+                        "const": "json"
+                      }
+                    }
+                  }
+                },
+                {
+                  "required": [
+                    "body_json"
+                  ]
+                }
+              ]
+            },
+            {
+              "anyOf": [
+                {
+                  "properties": {
+                    "body_type": {
+                      "not": {
+                        "const": "multipart"
+                      }
+                    }
+                  }
+                },
+                {
+                  "properties": {
+                    "fields": {
+                      "minProperties": 1
+                    }
+                  },
+                  "required": [
+                    "fields"
+                  ]
+                },
+                {
+                  "properties": {
+                    "files": {
+                      "minProperties": 1
+                    }
+                  },
+                  "required": [
+                    "files"
+                  ]
+                }
+              ]
+            }
+          ]
+        },
+        "fields": {
+          "anyOf": [
+            {
+              "properties": {
+                "fields": {
+                  "maxProperties": 0
+                }
+              }
+            },
+            {
+              "properties": {
+                "body_type": {
+                  "enum": [
+                    "form",
+                    "multipart"
+                  ]
+                }
+              },
+              "required": [
+                "body_type"
+              ]
+            }
+          ]
+        },
+        "files": {
+          "anyOf": [
+            {
+              "properties": {
+                "files": {
+                  "maxProperties": 0
+                }
+              }
+            },
+            {
+              "properties": {
+                "body_type": {
+                  "const": "multipart"
+                }
+              },
+              "required": [
+                "body_type"
+              ]
+            }
+          ]
+        }
+      },
+      "properties": {
+        "method": {
+          "type": "string",
+          "minLength": 1,
+          "description": "HTTP method, e.g. \"GET\"."
+        },
+        "url": {
+          "type": "string",
+          "minLength": 1,
+          "description": "An absolute http(s) URL, a URL starting with ${variable}, or a path\nstarting with \"/\" that is appended to target.base_url."
+        },
+        "body": {
+          "type": "string",
+          "description": "Request body, sent as written after ${variable} substitution. Only\nallowed with body_type \"raw\" (the default)."
+        },
+        "body_type": {
+          "anyOf": [
+            {
+              "enum": [
+                "raw",
+                "json",
+                "form",
+                "multipart"
+              ]
+            },
+            {
+              "maxLength": 0
+            }
+          ],
+          "type": "string",
+          "description": "How the body is built: \"raw\" (the default) sends body (or\nbody_base64) as written, \"json\" sends body_json, \"form\" sends fields\nURL-encoded and \"multipart\" sends fields and files as\nmultipart/form-data. With \"json\" and \"form\" the Content-Type header\nis set for you unless headers sets it; with \"multipart\" it is always\nset for you, with the part boundary, and headers must not set it."
+        },
+        "body_json": {
+          "anyOf": [
+            {
+              "type": "object"
+            },
+            {
+              "type": "array"
+            }
+          ],
+          "description": "The body for body_type \"json\": a JSON object or array, sent with its\nkeys, key order and number literals as written. Each string value\nis substituted on its own. A string that is exactly one ${...}\nreference without a filter takes the type of its value: a number,\ntrue/false, an array or an object is sent unquoted, and so is an\ninteger built-in such as ${random_int(1,3)}. Any other string value\nis sent as a string. Keys are sent as written, never substituted."
+        },
+        "fields": {
+          "additionalProperties": {
+            "type": "string"
+          },
+          "type": "object",
+          "description": "The fields for body_type \"form\" or \"multipart\", in the order\nwritten. Each value is substituted; names are sent as written, never\nsubstituted. Names must be unique. With \"form\" they are sent\nURL-encoded, and absent or {} sends an empty body. With \"multipart\"\neach field is one part, before the files."
+        },
+        "files": {
+          "additionalProperties": {
+            "$ref": "#/$defs/FilePart"
+          },
+          "type": "object",
+          "description": "The files for body_type \"multipart\", by form field name, which must\nnot also be a name in fields. Each file is one part, after the\nfields, in field name order. Not available on VoltTest Cloud yet."
+        },
+        "body_base64": {
+          "type": "string",
+          "description": "A binary body for body_type \"raw\", as standard base64 with padding\nand no line breaks. It is decoded once and sent as is, without\nsubstitution. Not allowed with body. Not available on VoltTest Cloud\nyet."
+        },
+        "timeout": {
+          "type": "string",
+          "description": "Most time for the whole request, redirects and the body included,\ne.g. \"2s\" (default http_timeout). A request that takes longer fails."
+        },
+        "headers": {
+          "additionalProperties": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array",
+                "minItems": 1
+              }
+            ]
+          },
+          "type": "object",
+          "description": "Request headers: a value is a string, or an array of strings to send\nthe header once per value, in order. A Host header sets the host the\nrequest is sent as (one value only); the request still goes to the\nURL's host. A User-Agent header replaces the default one."
+        }
+      },
+      "additionalProperties": false,
+      "type": "object",
+      "required": [
+        "method",
+        "url"
+      ],
+      "description": "An HTTP request. The URL, body, header values, the string values of body_json, the values of fields and file names may contain ${variable} references; keys, field names and file contents are sent as written."
+    },
+    "Scenario": {
+      "anyOf": [
+        {
+          "properties": {
+            "run_once": {
+              "const": true
+            }
+          },
+          "required": [
+            "run_once"
+          ]
+        },
+        {
+          "properties": {
+            "teardown": {
+              "const": true
+            }
+          },
+          "required": [
+            "teardown"
+          ]
+        },
+        {
+          "properties": {
+            "steps": {
+              "contains": {
+                "properties": {
+                  "once_per_vu": {
+                    "const": false
+                  }
+                }
+              }
+            }
+          }
+        }
+      ],
+      "dependentSchemas": {
+        "auto_handle_cookies": {
+          "anyOf": [
+            {
+              "properties": {
+                "auto_handle_cookies": {
+                  "const": true
+                }
+              }
+            },
+            {
+              "properties": {
+                "steps": {
+                  "items": {
+                    "properties": {
+                      "clear_cookies": {
+                        "const": false
+                      },
+                      "steps": {
+                        "items": {
+                          "properties": {
+                            "clear_cookies": {
+                              "const": false
+                            }
+                          }
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          ]
+        },
+        "load": {
+          "properties": {
+            "weight": {
+              "maximum": 0
+            },
+            "run_once": {
+              "const": false
+            },
+            "teardown": {
+              "const": false
+            }
+          }
+        },
+        "run_once": {
+          "anyOf": [
+            {
+              "properties": {
+                "run_once": {
+                  "const": false
+                }
+              }
+            },
+            {
+              "properties": {
+                "teardown": {
+                  "const": false
+                },
+                "weight": {
+                  "maximum": 0
+                },
+                "steps": {
+                  "items": {
+                    "properties": {
+                      "once_per_vu": {
+                        "const": false
+                      },
+                      "steps": false,
+                      "repeat": false,
+                      "foreach": false
+                    }
+                  }
+                }
+              }
+            }
+          ]
+        },
+        "start_at": {
+          "anyOf": [
+            {
+              "properties": {
+                "start_at": {
+                  "maxLength": 0
+                }
+              }
+            },
+            {
+              "required": [
+                "load"
+              ]
+            }
+          ]
+        },
+        "teardown": {
+          "anyOf": [
+            {
+              "properties": {
+                "teardown": {
+                  "const": false
+                }
+              }
+            },
+            {
+              "properties": {
+                "weight": {
+                  "maximum": 0
+                },
+                "steps": {
+                  "items": {
+                    "properties": {
+                      "once_per_vu": {
+                        "const": false
+                      },
+                      "steps": false,
+                      "repeat": false,
+                      "foreach": false
+                    }
+                  }
+                }
+              }
+            }
+          ]
+        }
+      },
+      "properties": {
+        "name": {
+          "type": "string",
+          "pattern": "\\S",
+          "description": "Scenario name, unique within the test."
+        },
+        "description": {
+          "type": "string",
+          "description": "Free-text description of the scenario."
+        },
+        "weight": {
+          "type": "integer",
+          "minimum": 0,
+          "description": "Relative chance that a virtual user runs this scenario. Not allowed\non a run_once or teardown scenario, or with load."
+        },
+        "think_time": {
+          "type": "string",
+          "description": "Default think_time for each step that sets none: a duration or a\nrange such as \"1s-3s\"."
+        },
+        "auto_handle_cookies": {
+          "type": "boolean",
+          "description": "Keep cookies between the steps of a run. On by default for\nschema_version 2.x, where false opts out; off by default in v1. An\nexplicit false is kept when the definition is written back."
+        },
+        "steps": {
+          "items": {
+            "if": {
+              "required": [
+                "steps"
+              ]
+            },
+            "then": {
+              "$ref": "#/$defs/StepGroup"
+            },
+            "else": {
+              "$ref": "#/$defs/Step"
+            }
+          },
+          "type": "array",
+          "minItems": 1,
+          "description": "Steps, run in order. A step may be a step group."
+        },
+        "data_config": {
+          "$ref": "#/$defs/DataConfig",
+          "description": "CSV or JSON data whose columns or keys fill ${name} variables."
+        },
+        "thresholds": {
+          "items": {
+            "$ref": "#/$defs/Threshold"
+          },
+          "type": "array",
+          "description": "Pass/fail rules for this scenario, e.g. \"iteration_duration_p95 \u003c 5s\"."
+        },
+        "run_once": {
+          "type": "boolean",
+          "description": "Setup: run the scenario once, by one virtual user, before the load\nstarts. The variables it extracts are readable by every virtual user\nas ${variable}. Takes no weight and is never picked for the load."
+        },
+        "teardown": {
+          "type": "boolean",
+          "description": "Run the scenario once after every virtual user has stopped, with the\nsetup variables readable, e.g. to delete seeded data. Takes no weight\nand is never picked for the load."
+        },
+        "load": {
+          "$ref": "#/$defs/Load",
+          "description": "The scenario's own load, run alongside the test-level load model and\nindependent of it: its own virtual users (\"constant\" or \"stages\") or\narrival rate (\"rate\" or \"ramping_rate\"). The scenario takes no weight\nand is never picked by the test-level virtual users. Not allowed on a\nrun_once or teardown scenario. On VoltTest Cloud the backend refuses,\nbefore the run starts, a pool whose peak in a region is below that\nregion's node count, the peak being virtual_users for constant, the\nlarger of initial_virtual_users and the highest stage target for\nstages, and max_virtual_users (or preallocated_virtual_users when\nmax_virtual_users is absent) for rate and ramping_rate."
+        },
+        "start_at": {
+          "type": "string",
+          "description": "How long after the load starts the scenario's own load starts, e.g.\n\"30s\" (greater than zero, no upper bound; absent starts it with the\nload). Requires load. A run lasts until every scenario ends: the\nlatest start_at plus pool length over the pools, and the test-level\nmodel's length for the scenarios that share it."
+        },
+        "cookies": {
+          "additionalProperties": {
+            "type": "string",
+            "pattern": "^(?:[\\x21\\x23-\\x2B\\x2D-\\x3A\\x3C-\\x5B\\x5D-\\x7E]|\\$\\{[^}\\r\\n\\x00]*\\})*$|^[^\\r\\n\\x00]*\\$\\{expr:[^\\r\\n\\x00]*$"
+          },
+          "propertyNames": {
+            "pattern": "^[!#$%\u0026'*+.^_`|~0-9A-Za-z-]+$"
+          },
+          "type": "object",
+          "description": "Preset cookies for the scenario, by name, as for the test-level\ncookies; one of the same name replaces the test's."
+        },
+        "vars": {
+          "additionalProperties": {
+            "type": "string"
+          },
+          "propertyNames": {
+            "not": {
+              "enum": [
+                "env",
+                "fake"
+              ]
+            },
+            "pattern": "^[A-Za-z0-9_-]+$"
+          },
+          "type": "object",
+          "description": "Variables for the virtual users running the scenario, as for the\ntest-level vars; one of the same name replaces the test's."
+        }
+      },
+      "additionalProperties": false,
+      "type": "object",
+      "required": [
+        "name",
+        "steps"
+      ],
+      "description": "A sequence of steps that a virtual user runs."
+    },
+    "Stage": {
+      "properties": {
+        "duration": {
+          "type": "string",
+          "minLength": 1,
+          "description": "How long the stage lasts, e.g. \"1m\"."
+        },
+        "target": {
+          "type": "integer",
+          "minimum": 0,
+          "description": "Number of virtual users at the end of the stage."
+        }
+      },
+      "additionalProperties": false,
+      "type": "object",
+      "required": [
+        "duration"
+      ],
+      "description": "One stage of a staged load profile."
+    },
+    "Step": {
+      "dependentSchemas": {
+        "foreach": {
+          "not": {
+            "required": [
+              "repeat"
+            ]
+          }
+        },
+        "skip_if": {
+          "anyOf": [
+            {
+              "properties": {
+                "skip_if": {
+                  "maxLength": 0
+                }
+              }
+            },
+            {
+              "properties": {
+                "only_if": {
+                  "maxLength": 0
+                }
+              }
+            }
+          ]
+        }
+      },
+      "properties": {
+        "name": {
+          "type": "string",
+          "pattern": "\\S",
+          "description": "Step name, unique within the scenario, counting step groups and the\nsteps inside them."
+        },
+        "request": {
+          "$ref": "#/$defs/Request",
+          "description": "The HTTP request to send. A step group has none."
+        },
+        "extract": {
+          "items": {
+            "$ref": "#/$defs/Extract"
+          },
+          "type": "array",
+          "description": "Values to capture from the response into ${variable_name}."
+        },
+        "checks": {
+          "items": {
+            "$ref": "#/$defs/Check"
+          },
+          "type": "array",
+          "description": "Assertions on the response. Each check is reported separately. When\nno response is received (a transport error or a timeout), the\nstep's checks are not evaluated and not counted."
+        },
+        "think_time": {
+          "type": "string",
+          "description": "Pause after the step: a duration such as \"500ms\", or a range such\nas \"1s-3s\" for a uniformly random pause between the two, bounds\nincluded."
+        },
+        "thresholds": {
+          "items": {
+            "$ref": "#/$defs/Threshold"
+          },
+          "type": "array",
+          "description": "Pass/fail rules for this step, e.g. \"p99 \u003c 1s\"."
+        },
+        "follow_redirects": {
+          "type": "boolean",
+          "description": "Overrides http.follow_redirects for this step."
+        },
+        "max_redirects": {
+          "type": "integer",
+          "minimum": 0,
+          "description": "Overrides http.max_redirects for this step (0 or absent means the\ntest-level value). Only applies when the step follows redirects."
+        },
+        "once_per_vu": {
+          "type": "boolean",
+          "description": "Run the step only on a virtual user's first iteration of this\nscenario, and again on the next iteration while it fails or any of\nits extractors misses. The variables it extracts stay set for later\niterations, which skip the step. Not allowed in a run_once or\nteardown scenario."
+        },
+        "discard_body": {
+          "type": "boolean",
+          "description": "Overrides http.discard_bodies for this step: true reads and drops\nthe response body without keeping it, false keeps it. true is not\nallowed when the step reads the body: a body check with equals,\ncontains, not_contains or matches, a json or html check, or a json,\nregex or html extractor."
+        },
+        "response_type": {
+          "anyOf": [
+            {
+              "enum": [
+                "text",
+                "binary"
+              ]
+            },
+            {
+              "maxLength": 0
+            }
+          ],
+          "type": "string",
+          "description": "How the response body is read: \"text\" (the default) or \"binary\".\nWith \"binary\" regex extractors and body checks read the raw bytes,\nand json and html checks and extractors are not allowed."
+        },
+        "cookies": {
+          "additionalProperties": {
+            "type": "string",
+            "pattern": "^(?:[\\x21\\x23-\\x2B\\x2D-\\x3A\\x3C-\\x5B\\x5D-\\x7E]|\\$\\{[^}\\r\\n\\x00]*\\})*$|^[^\\r\\n\\x00]*\\$\\{expr:[^\\r\\n\\x00]*$"
+          },
+          "propertyNames": {
+            "pattern": "^[!#$%\u0026'*+.^_`|~0-9A-Za-z-]+$"
+          },
+          "type": "object",
+          "description": "Preset cookies for this step, by name, as for the test-level cookies;\none of the same name replaces the scenario's or the test's."
+        },
+        "clear_cookies": {
+          "type": "boolean",
+          "description": "Drop the cookies the virtual user kept from earlier responses before\nthis step's request (default false). Not allowed when the scenario's\nauto_handle_cookies is false, where it has no effect."
+        },
+        "skip_if": {
+          "type": "string",
+          "description": "Skip the step when this expression is true, e.g. \"cart_count == 0\".\nIt is evaluated before the request is built; a skipped step sends\nnothing. Not with only_if."
+        },
+        "only_if": {
+          "type": "string",
+          "description": "Run the step only when this expression is true; otherwise it is\nskipped as with skip_if. Not with skip_if."
+        },
+        "repeat": {
+          "$ref": "#/$defs/Repeat",
+          "description": "Run the step, or a step group's steps, again until an expression is\ntrue, at most max times. Not with foreach, not on a step inside a\nstep group, and not in a run_once or teardown scenario."
+        },
+        "foreach": {
+          "$ref": "#/$defs/Foreach",
+          "description": "Run the step once per element of a list. Not with repeat, not on a\nstep inside a step group, and not in a run_once or teardown scenario."
+        }
+      },
+      "additionalProperties": false,
+      "type": "object",
+      "required": [
+        "name",
+        "request"
+      ],
+      "description": "One HTTP request in a scenario."
+    },
+    "StepGroup": {
+      "properties": {
+        "name": {
+          "type": "string",
+          "pattern": "\\S",
+          "description": "Step name, unique within the scenario, counting step groups and the\nsteps inside them."
+        },
+        "repeat": {
+          "$ref": "#/$defs/Repeat",
+          "description": "Run the step, or a step group's steps, again until an expression is\ntrue, at most max times. Not with foreach, not on a step inside a\nstep group, and not in a run_once or teardown scenario."
+        },
+        "steps": {
+          "items": {
+            "allOf": [
+              {
+                "$ref": "#/$defs/Step"
+              },
+              {
+                "properties": {
+                  "repeat": false,
+                  "foreach": false,
+                  "once_per_vu": {
+                    "const": false
+                  }
+                }
+              }
+            ]
+          },
+          "type": "array",
+          "minItems": 1,
+          "description": "Makes the step a step group: these steps run in order, as one unit,\nunder the group's repeat. A group takes only name, repeat and steps.\nIts steps cannot be groups and take no repeat, foreach or\nonce_per_vu. Not in a run_once or teardown scenario."
+        }
+      },
+      "additionalProperties": false,
+      "type": "object",
+      "required": [
+        "name",
+        "repeat",
+        "steps"
+      ],
+      "description": "Steps that run in order as one unit under repeat. A group has no request of its own, and its steps cannot be groups."
+    },
+    "TLSOptions": {
+      "properties": {
+        "insecure_skip_verify": {
+          "type": "boolean",
+          "description": "Skip verification of the target's certificate, e.g. for a staging\nserver with a self-signed certificate (default false). When true,\nca_cert is accepted but has no effect: verification is skipped."
+        },
+        "min_version": {
+          "anyOf": [
+            {
+              "enum": [
+                "1.0",
+                "1.1",
+                "1.2",
+                "1.3"
+              ]
+            },
+            {
+              "maxLength": 0
+            }
+          ],
+          "type": "string",
+          "description": "Lowest TLS version to accept: \"1.0\", \"1.1\", \"1.2\" or \"1.3\"\n(default \"1.2\")."
+        },
+        "client_cert": {
+          "type": "string",
+          "description": "Client certificate for mutual TLS: a file path, or inline PEM with\none or more CERTIFICATE blocks. A relative path resolves against the\nworking directory of the process that runs the test; VoltTest Cloud\nruns need the inline form. Requires client_key."
+        },
+        "client_key": {
+          "type": "string",
+          "description": "Private key of client_cert: a file path, or inline PEM with an\nunencrypted private key block. A relative path resolves against the\nworking directory of the process that runs the test; VoltTest Cloud\nruns need the inline form. An inline key is a private key stored\nwith the definition as written; prefer a path for local and CI runs.\nRequires client_cert."
+        },
+        "ca_cert": {
+          "type": "string",
+          "description": "Certificates trusted for the target, in addition to the system\nroots: a file path, or inline PEM with one or more CERTIFICATE\nblocks. A relative path resolves against the working directory of\nthe process that runs the test; VoltTest Cloud runs need the inline\nform."
+        }
+      },
+      "additionalProperties": false,
+      "type": "object",
+      "description": "TLS options for HTTPS targets: verification, minimum version and client certificates."
+    },
+    "Target": {
+      "properties": {
+        "url": {
+          "type": "string",
+          "description": "URL of the system under test, for reports. Requests go to the step URLs."
+        },
+        "idle_timeout": {
+          "type": "string",
+          "description": "How long an idle keep-alive connection stays open, e.g. \"30s\"."
+        },
+        "base_url": {
+          "type": "string",
+          "description": "Base URL that step URLs starting with \"/\" are appended to. An absolute\nhttp(s) URL or a ${variable}, without a query string or fragment."
+        }
+      },
+      "additionalProperties": false,
+      "type": "object",
+      "description": "The system under test."
+    },
+    "Threshold": {
+      "oneOf": [
+        {
+          "type": "string",
+          "minLength": 1,
+          "description": "The expression alone, e.g. \"p95 \u003c 500ms\"."
+        },
+        {
+          "dependentSchemas": {
+            "delay_abort": {
+              "anyOf": [
+                {
+                  "properties": {
+                    "delay_abort": {
+                      "maxLength": 0
+                    }
+                  }
+                },
+                {
+                  "properties": {
+                    "abort_on_fail": {
+                      "const": true
+                    }
+                  },
+                  "required": [
+                    "abort_on_fail"
+                  ]
+                }
+              ]
+            }
+          },
+          "properties": {
+            "expr": {
+              "type": "string",
+              "minLength": 1,
+              "description": "Threshold expression: a metric, an operator and a value, e.g.\n\"p95 \u003c 500ms\" or \"error_rate \u003c 1%\"."
+            },
+            "abort_on_fail": {
+              "type": "boolean",
+              "description": "Stop the test when the threshold fails. Accepted by the format;\nwhether an engine acts on it depends on the engine release."
+            },
+            "delay_abort": {
+              "type": "string",
+              "description": "Defers the abort: abort checks for this threshold start this long\nafter the run starts, e.g. \"30s\" (Go duration syntax, like the other\ndurations). The threshold is still evaluated during the delay and\nstill decides the final verdict; only the abort is deferred. The\nengine defines the exact run-start clock. Requires abort_on_fail."
+            }
+          },
+          "additionalProperties": false,
+          "type": "object",
+          "required": [
+            "expr"
+          ],
+          "description": "The expression with abort settings."
+        }
+      ],
+      "description": "A pass/fail rule: an expression such as \"p95 \u003c 500ms\", or an object with the expression and abort settings."
+    }
+  },
+  "anyOf": [
+    {
+      "not": {
+        "required": [
+          "load"
+        ]
+      },
+      "properties": {
+        "stages": {
+          "minItems": 1
+        },
+        "scenarios": {
+          "contains": {
+            "not": {
+              "anyOf": [
+                {
+                  "required": [
+                    "load"
+                  ]
+                },
+                {
+                  "properties": {
+                    "run_once": {
+                      "const": true
+                    }
+                  },
+                  "required": [
+                    "run_once"
+                  ]
+                },
+                {
+                  "properties": {
+                    "teardown": {
+                      "const": true
+                    }
+                  },
+                  "required": [
+                    "teardown"
+                  ]
+                }
+              ]
+            }
+          }
+        }
+      },
+      "required": [
+        "stages"
+      ]
+    },
+    {
+      "not": {
+        "required": [
+          "load"
+        ]
+      },
+      "properties": {
+        "virtual_users": {
+          "minimum": 1
+        },
+        "scenarios": {
+          "contains": {
+            "not": {
+              "anyOf": [
+                {
+                  "required": [
+                    "load"
+                  ]
+                },
+                {
+                  "properties": {
+                    "run_once": {
+                      "const": true
+                    }
+                  },
+                  "required": [
+                    "run_once"
+                  ]
+                },
+                {
+                  "properties": {
+                    "teardown": {
+                      "const": true
+                    }
+                  },
+                  "required": [
+                    "teardown"
+                  ]
+                }
+              ]
+            }
+          }
+        },
+        "initial_virtual_users": false,
+        "ramp_down_grace": {
+          "maxLength": 0
+        }
+      },
+      "required": [
+        "virtual_users"
+      ]
+    },
+    {
+      "properties": {
+        "virtual_users": {
+          "maximum": 0
+        },
+        "duration": {
+          "maxLength": 0
+        },
+        "ramp_up": {
+          "maxLength": 0
+        },
+        "stages": {
+          "maxItems": 0
+        },
+        "initial_virtual_users": false,
+        "ramp_down_grace": {
+          "maxLength": 0
+        },
+        "scenarios": {
+          "contains": {
+            "not": {
+              "anyOf": [
+                {
+                  "required": [
+                    "load"
+                  ]
+                },
+                {
+                  "properties": {
+                    "run_once": {
+                      "const": true
+                    }
+                  },
+                  "required": [
+                    "run_once"
+                  ]
+                },
+                {
+                  "properties": {
+                    "teardown": {
+                      "const": true
+                    }
+                  },
+                  "required": [
+                    "teardown"
+                  ]
+                }
+              ]
+            }
+          }
+        }
+      },
+      "required": [
+        "load"
+      ]
+    },
+    {
+      "not": {
+        "required": [
+          "load"
+        ]
+      },
+      "properties": {
+        "virtual_users": {
+          "maximum": 0
+        },
+        "duration": {
+          "maxLength": 0
+        },
+        "ramp_up": {
+          "maxLength": 0
+        },
+        "stages": {
+          "maxItems": 0
+        },
+        "initial_virtual_users": false,
+        "ramp_down_grace": {
+          "maxLength": 0
+        },
+        "stop_grace": {
+          "maxLength": 0
+        },
+        "scenarios": {
+          "items": {
+            "anyOf": [
+              {
+                "required": [
+                  "load"
+                ]
+              },
+              {
+                "properties": {
+                  "run_once": {
+                    "const": true
+                  }
+                },
+                "required": [
+                  "run_once"
+                ]
+              },
+              {
+                "properties": {
+                  "teardown": {
+                    "const": true
+                  }
+                },
+                "required": [
+                  "teardown"
+                ]
+              }
+            ]
+          }
+        }
+      }
+    }
+  ],
+  "properties": {
+    "schema_version": {
+      "type": "string",
+      "enum": [
+        "2.0"
+      ],
+      "description": "Format version of this definition: \"2.0\"."
+    },
+    "name": {
+      "type": "string",
+      "pattern": "\\S",
+      "description": "Name of the test."
+    },
+    "description": {
+      "type": "string",
+      "description": "Free-text description of the test."
+    },
+    "virtual_users": {
+      "type": "integer",
+      "minimum": 0,
+      "description": "Constant load: number of virtual users (at least 1). Use instead of\nstages."
+    },
+    "duration": {
+      "type": "string",
+      "description": "Constant load: how long the test runs, e.g. \"5m\". Leave it out to have\neach virtual user run its scenario once."
+    },
+    "ramp_up": {
+      "type": "string",
+      "description": "Constant load: time to start all virtual users, e.g. \"30s\"."
+    },
+    "stages": {
+      "items": {
+        "$ref": "#/$defs/Stage"
+      },
+      "type": "array",
+      "description": "Staged load: the number of virtual users moves linearly from\ninitial_virtual_users to each stage's target over that stage's\nduration. Use instead of virtual_users, duration and ramp_up."
+    },
+    "initial_virtual_users": {
+      "type": "integer",
+      "minimum": 0,
+      "description": "Staged load: virtual users running when the load starts (after\nsetup); the first stage moves linearly from this number to its target\n(default 1; 0 ramps from zero). Needs stages."
+    },
+    "stop_grace": {
+      "type": "string",
+      "description": "How long each virtual user may finish its current iteration once the\ntest-level load ends, e.g. \"30s\" (default \"30s\"; \"0s\" cuts at once).\nNo new iteration starts; one still running is then cancelled and\ncounted in interrupted_iterations. Applies to the scenarios without\ntheir own load."
+    },
+    "ramp_down_grace": {
+      "type": "string",
+      "description": "Staged load: how long a virtual user removed by a stage that lowers\nthe target may finish its current iteration before it exits (default\n\"30s\"; \"0s\" cuts at once). One still running is then cancelled and\ncounted in interrupted_iterations. Needs stages."
+    },
+    "load": {
+      "$ref": "#/$defs/Load",
+      "properties": {
+        "type": {
+          "enum": [
+            "rate",
+            "ramping_rate"
+          ]
+        },
+        "stop_grace": {
+          "maxLength": 0
+        }
+      },
+      "description": "Arrival-rate load: iterations start at a set rate, whatever the\nresponse times. Use instead of virtual_users, duration, ramp_up and\nstages. Only types \"rate\" and \"ramping_rate\" apply here. Leave the\nwhole test-level load model out when every load scenario has its own\nload."
+    },
+    "http_timeout": {
+      "type": "string",
+      "description": "Timeout for each HTTP request, e.g. \"30s\"."
+    },
+    "http_debug": {
+      "type": "boolean",
+      "description": "Log request and response details."
+    },
+    "target": {
+      "$ref": "#/$defs/Target",
+      "description": "The system under test."
+    },
+    "scenarios": {
+      "items": {
+        "$ref": "#/$defs/Scenario"
+      },
+      "contains": {
+        "properties": {
+          "run_once": {
+            "const": false
+          },
+          "teardown": {
+            "const": false
+          }
+        }
+      },
+      "type": "array",
+      "minItems": 1,
+      "description": "Scenarios that virtual users run, picked at random by weight. A\nrun_once or teardown scenario is never picked; it runs once."
+    },
+    "region_config": {
+      "items": {
+        "$ref": "#/$defs/RegionWeight"
+      },
+      "type": "array",
+      "description": "Percent of the virtual users per VoltTest Cloud region."
+    },
+    "thresholds": {
+      "items": {
+        "$ref": "#/$defs/Threshold"
+      },
+      "type": "array",
+      "description": "Pass/fail rules for the whole test, e.g. \"p95 \u003c 500ms\" or\n\"error_rate \u003c 1%\"."
+    },
+    "expected_statuses": {
+      "items": {
+        "type": "integer",
+        "maximum": 599,
+        "minimum": 100
+      },
+      "type": "array",
+      "description": "HTTP status codes (100-599) that count as a successful request, for\nsteps without a status check whose on_fail is fail or abort; such a\ncheck decides for its own step instead. Leave it out (or write []) to\nuse the engine's default."
+    },
+    "http": {
+      "$ref": "#/$defs/HTTPOptions",
+      "description": "HTTP options for every request: redirects and the HTTP version."
+    },
+    "tls": {
+      "$ref": "#/$defs/TLSOptions",
+      "description": "TLS options for every request to an https URL."
+    },
+    "cookies": {
+      "additionalProperties": {
+        "type": "string",
+        "pattern": "^(?:[\\x21\\x23-\\x2B\\x2D-\\x3A\\x3C-\\x5B\\x5D-\\x7E]|\\$\\{[^}\\r\\n\\x00]*\\})*$|^[^\\r\\n\\x00]*\\$\\{expr:[^\\r\\n\\x00]*$"
+      },
+      "propertyNames": {
+        "pattern": "^[!#$%\u0026'*+.^_`|~0-9A-Za-z-]+$"
+      },
+      "type": "object",
+      "description": "Preset cookies, by name. A name is an HTTP token (no spaces, \"=\", \";\"\nor other separators) and is sent as written. A value is cookie-octets\n(no space, '\"', \",\", \";\", \"\\\", control character or non-ASCII) outside\n${variable} references; the engine checks the resolved value when it\nsends the request. CR, LF and NUL are refused anywhere. A scenario's or a step's\ncookie of the same name replaces it. How preset cookies interact with\nthe cookie jar, a step's Cookie header and clear_cookies, and which\nhosts receive them, is defined by the engine's HTTP options\ndocumentation."
+    },
+    "vars": {
+      "additionalProperties": {
+        "type": "string"
+      },
+      "propertyNames": {
+        "not": {
+          "enum": [
+            "env",
+            "fake"
+          ]
+        },
+        "pattern": "^[A-Za-z0-9_-]+$"
+      },
+      "type": "object",
+      "description": "Variables every virtual user starts with, readable as ${name}, at the\nlowest precedence: a CSV column, an extracted value (setup globals\nincluded) or a built-in variable of the same name wins. A name is\nASCII letters, digits, \"_\" and \"-\", and not \"env\" or \"fake\". A value\nmay contain ${...} references; when they resolve is defined by the\nengine. A scenario's vars of the same name replace these."
+    }
+  },
+  "additionalProperties": false,
+  "type": "object",
+  "required": [
+    "schema_version",
+    "name",
+    "scenarios"
+  ],
+  "title": "VoltTest test definition",
+  "description": "A VoltTest load test: the load profile, the system under test and the scenarios that virtual users run."
+}
