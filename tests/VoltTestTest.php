@@ -52,6 +52,8 @@ class VoltTestTest extends TestCase
 
         $this->assertInstanceOf(TestResult::class, $result);
         $this->assertGreaterThan(0, $result->getTotalRequests(), 'The engine ran no requests; it may have refused the test');
+        $this->assertGreaterThan(0, $result->getSuccessRequests());
+        $this->assertSame(0, $result->getFailedRequests());
 
         $avgResponseTime = $result->getAvgResponseTime();
         if ($avgResponseTime !== null) {
