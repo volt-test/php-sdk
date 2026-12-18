@@ -57,7 +57,7 @@ class VoltTestTest extends TestCase
 
         $avgResponseTime = $result->getAvgResponseTime();
         if ($avgResponseTime !== null) {
-            $this->assertStringContainsString('ms', $avgResponseTime, "Average response time should contain 'ms'");
+            $this->assertMatchesRegularExpression('/(ms|µs)$/', $avgResponseTime);
         }
     }
 }
