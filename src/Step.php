@@ -2,6 +2,8 @@
 
 namespace VoltTest;
 
+use VoltTest\Checks\Blank;
+use VoltTest\Checks\Check;
 use VoltTest\Exceptions\ConfigException;
 use VoltTest\Exceptions\InvalidJsonPathException;
 use VoltTest\Exceptions\InvalidRegexException;
@@ -14,8 +16,6 @@ use VoltTest\Extractors\HeaderExtractor;
 use VoltTest\Extractors\HtmlExtractor;
 use VoltTest\Extractors\JsonExtractor;
 use VoltTest\Extractors\RegexExtractor;
-use VoltTest\Validators\StatusValidator;
-use VoltTest\Validators\Validator;
 
 class Step
 {
@@ -31,8 +31,8 @@ class Step
 
     private array $extracts = [];
 
-    /** @var list<StatusValidator> */
-    private array $validations = [];
+    /** @var list<Check> */
+    private array $checks = [];
 
     // Null means none; the scenario's think time applies.
     private ?string $thinkTime = null;
@@ -379,6 +379,76 @@ class Step
     }
 
     /**
+     * Checks that the response status is one of $codes. A failed status check fails the run
+     * unless onFail: says otherwise. With OnFail::Record it is only counted, and it does not
+     * change which responses count as failed requests.
+     *
+     * Leave name: out to use the derived label, such as "status in [200,201]". It must be unique
+     * in the step.
+     *
+     * Example: $step->checkStatus(200)
+     * Example: $step->checkStatus([200, 201], name: 'created', onFail: OnFail::Abort)
+     *
+     * @param int|array<array-key, mixed> $codes One HTTP status code from 100 to 599, or a non-empty list of them.
+     *
+     * @throws ConfigException naming the step when a code is not an int from 100 to 599, the list
+     *                         is empty, name: is blank or not valid UTF-8, or the label is already
+     *                         used by another check in the step
+     */
+    public function checkStatus(int|array $codes, ?string $name = null, OnFail $onFail = OnFail::Fail): self
+    {
+        return $this->addCheck('checkStatus', new Check('status', null, 'in', $this->statusCodes('checkStatus', $codes), $name, $onFail));
+    }
+
+    /**
+     * Checks that the response status is none of $codes. A failed status check fails the run
+     * unless onFail: says otherwise. With OnFail::Record it is only counted, and it does not
+     * change which responses count as failed requests.
+     *
+     * Leave name: out to use the derived label, such as "status not_in [500]". It must be unique
+     * in the step.
+     *
+     * Example: $step->checkStatusNot([500, 502, 503])
+     *
+     * @param int|array<array-key, mixed> $codes One HTTP status code from 100 to 599, or a non-empty list of them.
+     *
+     * @throws ConfigException naming the step when a code is not an int from 100 to 599, the list
+     *                         is empty, name: is blank or not valid UTF-8, or the label is already
+     *                         used by another check in the step
+     */
+    public function checkStatusNot(int|array $codes, ?string $name = null, OnFail $onFail = OnFail::Fail): self
+    {
+        return $this->addCheck('checkStatusNot', new Check('status', null, 'not_in', $this->statusCodes('checkStatusNot', $codes), $name, $onFail));
+    }
+
+    /**
+     * Checks that the response status is from $low to $high, both included. A failed status check
+     * fails the run unless onFail: says otherwise. With OnFail::Record it is only counted, and it
+     * does not change which responses count as failed requests.
+     *
+     * Leave name: out to use the derived label, such as "status between [200,299]". It must be
+     * unique in the step.
+     *
+     * Example: $step->checkStatusBetween(200, 299)
+     *
+     * @param int $low An HTTP status code from 100 to 599.
+     * @param int $high An HTTP status code from $low to 599.
+     *
+     * @throws ConfigException naming the step when a code is not from 100 to 599, $low is above
+     *                         $high, name: is blank or not valid UTF-8, or the label is already
+     *                         used by another check in the step
+     */
+    public function checkStatusBetween(int $low, int $high, ?string $name = null, OnFail $onFail = OnFail::Fail): self
+    {
+        [$low, $high] = $this->statusCodes('checkStatusBetween', [$low, $high]);
+        if ($low > $high) {
+            throw new ConfigException($this->prefix() . sprintf('checkStatusBetween() needs low <= high, got %d and %d', $low, $high));
+        }
+
+        return $this->addCheck('checkStatusBetween', new Check('status', null, 'between', [$low, $high], $name, $onFail));
+    }
+
+    /**
      * Checks that the response status is $expected. A failed status check fails the run.
      *
      * Example: $step->validateStatus('ok', 200)
@@ -386,7 +456,7 @@ class Step
      * @param string $name the check's label in the results; blank means "status in [<code>]"
      *
      * @throws ConfigException when $expected is not from 100 to 599, or the step already has a
-     *                         status check with the same label
+     *                         check with the same label
      */
     public function validateStatus(string $name, int $expected): self
     {
@@ -398,17 +468,18 @@ class Step
             ));
         }
 
-        $validator = new StatusValidator($name, $expected);
-        foreach ($this->validations as $existing) {
-            if ($existing->label() === $validator->label()) {
+        // Unlike checkStatus(), a blank or invalid UTF-8 name means no name here, and the messages differ.
+        $check = new Check('status', null, 'in', [$expected], Blank::is($name) ? null : $name);
+        foreach ($this->checks as $existing) {
+            if ($existing->label() === $check->label()) {
                 throw new ConfigException(sprintf(
                     'Step "%s" already has a status check labelled "%s"; give each validateStatus() in a step its own name',
                     $this->name,
-                    $validator->label()
+                    $check->label()
                 ));
             }
         }
-        $this->validations[] = $validator;
+        $this->checks[] = $check;
 
         return $this;
     }
@@ -448,8 +519,8 @@ class Step
         if ($this->extracts !== []) {
             $array['extract'] = array_map(static fn (Extractor $extract): array => $extract->toArray(), $this->extracts);
         }
-        if ($this->validations !== []) {
-            $array['checks'] = array_map(static fn (Validator $check): array => $check->toArray(), $this->validations);
+        if ($this->checks !== []) {
+            $array['checks'] = array_map(static fn (Check $check): array => $check->toArray(), $this->checks);
         }
         if ($this->thinkTime !== null) {
             $array['think_time'] = $this->thinkTime;
@@ -519,6 +590,71 @@ class Step
                 $this->checkJsonValue($child, $path . '[' . var_export($key, true) . ']', $depth + 1);
             }
         }
+    }
+
+    /**
+     * Adds $check after refusing a blank or invalid UTF-8 name, or a label another check in the
+     * step already has. Strings are checked for UTF-8 first, because a /u regex fails on it.
+     *
+     * @throws ConfigException naming the step and $method
+     */
+    private function addCheck(string $method, Check $check): self
+    {
+        $name = $check->name();
+        if ($name !== null) {
+            if (preg_match('//u', $name) !== 1) {
+                throw new ConfigException($this->prefix() . $method . '() name: must be valid UTF-8');
+            }
+            if (Blank::is($name)) {
+                throw new ConfigException($this->prefix() . $method . '() name: is blank; leave it out to use the derived label');
+            }
+        }
+        $label = $check->label();
+        foreach ($this->checks as $k => $existing) {
+            if ($existing->label() === $label) {
+                throw new ConfigException($this->prefix() . sprintf(
+                    '%s(): the label %s is already used by checks[%d]; set a name: that is unique in the step',
+                    $method,
+                    json_encode($label, JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE | JSON_INVALID_UTF8_SUBSTITUTE),
+                    $k
+                ));
+            }
+        }
+        $this->checks[] = $check;
+
+        return $this;
+    }
+
+    /**
+     * @param int|array<array-key, mixed> $codes
+     *
+     * @return non-empty-list<int>
+     *
+     * @throws ConfigException naming the step and $method when the list is empty or a code is not
+     *                         an int from 100 to 599
+     */
+    private function statusCodes(string $method, int|array $codes): array
+    {
+        $codes = is_int($codes) ? [$codes] : array_values($codes);
+        if ($codes === []) {
+            throw new ConfigException($this->prefix() . $method . '() needs at least one status code');
+        }
+        $valid = [];
+        foreach ($codes as $code) {
+            if (! is_int($code)) {
+                throw new ConfigException($this->prefix() . sprintf(
+                    '%s() takes status codes as ints, got %s',
+                    $method,
+                    get_debug_type($code) . (is_scalar($code) ? ' ' . var_export($code, true) : '')
+                ));
+            }
+            if ($code < 100 || $code > 599) {
+                throw new ConfigException($this->prefix() . sprintf('%s() takes HTTP status codes from 100 to 599, got %d', $method, $code));
+            }
+            $valid[] = $code;
+        }
+
+        return $valid;
     }
 
     private function prefix(): string
