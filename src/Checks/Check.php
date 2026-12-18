@@ -75,15 +75,15 @@ final readonly class Check
     }
 
     /**
-     * Keys in the order type, selector, operator, name, on_fail. on_fail is left out when it is
-     * the type's default.
+     * Keys in the order type, selector, operator, name, on_fail. An empty selector and an on_fail
+     * that is the type's default are left out.
      *
      * @return array<string, mixed>
      */
     public function toArray(): array
     {
         $check = ['type' => $this->type];
-        if ($this->selector !== null) {
+        if ($this->selector !== null && $this->selector !== '') {
             $check['selector'] = $this->selector;
         }
         $check[$this->operator] = $this->value;
@@ -95,6 +95,20 @@ final readonly class Check
         }
 
         return $check;
+    }
+
+    /**
+     * $text JSON-quoted for an error message, cut to MAX_LABEL_BYTES with "..." as the
+     * definition format's messages do. Check UTF-8 first.
+     */
+    public static function quoteShort(string $text): string
+    {
+        $short = self::cut($text);
+        if ($short !== $text) {
+            $short .= '...';
+        }
+
+        return (string) json_encode($short, JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE | JSON_INVALID_UTF8_SUBSTITUTE);
     }
 
     private function labelValue(): string

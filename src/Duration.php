@@ -109,6 +109,16 @@ final readonly class Duration implements \Stringable
     }
 
     /**
+     * The length in whole milliseconds, which is how it is stored.
+     *
+     * @internal
+     */
+    public function toMilliseconds(): int
+    {
+        return $this->milliseconds;
+    }
+
+    /**
      * @throws VoltTestException
      */
     private static function add(int $total, string $name, int|float $part, int $unitMs): int
