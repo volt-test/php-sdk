@@ -111,7 +111,7 @@ class VoltTestCloudTest extends TestCase
         $this->voltTest->scenario('Simple Test')
             ->step('Homepage')
             ->get('http://example.com')
-            ->validateStatus('success', 200);
+            ->checkStatus(200, name: 'success');
 
         $result = $this->voltTest->run(false);
 
@@ -139,7 +139,7 @@ class VoltTestCloudTest extends TestCase
         $this->voltTest->scenario('Test')
             ->step('Step')
             ->get('http://example.com')
-            ->validateStatus('success', 200);
+            ->checkStatus(200, name: 'success');
 
         $this->voltTest->run(false);
 
@@ -162,7 +162,7 @@ class VoltTestCloudTest extends TestCase
         $this->voltTest->scenario('Test')
             ->step('Step')
             ->get('http://example.com')
-            ->validateStatus('success', 200);
+            ->checkStatus(200, name: 'success');
 
         $result = $this->voltTest->run(false);
 
@@ -187,7 +187,7 @@ class VoltTestCloudTest extends TestCase
         $this->voltTest->scenario('Test')
             ->step('Step')
             ->get('http://example.com')
-            ->validateStatus('success', 200);
+            ->checkStatus(200, name: 'success');
 
         $this->expectException(RunFailedException::class);
         $this->expectExceptionMessage('Cloud run failed');
@@ -214,7 +214,7 @@ class VoltTestCloudTest extends TestCase
         $this->voltTest->scenario('Test')
             ->step('Step')
             ->get('http://example.com')
-            ->validateStatus('success', 200);
+            ->checkStatus(200, name: 'success');
 
         $this->expectException(RunFailedException::class);
         $this->expectExceptionMessage('Cloud run failed: Target unreachable');
@@ -236,7 +236,7 @@ class VoltTestCloudTest extends TestCase
         $this->voltTest->scenario('Test')
             ->step('Step')
             ->get('http://example.com')
-            ->validateStatus('success', 200);
+            ->checkStatus(200, name: 'success');
 
         $this->expectException(RunFailedException::class);
         $this->expectExceptionMessage('Cloud run was stopped');
@@ -258,7 +258,7 @@ class VoltTestCloudTest extends TestCase
         $this->voltTest->scenario('Test')
             ->step('Step')
             ->get('http://example.com')
-            ->validateStatus('success', 200);
+            ->checkStatus(200, name: 'success');
 
         $this->expectException(AuthenticationException::class);
         $this->expectExceptionMessage('Invalid API key');
@@ -280,7 +280,7 @@ class VoltTestCloudTest extends TestCase
         $this->voltTest->scenario('Test')
             ->step('Step')
             ->get('http://example.com')
-            ->validateStatus('success', 200);
+            ->checkStatus(200, name: 'success');
 
         $this->expectException(PlanLimitException::class);
 
@@ -301,7 +301,7 @@ class VoltTestCloudTest extends TestCase
         $this->voltTest->scenario('Test')
             ->step('Step')
             ->get('http://example.com')
-            ->validateStatus('success', 200);
+            ->checkStatus(200, name: 'success');
 
         $this->expectException(CloudConnectionException::class);
 
@@ -322,7 +322,7 @@ class VoltTestCloudTest extends TestCase
         $this->voltTest->scenario('Test')
             ->step('Step')
             ->get('http://example.com')
-            ->validateStatus('success', 200);
+            ->checkStatus(200, name: 'success');
 
         $this->expectException(CloudTimeoutException::class);
 
@@ -343,7 +343,7 @@ class VoltTestCloudTest extends TestCase
         $this->voltTest->scenario('Test')
             ->step('Step')
             ->get('http://example.com')
-            ->validateStatus('success', 200);
+            ->checkStatus(200, name: 'success');
 
         $this->expectException(CloudException::class);
         $this->expectExceptionMessage('Failed to parse cloud result');
@@ -389,7 +389,7 @@ class VoltTestCloudTest extends TestCase
         $this->voltTest->scenario('Test')
             ->step('Step')
             ->get('http://example.com')
-            ->validateStatus('success', 200);
+            ->checkStatus(200, name: 'success');
 
         $result = $this->voltTest->run(false);
 
@@ -435,7 +435,7 @@ class VoltTestCloudTest extends TestCase
         $this->voltTest->scenario('Test')
             ->step('Step')
             ->get('http://example.com')
-            ->validateStatus('success', 200);
+            ->checkStatus(200, name: 'success');
 
         $result = $this->voltTest->run(false);
 
@@ -460,7 +460,7 @@ class VoltTestCloudTest extends TestCase
         $this->voltTest->scenario('Simple Test')
             ->step('Homepage')
             ->get('http://example.com')
-            ->validateStatus('success', 200);
+            ->checkStatus(200, name: 'success');
 
         $result = $this->voltTest->run(false);
 
@@ -510,7 +510,7 @@ class VoltTestCloudTest extends TestCase
         $this->voltTest->scenario('Test')
             ->step('Step')
             ->get('http://example.com')
-            ->validateStatus('success', 200);
+            ->checkStatus(200, name: 'success');
 
         $result = $this->voltTest->run(false);
 
@@ -542,7 +542,7 @@ class VoltTestCloudTest extends TestCase
         $this->voltTest->scenario('Test')
             ->step('Step')
             ->get('http://example.com')
-            ->validateStatus('success', 200);
+            ->checkStatus(200, name: 'success');
 
         $result = $this->voltTest->run(false);
 

@@ -77,7 +77,7 @@ class VoltTestTest extends TestCase
         $scenario->step('Login')
             ->post('http://example.com/login')
             ->json(['username' => 'test', 'password' => 'test'])
-            ->validateStatus('success', 200);
+            ->checkStatus(200, name: 'success');
 
         $this->assertCount(1, $this->getPrivateProperty($this->voltTest, 'scenarios'));
     }
@@ -101,7 +101,7 @@ class VoltTestTest extends TestCase
         $this->voltTest->scenario('Simple Test')
             ->step('Homepage')
             ->get('http://example.com')
-            ->validateStatus('success', 200);
+            ->checkStatus(200, name: 'success');
 
         // Run test
         $result = $this->voltTest->run(false);

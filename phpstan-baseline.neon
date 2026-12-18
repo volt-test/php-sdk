@@ -319,12 +319,6 @@ parameters:
 			path: src/TestableProcessManager.php
 
 		-
-			message: '#^Method VoltTest\\Validators\\Validator\:\:toArray\(\) return type has no value type specified in iterable type array\.$#'
-			identifier: missingType.iterableValue
-			count: 1
-			path: src/Validators/Validator.php
-
-		-
 			message: '#^Method VoltTest\\VoltTest\:\:promptForConflict\(\) has parameter \$existingTests with no value type specified in iterable type array\.$#'
 			identifier: missingType.iterableValue
 			count: 1
