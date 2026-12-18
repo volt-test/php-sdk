@@ -31,7 +31,7 @@ class StepFormatTest extends TestCase
             ->get(self::URL)
             ->header('Authorization', 'Bearer abc')
             ->extractFromHeader('id', 'X-Id')
-            ->validateStatus('ok', 200);
+            ->checkStatus(200, name: 'ok');
 
         $array = $step->toArray();
         $request = $array['request'];
@@ -50,17 +50,17 @@ class StepFormatTest extends TestCase
         $this->assertStringContainsString('"headers":{"0":"zero"}', $this->json($step));
     }
 
-    public function testChecksOnlyAfterValidateStatus(): void
+    public function testChecksOnlyAfterACheck(): void
     {
         $withoutCheck = (new Step('Home'))->get(self::URL)->extractFromCookie('sid', 'sid');
 
         $this->assertArrayNotHasKey('checks', $withoutCheck->toArray());
-        $this->assertArrayHasKey('checks', $withoutCheck->validateStatus('ok', 200)->toArray());
+        $this->assertArrayHasKey('checks', $withoutCheck->checkStatus(200, name: 'ok')->toArray());
     }
 
     public function testExtractOnlyWhenNotEmpty(): void
     {
-        $step = (new Step('Home'))->get(self::URL)->validateStatus('ok', 200);
+        $step = (new Step('Home'))->get(self::URL)->checkStatus(200, name: 'ok');
 
         $this->assertArrayNotHasKey('extract', $step->toArray());
         $this->assertArrayHasKey('extract', $step->extractFromJson('id', 'data.id')->toArray());
@@ -71,9 +71,9 @@ class StepFormatTest extends TestCase
         $this->assertSame(['method' => 'POST', 'url' => self::URL], $this->request((new Step('Post'))->post(self::URL)));
     }
 
-    public function testValidateStatusWritesAStatusCheck(): void
+    public function testCheckStatusWritesAStatusCheck(): void
     {
-        $step = (new Step('Home'))->get(self::URL)->validateStatus('ok', 200)->validateStatus('created', 201);
+        $step = (new Step('Home'))->get(self::URL)->checkStatus(200, name: 'ok')->checkStatus(201, name: 'created');
 
         $this->assertSame(
             [
@@ -85,11 +85,14 @@ class StepFormatTest extends TestCase
     }
 
     #[DataProvider('blankNames')]
-    public function testBlankStatusCheckNameIsLeftOut(string $name): void
+    public function testBlankStatusCheckNameIsRefused(string $name): void
     {
-        $step = (new Step('Home'))->get(self::URL)->validateStatus($name, 404);
+        $step = (new Step('Home'))->get(self::URL);
 
-        $this->assertSame([['type' => 'status', 'in' => [404]]], $step->toArray()['checks']);
+        $this->expectException(ConfigException::class);
+        $this->expectExceptionMessage("step 'Home': checkStatus() name: is blank; leave it out to use the derived label");
+
+        $step->checkStatus(404, name: $name);
     }
 
     /**
@@ -100,17 +103,24 @@ class StepFormatTest extends TestCase
         return ['empty' => [''], 'spaces' => ['  '], 'tab' => ["\t"]];
     }
 
+    public function testStatusCheckWithoutANameWritesNoName(): void
+    {
+        $step = (new Step('Home'))->get(self::URL)->checkStatus(404);
+
+        $this->assertSame([['type' => 'status', 'in' => [404]]], $step->toArray()['checks']);
+    }
+
     #[DataProvider('statusCodes')]
-    public function testValidateStatusTakesCodesFrom100To599(int $code, bool $accepted): void
+    public function testCheckStatusTakesCodesFrom100To599(int $code, bool $accepted): void
     {
         $step = (new Step('Home'))->get(self::URL);
 
         if (! $accepted) {
             $this->expectException(ConfigException::class);
-            $this->expectExceptionMessage('validateStatus() takes an HTTP status code from 100 to 599, got ' . $code);
+            $this->expectExceptionMessage("step 'Home': checkStatus() takes HTTP status codes from 100 to 599, got " . $code);
         }
 
-        $step->validateStatus('ok', $code);
+        $step->checkStatus($code, name: 'ok');
 
         $this->assertSame([['type' => 'status', 'in' => [$code], 'name' => 'ok']], $step->toArray()['checks']);
     }
@@ -131,35 +141,38 @@ class StepFormatTest extends TestCase
     }
 
     #[DataProvider('duplicateLabels')]
-    public function testDuplicateStatusCheckLabelInAStepIsRefused(string $firstName, int $firstCode, string $secondName, int $secondCode, string $label): void
+    public function testDuplicateStatusCheckLabelInAStepIsRefused(?string $firstName, int $firstCode, ?string $secondName, int $secondCode, string $label): void
     {
-        $step = (new Step('Home'))->get(self::URL)->validateStatus($firstName, $firstCode);
+        $step = (new Step('Home'))->get(self::URL)->checkStatus($firstCode, name: $firstName);
 
         $this->expectException(ConfigException::class);
-        $this->expectExceptionMessage(sprintf('Step "Home" already has a status check labelled "%s"', $label));
+        $this->expectExceptionMessage(sprintf(
+            "step 'Home': checkStatus(): the label \"%s\" is already used by checks[0]; set a name: that is unique in the step",
+            $label
+        ));
 
-        $step->validateStatus($secondName, $secondCode);
+        $step->checkStatus($secondCode, name: $secondName);
     }
 
     /**
-     * @return array<string, array{string, int, string, int, string}>
+     * @return array<string, array{?string, int, ?string, int, string}>
      */
     public static function duplicateLabels(): array
     {
         return [
             'same name' => ['ok', 200, 'ok', 201, 'ok'],
-            'blank names, same code' => ['', 200, ' ', 200, 'status in [200]'],
-            'name equal to a derived label' => ['status in [200]', 201, '', 200, 'status in [200]'],
+            'no names, same code' => [null, 200, null, 200, 'status in [200]'],
+            'name equal to a derived label' => ['status in [200]', 201, null, 200, 'status in [200]'],
         ];
     }
 
     public function testDistinctStatusCheckLabelsAreAccepted(): void
     {
         $step = (new Step('Home'))->get(self::URL)
-            ->validateStatus('', 200)
-            ->validateStatus('', 201)
-            ->validateStatus('ok', 200)
-            ->validateStatus('OK', 200);
+            ->checkStatus(200)
+            ->checkStatus(201)
+            ->checkStatus(200, name: 'ok')
+            ->checkStatus(200, name: 'OK');
 
         $checks = $step->toArray()['checks'];
         $this->assertIsArray($checks);
@@ -168,12 +181,18 @@ class StepFormatTest extends TestCase
 
     public function testStatusCheckLabelsAreCountedPerStep(): void
     {
-        (new Step('One'))->get(self::URL)->validateStatus('ok', 200);
-        $step = (new Step('Two'))->get(self::URL)->validateStatus('ok', 200);
+        (new Step('One'))->get(self::URL)->checkStatus(200, name: 'ok');
+        $step = (new Step('Two'))->get(self::URL)->checkStatus(200, name: 'ok');
 
         $checks = $step->toArray()['checks'];
         $this->assertIsArray($checks);
         $this->assertCount(1, $checks);
+    }
+
+    public function testValidateStatusIsRemoved(): void
+    {
+        // Split so that a grep for the old name finds only UPGRADE.md.
+        $this->assertFalse(method_exists(Step::class, 'validate' . 'Status'));
     }
 
     public function testHtmlExtractorWithoutAttributeLeavesItOut(): void

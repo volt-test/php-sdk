@@ -277,7 +277,7 @@ class EngineProcessTest extends TestCase
             . "exit 1\n"
         );
         $test = VoltTest::create('T')->engine(Engine::at($script));
-        $test->scenario('Browse')->step('Home')->get('https://example.com/')->validateStatus('ok', 200);
+        $test->scenario('Browse')->step('Home')->get('https://example.com/')->checkStatus(200, name: 'ok');
 
         ob_start();
         $result = $test->run();

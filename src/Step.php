@@ -449,42 +449,6 @@ class Step
     }
 
     /**
-     * Checks that the response status is $expected. A failed status check fails the run.
-     *
-     * Example: $step->validateStatus('ok', 200)
-     *
-     * @param string $name the check's label in the results; blank means "status in [<code>]"
-     *
-     * @throws ConfigException when $expected is not from 100 to 599, or the step already has a
-     *                         check with the same label
-     */
-    public function validateStatus(string $name, int $expected): self
-    {
-        if ($expected < 100 || $expected > 599) {
-            throw new ConfigException(sprintf(
-                'validateStatus() takes an HTTP status code from 100 to 599, got %d (step "%s")',
-                $expected,
-                $this->name
-            ));
-        }
-
-        // Unlike checkStatus(), a blank or invalid UTF-8 name means no name here, and the messages differ.
-        $check = new Check('status', null, 'in', [$expected], Blank::is($name) ? null : $name);
-        foreach ($this->checks as $existing) {
-            if ($existing->label() === $check->label()) {
-                throw new ConfigException(sprintf(
-                    'Step "%s" already has a status check labelled "%s"; give each validateStatus() in a step its own name',
-                    $this->name,
-                    $check->label()
-                ));
-            }
-        }
-        $this->checks[] = $check;
-
-        return $this;
-    }
-
-    /**
      * Sets the pause after this step, as Scenario::thinkTime() does for every step: a duration, or
      * a range 'MIN-MAX' for a random pause between the two. A later call replaces it.
      *

@@ -57,12 +57,12 @@ class StepStatusCheckTest extends TestCase
         );
     }
 
-    public function testNamedCheckStatusWritesWhatValidateStatusWrote(): void
+    public function testNamedCheckStatusWritesTheName(): void
     {
-        $expected = [['type' => 'status', 'in' => [200], 'name' => 'ok']];
-
-        $this->assertSame($expected, $this->checks($this->step()->checkStatus(200, name: 'ok')));
-        $this->assertSame($expected, $this->checks($this->step()->validateStatus('ok', 200)));
+        $this->assertSame(
+            [['type' => 'status', 'in' => [200], 'name' => 'ok']],
+            $this->checks($this->step()->checkStatus(200, name: 'ok'))
+        );
     }
 
     public function testOnFailIsWrittenOnlyWhenNotTheStatusDefault(): void
@@ -222,10 +222,6 @@ class StepStatusCheckTest extends TestCase
                 static fn (Step $s) => $s->checkStatusNot(500, name: 'status between [200,299]')->checkStatusBetween(200, 299),
                 'checkStatusBetween(): the label "status between [200,299]" is already used by checks[0]',
             ],
-            'label used by validateStatus' => [
-                static fn (Step $s) => $s->validateStatus('ok', 200)->checkStatus(201, name: 'ok'),
-                'checkStatus(): the label "ok" is already used by checks[0]',
-            ],
             'empty name' => [
                 static fn (Step $s) => $s->checkStatus(200, name: ''),
                 'checkStatus() name: is blank; leave it out to use the derived label',
@@ -243,16 +239,6 @@ class StepStatusCheckTest extends TestCase
                 'checkStatus() name: must be valid UTF-8',
             ],
         ];
-    }
-
-    public function testValidateStatusLabelIsCheckedAgainstNewChecks(): void
-    {
-        $step = $this->step()->checkStatus(200);
-
-        $this->expectException(ConfigException::class);
-        $this->expectExceptionMessage('Step "Home" already has a status check labelled "status in [200]"; give each validateStatus() in a step its own name');
-
-        $step->validateStatus(' ', 200);
     }
 
     public function testRefusedCheckIsNotAdded(): void

@@ -134,10 +134,10 @@ class StepTest extends TestCase
             ->extractFromJson('test', 'invalid.$.path');
     }
 
-    public function testValidateStatus(): void
+    public function testNamedStatusCheck(): void
     {
         $this->step->get(self::TEST_URL)
-            ->validateStatus('success', 200);
+            ->checkStatus(200, name: 'success');
 
         $stepArray = $this->step->toArray();
         $this->assertSame([['type' => 'status', 'in' => [200], 'name' => 'success']], $stepArray['checks']);
@@ -149,7 +149,7 @@ class StepTest extends TestCase
             ->body(self::TEST_BODY, 'application/json')
             ->extractFromJson('userId', 'data.id')
             ->extractFromHeader('sessionId', 'X-Session-Id')
-            ->validateStatus('success', 201);
+            ->checkStatus(201, name: 'success');
 
         $stepArray = $step->toArray();
 
