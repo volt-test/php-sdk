@@ -7,7 +7,7 @@ use VoltTest\Exceptions\ConfigException;
 
 /**
  * Turns the five comparison words (below:, atMost:, above:, atLeast:, exactly:) into a
- * comparison such as "< 500ms", with the value forms the definition format accepts.
+ * comparison such as "< 500ms" or "> 0", with the value forms the definition format accepts.
  *
  * @internal
  */
@@ -28,6 +28,26 @@ final class Comparison
     // Matched after ASCII lowercasing and never with the i flag, which under /u would let a
     // Greek capital Mu stand for an M. [0-9], because \d under /u takes other digits too.
     private const DURATION = '/\A[0-9]+(?:\.[0-9]+)?(?:us|\x{B5}s|\x{3BC}s|ms|s|m)\z/u';
+
+    /**
+     * @param array<string, int|null> $words the five words, null when not given
+     *
+     * @return string the operator, one space and the value, e.g. "> 0"
+     *
+     * @throws ConfigException without the step name, when not exactly one word is given or its
+     *                         value is negative
+     */
+    public static function count(string $method, array $words): string
+    {
+        [$word, $value] = self::pick($method, $words);
+        if ($value < 0) {
+            throw new ConfigException(sprintf('%s() %s: must be 0 or more, got %d', $method, $word, $value));
+        }
+        $text = (string) $value;
+        self::refuseNeverPasses($method, $word, $text, $text);
+
+        return self::WORDS[$word] . ' ' . $text;
+    }
 
     /**
      * @param array<string, int|string|null> $words the five words, null when not given

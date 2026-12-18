@@ -6,6 +6,7 @@ use VoltTest\Checks\Blank;
 use VoltTest\Checks\Check;
 use VoltTest\Checks\Comparison;
 use VoltTest\Checks\FinalUrl;
+use VoltTest\Checks\JsonPath;
 use VoltTest\Exceptions\ConfigException;
 use VoltTest\Exceptions\InvalidJsonPathException;
 use VoltTest\Exceptions\InvalidRegexException;
@@ -26,6 +27,9 @@ class Step
      * would run until PHP is out of memory. Must stay well under json_encode()'s limit of 512.
      */
     private const MAX_JSON_DEPTH = 64;
+
+    // The JSON types a json is check takes.
+    private const JSON_TYPES = ['array', 'object', 'string', 'number', 'bool', 'null'];
 
     private string $name;
 
@@ -673,6 +677,249 @@ class Step
     }
 
     /**
+     * Checks that the value at $path in the JSON response body equals $value. A string equals a
+     * JSON string with the same text, true/false a JSON boolean, and a number a JSON number with
+     * the same exact decimal value (42 equals 42.0); there is no conversion between them. A ${var}
+     * in a string is compared as written. A failed check is counted in the check rate unless
+     * onFail: says otherwise.
+     *
+     * Paths look like "data.items[0].id"; "$." in front is optional. Leave name: out to use the
+     * derived label, such as "json $.data.items[0].id equals 42". It shows the value, so set a
+     * name when the value is secret.
+     *
+     * Example: $step->checkJson(path: 'data.status', value: 'paid')
+     * Example: $step->checkJson(path: 'order.id', value: new JsonNumber('12345678901234567890'))
+     *
+     * @param string $path A key, a key[N], or a dotted path of them. No wildcards, filters or
+     *                     bracket keys, and it can't start with a list index.
+     * @param string|int|float|bool|JsonNumber|null $value A string, int, finite float, true/false,
+     *                                                     or a JsonNumber for a number a float
+     *                                                     can't hold exactly. To check for null,
+     *                                                     use checkJsonType(type: 'null').
+     *
+     * @throws ConfigException naming the step when $path is not a supported path, $value is null,
+     *                         not finite or a whole float of 2^53 or more, a string is not valid
+     *                         UTF-8, name: is blank, or the label is already used by another check
+     *                         in the step
+     */
+    public function checkJson(
+        string $path,
+        string|int|float|bool|JsonNumber|null $value,
+        ?string $name = null,
+        OnFail $onFail = OnFail::Record,
+    ): self {
+        $selector = $this->jsonPath('checkJson', $path);
+        $value = $this->jsonScalar('checkJson', $path, $value);
+
+        return $this->addCheck('checkJson', new Check('json', $selector, 'equals', $value, $name, $onFail));
+    }
+
+    /**
+     * Checks that the JSON response body has a value at $path; an explicit null counts. A failed
+     * check is counted in the check rate unless onFail: says otherwise.
+     *
+     * Leave name: out to use the derived label, such as "json $.data.token exists".
+     *
+     * Example: $step->checkJsonExists(path: 'data.token')
+     *
+     * @throws ConfigException naming the step when $path is not a supported path, a string is not
+     *                         valid UTF-8, name: is blank, or the label is already used by another
+     *                         check in the step
+     */
+    public function checkJsonExists(string $path, ?string $name = null, OnFail $onFail = OnFail::Record): self
+    {
+        $selector = $this->jsonPath('checkJsonExists', $path);
+
+        return $this->addCheck('checkJsonExists', new Check('json', $selector, 'exists', true, $name, $onFail));
+    }
+
+    /**
+     * Checks that the JSON response body has no value at $path: a key is missing, a parent is not
+     * an object or list, or an index is out of range. A body that is not JSON fails. A failed
+     * check is counted in the check rate unless onFail: says otherwise.
+     *
+     * Leave name: out to use the derived label, such as "json $.error missing".
+     *
+     * Example: $step->checkJsonMissing(path: 'error')
+     *
+     * @throws ConfigException naming the step when $path is not a supported path, a string is not
+     *                         valid UTF-8, name: is blank, or the label is already used by another
+     *                         check in the step
+     */
+    public function checkJsonMissing(string $path, ?string $name = null, OnFail $onFail = OnFail::Record): self
+    {
+        $selector = $this->jsonPath('checkJsonMissing', $path);
+
+        return $this->addCheck('checkJsonMissing', new Check('json', $selector, 'missing', true, $name, $onFail));
+    }
+
+    /**
+     * Checks that the value at $path in the JSON response body is of the JSON type $type. A
+     * failed check is counted in the check rate unless onFail: says otherwise.
+     *
+     * Leave name: out to use the derived label, such as "json $.data.items is array".
+     *
+     * Example: $step->checkJsonType(path: 'data.items', type: 'array')
+     *
+     * @param string $type One of 'array', 'object', 'string', 'number', 'bool' or 'null'.
+     *
+     * @throws ConfigException naming the step when $path is not a supported path, $type is not one
+     *                         of the six, a string is not valid UTF-8, name: is blank, or the label
+     *                         is already used by another check in the step
+     */
+    public function checkJsonType(string $path, string $type, ?string $name = null, OnFail $onFail = OnFail::Record): self
+    {
+        $selector = $this->jsonPath('checkJsonType', $path);
+        if (! in_array($type, self::JSON_TYPES, true)) {
+            $this->checkUtf8('checkJsonType', 'type', $type);
+
+            throw new ConfigException($this->prefix() . sprintf(
+                'checkJsonType() type must be one of "array", "object", "string", "number", "bool" or "null", got %s',
+                Check::quoteShort($type)
+            ));
+        }
+
+        return $this->addCheck('checkJsonType', new Check('json', $selector, 'is', $type, $name, $onFail));
+    }
+
+    /**
+     * Checks the length of the list at $path in the JSON response body. Give exactly one of
+     * below:, atMost:, above:, atLeast: or exactly:, as a named argument. A value that is not a
+     * list fails. A failed check is counted in the check rate unless onFail: says otherwise.
+     *
+     * Leave name: out to use the derived label, such as "json $.data.items count > 0".
+     *
+     * Example: $step->checkJsonCount(path: 'data.items', above: 0)
+     * Example: $step->checkJsonCount(path: 'data.items', exactly: 20, name: 'full page')
+     *
+     * @param int|null $below Passes when the length is less than this.
+     * @param int|null $atMost Passes when the length is this or less.
+     * @param int|null $above Passes when the length is more than this.
+     * @param int|null $atLeast Passes when the length is this or more.
+     * @param int|null $exactly Passes when the length is this.
+     *
+     * @throws ConfigException naming the step when $path is not a supported path, not exactly one
+     *                         of the five is given, the value is negative or below: 0, name: is
+     *                         blank or not valid UTF-8, or the label is already used by another
+     *                         check in the step
+     */
+    public function checkJsonCount(
+        string $path,
+        ?int $below = null,
+        ?int $atMost = null,
+        ?int $above = null,
+        ?int $atLeast = null,
+        ?int $exactly = null,
+        ?string $name = null,
+        OnFail $onFail = OnFail::Record,
+    ): self {
+        $selector = $this->jsonPath('checkJsonCount', $path);
+
+        try {
+            $count = Comparison::count('checkJsonCount', compact('below', 'atMost', 'above', 'atLeast', 'exactly'));
+        } catch (ConfigException $e) {
+            throw new ConfigException($this->prefix() . $e->getMessage(), 0, $e);
+        }
+
+        return $this->addCheck('checkJsonCount', new Check('json', $selector, 'count', $count, $name, $onFail));
+    }
+
+    /**
+     * Checks that the value at $path in the JSON response body is a string that matches
+     * $pattern, in RE2 syntax with no delimiters: '^ok$', not '/^ok$/'. Any other type fails. A
+     * ${var} in it is read as written. The engine checks the syntax before the first request. A
+     * failed check is counted in the check rate unless onFail: says otherwise.
+     *
+     * Leave name: out to use the derived label, such as 'json $.data.email matches "@example\\.com$"'.
+     *
+     * Example: $step->checkJsonMatches(path: 'data.email', pattern: '@example\.com$')
+     *
+     * @throws ConfigException naming the step when $path is not a supported path, $pattern is
+     *                         empty, a string is not valid UTF-8, name: is blank, or the label is
+     *                         already used by another check in the step
+     */
+    public function checkJsonMatches(string $path, string $pattern, ?string $name = null, OnFail $onFail = OnFail::Record): self
+    {
+        $selector = $this->jsonPath('checkJsonMatches', $path);
+        $this->checkNotEmpty('checkJsonMatches', 'pattern', $pattern);
+
+        return $this->addCheck('checkJsonMatches', new Check('json', $selector, 'matches', $pattern, $name, $onFail));
+    }
+
+    /**
+     * Checks that the value at $path in the JSON response body is a list with an element equal
+     * to $value, compared as checkJson() compares. It does not look inside strings: to check part
+     * of a string, use checkJsonMatches(). A ${var} in a string is compared as written. A failed
+     * check is counted in the check rate unless onFail: says otherwise.
+     *
+     * Leave name: out to use the derived label, such as 'json $.data.tags contains "sale"'. It
+     * shows the value, so set a name when the value is secret.
+     *
+     * Example: $step->checkJsonContains(path: 'data.tags', value: 'sale')
+     *
+     * @param string|int|float|bool|JsonNumber|null $value A string ('' included), int, finite
+     *                                                     float, true/false, or a JsonNumber.
+     *
+     * @throws ConfigException naming the step when $path is not a supported path, $value is null,
+     *                         not finite or a whole float of 2^53 or more, a string is not valid
+     *                         UTF-8, name: is blank, or the label is already used by another check
+     *                         in the step
+     */
+    public function checkJsonContains(
+        string $path,
+        string|int|float|bool|JsonNumber|null $value,
+        ?string $name = null,
+        OnFail $onFail = OnFail::Record,
+    ): self {
+        $selector = $this->jsonPath('checkJsonContains', $path);
+        $value = $this->jsonScalar('checkJsonContains', $path, $value);
+
+        return $this->addCheck('checkJsonContains', new Check('json', $selector, 'contains', $value, $name, $onFail));
+    }
+
+    /**
+     * Checks that the HTML response body has an element that matches the CSS selector $selector.
+     * The engine checks the selector before the first request. A failed check is counted in the
+     * check rate unless onFail: says otherwise.
+     *
+     * Leave name: out to use the derived label, such as "html form#checkout exists".
+     *
+     * Example: $step->checkHtmlExists(selector: 'form#checkout')
+     *
+     * @throws ConfigException naming the step when $selector is blank or not valid UTF-8, name: is
+     *                         blank, or the label is already used by another check in the step
+     */
+    public function checkHtmlExists(string $selector, ?string $name = null, OnFail $onFail = OnFail::Record): self
+    {
+        $selector = $this->cssSelector('checkHtmlExists', $selector);
+
+        return $this->addCheck('checkHtmlExists', new Check('html', $selector, 'exists', true, $name, $onFail));
+    }
+
+    /**
+     * Checks that the text of the first element matching the CSS selector $selector equals
+     * $text. The engine compares the element's text with the white space at both ends trimmed, so
+     * pass $text without it. A ${var} in $text is compared as written. A failed check is counted
+     * in the check rate unless onFail: says otherwise.
+     *
+     * Leave name: out to use the derived label, such as 'html h1 equals "Order placed"'. It shows
+     * the value, so set a name when the value is secret.
+     *
+     * Example: $step->checkHtmlText(selector: 'h1', text: 'Order placed')
+     *
+     * @throws ConfigException naming the step when $selector is blank, a string is not valid
+     *                         UTF-8, name: is blank, or the label is already used by another check
+     *                         in the step
+     */
+    public function checkHtmlText(string $selector, string $text, ?string $name = null, OnFail $onFail = OnFail::Record): self
+    {
+        $selector = $this->cssSelector('checkHtmlText', $selector);
+        $this->checkUtf8('checkHtmlText', 'text', $text);
+
+        return $this->addCheck('checkHtmlText', new Check('html', $selector, 'equals', $text, $name, $onFail));
+    }
+
+    /**
      * Checks the total time of this step's request, the same measurement as the duration
      * thresholds. Give exactly one of below:, atMost:, above:, atLeast: or exactly:, as a named
      * argument: a Duration, or a string with a number and one unit (us, ms, s or m) such as
@@ -735,15 +982,12 @@ class Step
         // The engine compares with Go's url.URL.String(), so a value Go can't parse, or one
         // without a lower-case scheme and a host, would fail on every request.
         if (! FinalUrl::isValid($url)) {
-            $lowered = (string) preg_replace_callback('/\Ahttps?(?=:\/\/)/i', static fn (array $m): string => strtolower($m[0]), $url);
-            $hint = $lowered !== $url && FinalUrl::isValid($lowered)
-                ? 'write the scheme in lower case: ' . Check::quoteShort($lowered)
-                : 'to check part of the URL, use checkFinalUrlContains(text: ' . Check::quoteShort($url) . ')';
+            $hint = FinalUrl::hint($url);
 
             throw new ConfigException($this->prefix() . sprintf(
-                'checkFinalUrl() takes an absolute http(s) URL, got %s; %s',
+                'checkFinalUrl() takes an absolute http(s) URL, got %s%s',
                 Check::quoteShort($url),
-                $hint
+                $hint === '' ? '' : '; ' . $hint
             ));
         }
 
@@ -972,6 +1216,78 @@ class Step
         if ($value === '') {
             throw new ConfigException($this->prefix() . sprintf('%s() %s must not be empty', $method, $argument));
         }
+    }
+
+    /**
+     * @throws ConfigException naming the step and $method when $path is not a supported path
+     */
+    private function jsonPath(string $method, string $path): string
+    {
+        try {
+            return JsonPath::normalize($method, $path);
+        } catch (ConfigException $e) {
+            throw new ConfigException($this->prefix() . $e->getMessage(), 0, $e);
+        }
+    }
+
+    /**
+     * The expected value of a json equals or contains check. null is in the type only so it can
+     * get this message rather than PHP's TypeError.
+     *
+     * @throws ConfigException naming the step and $method when $value is null, not finite, a
+     *                         whole float a float can't hold exactly, or invalid UTF-8
+     */
+    private function jsonScalar(string $method, string $path, string|int|float|bool|JsonNumber|null $value): string|int|float|bool|JsonNumber
+    {
+        if ($value === null) {
+            if ($method === 'checkJson') {
+                $hint = sprintf("; to check for a JSON null, use checkJsonType(path: %s, type: 'null')", Check::quoteShort($path));
+            } else {
+                // A null never equals, so contains can't find one. Name path[0] only when the SDK
+                // takes it and the message can quote it in full.
+                $element = $path . '[0]';
+                $element = JsonPath::isValid(str_starts_with($element, '$.') ? $element : '$.' . $element)
+                    && strlen($element) <= Check::MAX_LABEL_BYTES
+                    ? sprintf("checkJsonType(path: %s, type: 'null')", Check::quoteShort($element))
+                    : "checkJsonType() with its path and type: 'null'";
+                $hint = ', which no list element equals; to check that one element is null, use ' . $element;
+            }
+
+            throw new ConfigException($this->prefix() . sprintf("%s() value can't be null%s", $method, $hint));
+        }
+        if (is_string($value)) {
+            $this->checkUtf8($method, 'value', $value);
+        }
+        if (is_float($value)) {
+            if (! is_finite($value)) {
+                throw new ConfigException($this->prefix() . sprintf('%s() value must be a finite number, got %s', $method, var_export($value, true)));
+            }
+            // From 2^53 a float can't hold every whole number, so the digits written may not be the intended ones.
+            if (abs($value) >= 2 ** 53) {
+                throw new ConfigException($this->prefix() . sprintf(
+                    "%s() value %s is a whole number too large for a float to hold exactly; pass its digits as new JsonNumber('...')",
+                    $method,
+                    DefinitionJson::encode($value)
+                ));
+            }
+        }
+
+        return $value;
+    }
+
+    /**
+     * CSS is not checked here; the engine compiles the selector before the first request.
+     *
+     * @throws ConfigException naming the step and $method when $selector is blank or not valid UTF-8
+     */
+    private function cssSelector(string $method, string $selector): string
+    {
+        $this->checkUtf8($method, 'selector', $selector);
+        if (Blank::is($selector)) {
+            throw new ConfigException($this->prefix() . sprintf('%s() selector is blank; pass a CSS selector such as "h1"', $method));
+        }
+
+        return $selector;
     }
 
     /**

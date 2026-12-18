@@ -315,7 +315,7 @@ class StepStatusCheckTest extends TestCase
             (new \ReflectionClass(Step::class))->getMethods(\ReflectionMethod::IS_PUBLIC),
             static fn (\ReflectionMethod $m): bool => str_starts_with($m->getName(), 'check')
         );
-        $this->assertGreaterThanOrEqual(18, count($methods));
+        $this->assertGreaterThanOrEqual(27, count($methods));
 
         foreach ($methods as $method) {
             $params = [];
