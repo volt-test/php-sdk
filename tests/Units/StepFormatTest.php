@@ -63,7 +63,7 @@ class StepFormatTest extends TestCase
         $step = (new Step('Home'))->get(self::URL)->checkStatus(200, name: 'ok');
 
         $this->assertArrayNotHasKey('extract', $step->toArray());
-        $this->assertArrayHasKey('extract', $step->extractFromJson('id', 'data.id')->toArray());
+        $this->assertArrayHasKey('extract', $step->extractJson('id', 'data.id')->toArray());
     }
 
     public function testStepWithoutBodyWritesNoBodyKeys(): void

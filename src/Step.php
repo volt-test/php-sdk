@@ -8,16 +8,15 @@ use VoltTest\Checks\Comparison;
 use VoltTest\Checks\FinalUrl;
 use VoltTest\Checks\JsonPath;
 use VoltTest\Exceptions\ConfigException;
-use VoltTest\Exceptions\InvalidJsonPathException;
 use VoltTest\Exceptions\InvalidRegexException;
 use VoltTest\Exceptions\InvalidRequestValidationException;
 use VoltTest\Exceptions\InvalidStepException;
 use VoltTest\Exceptions\VoltTestException;
 use VoltTest\Extractors\CookieExtractor;
+use VoltTest\Extractors\Extract;
 use VoltTest\Extractors\Extractor;
 use VoltTest\Extractors\HeaderExtractor;
 use VoltTest\Extractors\HtmlExtractor;
-use VoltTest\Extractors\JsonExtractor;
 use VoltTest\Extractors\RegexExtractor;
 
 class Step
@@ -35,6 +34,7 @@ class Step
 
     private Request $request;
 
+    /** @var list<Extract|Extractor> */
     private array $extracts = [];
 
     /** @var list<Check> */
@@ -343,19 +343,34 @@ class Step
     }
 
     /**
-     * Extracts a value from the response json body
-     * @param string $variableName The name of the variable to store the extracted value
-     * @param string $jsonPath The json path to use to extract the value
-     * @return self
-     * @throws InvalidJsonPathException
+     * Reads a value from the JSON response body into $variable, which later steps use as
+     * ${variable} in a URL, header or body. "$." in front of the path is optional; a path
+     * starting with [0] or [*] reads a response that is a list. When the path finds several
+     * values, pick: says which to take; without it, a [*] path takes the first.
+     *
+     * A miss (nothing found, or a JSON null) sets the variable to "". With required: true a miss
+     * is also a failed check labelled "extract <variable>", which by default is OnFail::Abort: it
+     * fails the run and ends the virtual user's current iteration. onFail: changes that and only
+     * applies with required: true.
+     *
+     * Example: $step->extractJson('token', 'data.access_token')
+     * Example: $step->extractJson('product_id', 'items[*].id', pick: Pick::Random, required: true)
+     * Example: $step->extractJson('first_id', '[0].id', required: true, onFail: OnFail::Record)
+     *
+     * @param string $path A key, key[N] or key[*], or a dotted path of them, optionally starting
+     *                     with [N] or [*]. No filters, bracket keys or negative indexes.
+     *
+     * @throws ConfigException naming the step when $variable is blank or not valid UTF-8, $path is
+     *                         not a supported path, onFail: is given without required: true, or
+     *                         the "extract <variable>" label of a required extractor is already
+     *                         used by a check or another required extractor in the step
      */
-    public function extractFromJson(string $variableName, string $jsonPath): self
+    public function extractJson(string $variable, string $path, ?Pick $pick = null, bool $required = false, ?OnFail $onFail = null): self
     {
-        $jsonExtractor = new JsonExtractor($variableName, $jsonPath);
-        $jsonExtractor->validate();
-        $this->extracts[] = $jsonExtractor;
+        $this->extractVariable('extractJson', $variable);
+        $selector = $this->jsonPath('extractJson', $path, true);
 
-        return $this;
+        return $this->addExtract('extractJson', new Extract($variable, $selector, null, 'json', $required, $onFail, $pick));
     }
 
     /**
@@ -1087,7 +1102,7 @@ class Step
             'request' => $this->request->toArray(),
         ];
         if ($this->extracts !== []) {
-            $array['extract'] = array_map(static fn (Extractor $extract): array => $extract->toArray(), $this->extracts);
+            $array['extract'] = array_map(static fn (Extract|Extractor $extract): array => $extract->toArray(), $this->extracts);
         }
         if ($this->checks !== []) {
             $array['checks'] = array_map(static fn (Check $check): array => $check->toArray(), $this->checks);
@@ -1163,8 +1178,9 @@ class Step
     }
 
     /**
-     * Adds $check after refusing a blank or invalid UTF-8 name, or a label another check in the
-     * step already has. Strings are checked for UTF-8 first, because a /u regex fails on it.
+     * Adds $check after refusing a blank or invalid UTF-8 name, or a label another check or a
+     * required extractor in the step already has. Strings are checked for UTF-8 first, because a
+     * /u regex fails on it.
      *
      * @throws ConfigException naming the step and $method
      */
@@ -1190,9 +1206,70 @@ class Step
                 ));
             }
         }
+        foreach ($this->extracts as $k => $extract) {
+            if ($extract instanceof Extract && $extract->required() && $extract->label() === $label) {
+                throw new ConfigException($this->prefix() . sprintf(
+                    '%s(): the label %s is already used by extract[%d]; set a name: that is unique in the step',
+                    $method,
+                    Check::quoteShort($label),
+                    $k
+                ));
+            }
+        }
         $this->checks[] = $check;
 
         return $this;
+    }
+
+    /**
+     * Adds $extract. A required extractor is a check labelled "extract <variable>", so that label
+     * must not be used by a check or another required extractor; labels are compared exactly.
+     *
+     * @throws ConfigException naming the step and $method when onFail: is given without
+     *                         required: true, or the label is already used
+     */
+    private function addExtract(string $method, Extract $extract): self
+    {
+        if ($extract->onFail() !== null && ! $extract->required()) {
+            throw new ConfigException($this->prefix() . $method . '() onFail: only applies with required: true');
+        }
+        if ($extract->required()) {
+            $label = $extract->label();
+            foreach ($this->checks as $k => $check) {
+                if ($check->label() === $label) {
+                    throw new ConfigException($this->prefix() . sprintf(
+                        '%s(): the label %s is already used by checks[%d]; give that check another name',
+                        $method,
+                        Check::quoteShort($label),
+                        $k
+                    ));
+                }
+            }
+            foreach ($this->extracts as $k => $existing) {
+                if ($existing instanceof Extract && $existing->required() && $existing->label() === $label) {
+                    throw new ConfigException($this->prefix() . sprintf(
+                        '%s(): the label %s is already used by extract[%d]; a step can have one required extractor per variable',
+                        $method,
+                        Check::quoteShort($label),
+                        $k
+                    ));
+                }
+            }
+        }
+        $this->extracts[] = $extract;
+
+        return $this;
+    }
+
+    /**
+     * @throws ConfigException naming the step and $method when $variable is blank or not valid UTF-8
+     */
+    private function extractVariable(string $method, string $variable): void
+    {
+        $this->checkUtf8($method, 'variable', $variable);
+        if (Blank::is($variable)) {
+            throw new ConfigException($this->prefix() . sprintf('%s() variable is blank; pass the name later steps read as ${name}', $method));
+        }
     }
 
     /**
@@ -1221,10 +1298,10 @@ class Step
     /**
      * @throws ConfigException naming the step and $method when $path is not a supported path
      */
-    private function jsonPath(string $method, string $path): string
+    private function jsonPath(string $method, string $path, bool $extract = false): string
     {
         try {
-            return JsonPath::normalize($method, $path);
+            return JsonPath::normalize($method, $path, $extract);
         } catch (ConfigException $e) {
             throw new ConfigException($this->prefix() . $e->getMessage(), 0, $e);
         }
