@@ -7,14 +7,14 @@ use PHPUnit\Framework\TestCase;
 use VoltTest\Checks\Blank;
 use VoltTest\Checks\Check;
 use VoltTest\DefinitionJson;
+use VoltTest\JsonNumber;
 use VoltTest\OnFail;
 
 /**
  * Labels must equal contract Check.Label() (definition/check.go), so a duplicate fails in PHP.
  * The vectors are copied from contract v0.10.0 definition/check_test.go, TestCheckLabel and
- * TestCheckLabelsUnique. The ones the SDK can't build yet (float numbers) and the "Label is
- * total" ones (no type, no operator or two operators) are left out: a Check always has a type
- * and exactly one operator.
+ * TestCheckLabelsUnique. The "Label is total" ones (no type, no operator or two operators) are
+ * left out: a Check always has a type and exactly one operator.
  */
 class CheckTest extends TestCase
 {
@@ -108,6 +108,16 @@ class CheckTest extends TestCase
                 new Check('json', '$.id', 'equals', 1234567890123456789),
                 '{"type":"json","selector":"$.id","equals":1234567890123456789}',
                 'json $.id equals 1234567890123456789',
+            ],
+            'json equals float' => [
+                new Check('json', '$.n', 'equals', 42.0),
+                '{"type":"json","selector":"$.n","equals":42.0}',
+                'json $.n equals 42.0',
+            ],
+            'json equals number literal' => [
+                new Check('json', '$.n', 'equals', new JsonNumber('42.0')),
+                '{"type":"json","selector":"$.n","equals":42.0}',
+                'json $.n equals 42.0',
             ],
             'json equals true' => [
                 new Check('json', '$.ok', 'equals', true),

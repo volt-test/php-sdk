@@ -8,7 +8,7 @@ namespace VoltTest\Checks;
 final class Blank
 {
     // The code points Go's unicode.IsSpace accepts, listed so they can't drift with PCRE's tables.
-    private const NOT_SPACE = '/[^\t\n\x{0B}\f\r \x{85}\x{A0}\x{1680}\x{2000}-\x{200A}\x{2028}\x{2029}\x{202F}\x{205F}\x{3000}]/u';
+    private const SPACE = '\t\n\x{0B}\f\r \x{85}\x{A0}\x{1680}\x{2000}-\x{200A}\x{2028}\x{2029}\x{202F}\x{205F}\x{3000}';
 
     /**
      * Whether $text is blank as Go's strings.TrimSpace sees it: empty, or only characters that
@@ -17,6 +17,15 @@ final class Blank
      */
     public static function is(string $text): bool
     {
-        return preg_match(self::NOT_SPACE, $text) !== 1;
+        return preg_match('/[^' . self::SPACE . ']/u', $text) !== 1;
+    }
+
+    /**
+     * Whether $text has a character that unicode.IsSpace accepts. Invalid UTF-8 counts as having
+     * none, so check UTF-8 first.
+     */
+    public static function has(string $text): bool
+    {
+        return preg_match('/[' . self::SPACE . ']/u', $text) === 1;
     }
 }

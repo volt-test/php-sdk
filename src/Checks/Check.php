@@ -2,6 +2,8 @@
 
 namespace VoltTest\Checks;
 
+use VoltTest\DefinitionJson;
+use VoltTest\JsonNumber;
 use VoltTest\OnFail;
 
 /**
@@ -23,15 +25,16 @@ final readonly class Check
     private OnFail $onFail;
 
     /**
-     * @param list<int>|string|int|bool $value status codes for in, not_in and between; true for
-     *                                         exists, missing and empty
+     * @param list<int>|string|int|float|bool|JsonNumber $value status codes for in, not_in and
+     *                                                          between; true for exists, missing and
+     *                                                          empty; a finite float
      * @param OnFail|null $onFail null means the type's default
      */
     public function __construct(
         private string $type,
         private ?string $selector,
         private string $operator,
-        private array|string|int|bool $value,
+        private array|string|int|float|bool|JsonNumber $value,
         private ?string $name = null,
         ?OnFail $onFail = null,
     ) {
@@ -125,6 +128,13 @@ final readonly class Check
         }
         if (is_int($value)) {
             return (string) $value;
+        }
+        // Numbers show the text the definition is written with, such as 42.0.
+        if (is_float($value)) {
+            return DefinitionJson::encode($value);
+        }
+        if ($value instanceof JsonNumber) {
+            return $value->number;
         }
         if (in_array($this->operator, self::QUOTED_OPERATORS, true)) {
             // Same escapes as Go's encoder without HTML escaping. Callers refuse invalid UTF-8 first.

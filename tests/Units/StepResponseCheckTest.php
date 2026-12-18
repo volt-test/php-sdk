@@ -283,44 +283,167 @@ class StepResponseCheckTest extends TestCase
 
     /**
      * Values Go's url.Parse refuses, or that have no host: they could never equal a final URL.
+     * The hint names a fact about the value and never writes a fixed URL. It never suggests a
+     * checkFinalUrlContains() text that could never pass either.
      *
-     * @return array<string, array{string}>
+     * @return array<string, array{string, string}> the URL and the hint after "; ", or ''
      */
     public static function refusedFinalUrls(): array
     {
+        $variable = 'a ${var} is compared as written, not replaced, so it can\'t stand for the scheme, host or port';
+        $escape = 'a % must start a %XX escape, such as %20';
+        $space = 'a URL can\'t have white space before its path';
+        $slash = 'it has only one slash after the scheme';
+
         return [
-            'user info and no host' => ['https://user@/cart'],
-            'port not a number' => ['https://shop.example.com:abc/cart'],
-            'bad escape in the path' => ['https://shop.example.com/%zz'],
-            'bad escape in the fragment' => ['https://shop.example.com/#%zz'],
-            'unclosed ip v6 bracket' => ['https://[::1/'],
-            'variable as the host' => ['https://${host}/cart'],
-            'ascii escape in the host' => ['http://%41'],
-            'pipe in the host' => ['http://a|b'],
-            'space in the user info' => ['https://u p@example.com/'],
-            'bad escape in the user info' => ['https://u%zz@example.com/'],
-            'ip v4 in brackets' => ['http://[192.0.2.1]/'],
-            'text after the bracket' => ['http://[::1]x/'],
-            'bracket inside the host' => ['http://a[::1]/'],
-            'empty zone' => ['http://[fe80::1%25]/'],
-            'non-ascii escape in the zone' => ['http://[fe80::1%25%c3]/'],
-            // Lower-casing the scheme does not make these valid, so the hint is the other method.
-            'upper case scheme only' => ['HTTP://'],
-            'upper case scheme and a space' => ['HTTP:// x'],
-            'upper case scheme and a bad port' => ['HTTPS://shop.example.com:abc/'],
+            'user info and no host' => ['https://user@/cart', 'it has no host'],
+            'port not a number' => ['https://shop.example.com:abc/cart', 'the port must be digits, got "abc"'],
+            'port not a number after ip v6' => ['http://[::1]:x/', 'the port must be digits, got "x"'],
+            'bad escape in the path' => ['https://shop.example.com/%zz', $escape],
+            'bad escape in the fragment' => ['https://shop.example.com/#%zz', $escape],
+            'bad escape in the user info' => ['https://u%zz@example.com/', $escape],
+            'unclosed ip v6 bracket' => ['https://[::1/', ''],
+            'variable as the host' => ['https://${host}/cart', $variable . '; to check the path, use checkFinalUrlContains(text: "/cart")'],
+            'variable as the port' => ['https://shop.example.com:${port}/cart', $variable . '; to check the path, use checkFinalUrlContains(text: "/cart")'],
+            'variable as the host and no path' => ['https://${host}', $variable],
+            'variable as the scheme' => ['${scheme}://shop.example.com/cart', $variable],
+            'variable and a path with a variable' => ['${base}/orders/${id}', $variable],
+            'variable and a query with a variable' => ['${base}/orders?id=${id}', $variable],
+            // A ${var} in the path is not why these are refused.
+            'bad port and a variable in the path' => ['https://shop.example.com:abc/${id}', 'the port must be digits, got "abc"'],
+            // A ${var} in the query or fragment is not why these are refused, even before a '/'.
+            'bad port and a variable in the query' => ['https://x.com:8a?next=${n}/cart', 'the port must be digits, got "8a"'],
+            'bad port and a variable in the query, no slash' => ['https://x.com:8a?id=${id}', 'the port must be digits, got "8a"'],
+            'bad port and a variable in the fragment' => ['https://x.com:8a#${f}/cart', 'the port must be digits, got "8a"'],
+            'variable in the query and no scheme' => ['shop.example.com?id=${id}/x', 'a ${var} is compared as written, not replaced'],
+            'variable as the host and a slash in the query' => ['https://${host}?next=/cart', $variable],
+            // With a scheme added these are accepted but never equal the final URL, so no scheme hint.
+            'relative path with a variable' => ['/orders/${id}', 'a ${var} is compared as written, not replaced'],
+            'relative path with braces' => ['/cart?q={x}', ''],
+            'relative path with a space' => ['/cart/a b', ''],
+            'user info Go escapes and no scheme' => ['a)@shop.example.com/cart', ''],
+            'ascii escape in the host' => ['http://%41', ''],
+            'pipe in the host' => ['http://a|b', ''],
+            // Go does not check escapes in the query, so a bad one there is not the problem.
+            'pipe in the host and a bad escape in the query' => ['http://a|b/?q=%zz', ''],
+            'space in the user info' => ['https://u p@example.com/', $space],
+            'no-break space in the user info' => ["https://u\u{00A0}p@example.com/", $space],
+            'space in the host and a bad port' => ['http://127.0.0.1 :18x765/cart', $space],
+            // Go accepts a non-ASCII space in the host, so the hint names the other problem.
+            'no-break space in the host and a bad port' => ["http://127.0.0.1\u{00A0}:18x765/cart", 'the port must be digits, got "18x765"'],
+            'user info, no-break space in the host and a bad port' => ["http://user@shop\u{00A0}.x:8a/", 'the port must be digits, got "8a"'],
+            'no-break space in the host and a bad escape' => ["http://shop\u{00A0}.example.com/caf%zz", $escape],
+            'ip v4 in brackets' => ['http://[192.0.2.1]/', ''],
+            'text after the bracket' => ['http://[::1]x/', ''],
+            'bracket inside the host' => ['http://a[::1]/', ''],
+            'empty zone' => ['http://[fe80::1%25]/', ''],
+            'non-ascii escape in the zone' => ['http://[fe80::1%25%c3]/', ''],
+            'no scheme' => ['shop.example.com/cart', 'it has no scheme'],
+            'path with non-ascii' => ["/caf\u{00E9}", ''],
+            'root path' => ['/', 'it has no scheme or host'],
+            'query only' => ['?b', 'it has no scheme or host'],
+            'empty' => ['', 'it has no scheme or host'],
+            'port and a path' => [':18765/cart', 'it has no scheme or host'],
+            'ip v4 host and no scheme' => ['127.0.0.1:8000/cart', 'it has no scheme'],
+            // Two slashes after the host, even an empty one, are more likely a scheme written wrong.
+            'two slashes and a host' => ['//example.com/cart', ''],
+            'two slashes after the host' => ['shop.example.com//cart', ''],
+            'path with a query' => ['/cart?id=5', 'to check part of the URL, use checkFinalUrlContains(text: "/cart?id=5")'],
+            // Go escapes much of a fragment, so a text with '#' is never suggested.
+            'path with a fragment after the query' => ['/cart?a#b', ''],
+            'variable and a fragment after the query' => ['${base}/api?a#b"c', $variable],
+            // Lower-casing the scheme does not make these valid, so the hint names the other problem.
+            'upper case scheme only' => ['HTTP://', 'it has no host'],
+            'upper case scheme and a space' => ['HTTP:// x', $space],
+            'upper case scheme and a bad port' => ['HTTPS://shop.example.com:abc/', 'the port must be digits, got "abc"'],
+            // In lower case these are accepted, but Go escapes part of them, so they never equal a final URL.
+            'upper case scheme and a path Go escapes' => ["HTTP://127.0.0.1:18765/caf\u{00E9}", ''],
+            'upper case scheme and a space in the path' => ['HTTPS://x/a b', ''],
+            'upper case scheme and a variable in the path' => ['HTTPS://x/${id}', 'a ${var} is compared as written, not replaced'],
+            'upper case scheme' => ['HTTP://example.com/', 'the scheme must be lower case'],
+            'upper case scheme and only a port' => ['HTTP://:18765/cart', 'the scheme must be lower case'],
+            'upper case scheme and braces in the query' => ['Https://x/q?{a}', ''],
+            'upper case scheme and a non-ascii host' => ["HTTPS://\u{00E9}.example/", ''],
+            'upper case scheme and user info Go escapes' => ['HTTPS://a!@example.com/', ''],
+            'upper case scheme and user info' => ['HTTPS://user:pw@example.com/', 'the scheme must be lower case'],
+            'upper case scheme and an ip v6 host' => ['HTTP://[::1]:8000/cart', 'the scheme must be lower case'],
+            // One slash after the scheme: adding https:// would give a host named "https".
+            'one slash after the scheme' => ['https:/shop.example.com/cart', $slash],
+            'one slash and no path' => ['http:/x', $slash],
+            'one slash and a port' => ['http:/shop.example.com:8080/a', $slash],
+            'one slash and a path Go escapes' => ['https:/x/a b', ''],
+            // With // written these have no host before the port, more likely a typo, so the slash is not named.
+            'one slash and only a port' => ['http:/:8080/cart', ''],
+            'one slash and an empty port' => ['https:/:?b', ''],
+            'one slash, a colon and two slashes' => ['https:/://b', ''],
+            'one slash, user info and only a port' => ['http:/u@:8080/x', ''],
+            'one slash, user info and a host' => ['http:/u@x:80/a', $slash],
+            'one slash and an upper case scheme' => ['HTTPS:/x', ''],
+            'one slash after another scheme' => ['ftp:/x', ''],
+            'scheme and no slash' => ['https:shop/x', ''],
+            'scheme and a number' => ['http:8080/cart', ''],
+            'scheme only' => ['https:', ''],
+            'empty port and no scheme' => ['localhost:/cart', ''],
+            'ip v4 host and an empty port' => ['127.0.0.1:/cart', ''],
+            'colon only' => [':', ''],
+            // Go reads "localhost" as a scheme here, so the value is not said to have no scheme.
+            'host and port and no scheme' => ['localhost:8000/cart', ''],
+            // No colon after the scheme: adding https:// would give a host named "https".
+            'no colon after the scheme' => ['https//shop.example.com/cart', ''],
+            'no colon after http' => ['http//x/a', ''],
+            'no colon and an upper case scheme' => ['Https//x/cart', ''],
+            'no colon and one slash' => ['http/x', ''],
+            // Two slashes after the host are more likely a scheme typo than a path.
+            'misspelt scheme and no colon' => ['htps//x/a', ''],
+            'dot for the colon' => ['https.//x', ''],
+            'host that starts with https' => ['https.example.com/cart', 'it has no scheme'],
         ];
     }
 
-    #[DataProvider('refusedFinalUrls')]
-    public function testFinalUrlsRefused(string $url): void
+    /**
+     * A checkFinalUrlContains() text over 128 bytes would be cut, and a cut text never passes, so
+     * the hint drops it.
+     *
+     * @return array<string, array{string, string}> the URL and the hint after "; "
+     */
+    public static function longFinalUrlHints(): array
     {
-        $this->expectException(ConfigException::class);
-        $this->expectExceptionMessage(sprintf(
-            'step \'Home\': checkFinalUrl() takes an absolute http(s) URL, got "%1$s"; to check part of the URL, use checkFinalUrlContains(text: "%1$s")',
-            $url
-        ));
+        $variable = 'a ${var} is compared as written, not replaced, so it can\'t stand for the scheme, host or port';
+        $path128 = '/' . str_repeat('b', 127);
+        $path129 = '/' . str_repeat('b', 128);
 
-        $this->step()->checkFinalUrl(url: $url);
+        return [
+            'variable host, path of 128 bytes' => ['${base}' . $path128, $variable . '; to check the path, use checkFinalUrlContains(text: "' . $path128 . '")'],
+            'variable host, path of 129 bytes' => ['${base}' . $path129, $variable . '; to check the path, use checkFinalUrlContains() with it'],
+            'variable in the host, path of 129 bytes' => ['https://${h}' . $path129, $variable . '; to check the path, use checkFinalUrlContains() with it'],
+            'path of 128 bytes' => [$path128, 'to check part of the URL, use checkFinalUrlContains(text: "' . $path128 . '")'],
+            'path of 129 bytes' => [$path129, 'to check part of the URL, use checkFinalUrlContains()'],
+        ];
+    }
+
+    #[DataProvider('longFinalUrlHints')]
+    public function testFinalUrlHintsDropALongSuggestion(string $url, string $hint): void
+    {
+        try {
+            $this->step()->checkFinalUrl(url: $url);
+            $this->fail('accepted');
+        } catch (ConfigException $e) {
+            $this->assertStringEndsWith('; ' . $hint, $e->getMessage());
+        }
+    }
+
+    #[DataProvider('refusedFinalUrls')]
+    public function testFinalUrlsRefused(string $url, string $hint): void
+    {
+        try {
+            $this->step()->checkFinalUrl(url: $url);
+            $this->fail('accepted');
+        } catch (ConfigException $e) {
+            $this->assertSame(
+                sprintf('step \'Home\': checkFinalUrl() takes an absolute http(s) URL, got %s%s', json_encode($url, JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE), $hint === '' ? '' : '; ' . $hint),
+                $e->getMessage()
+            );
+        }
     }
 
     #[DataProvider('acceptedFinalUrls')]
@@ -567,51 +690,51 @@ class StepResponseCheckTest extends TestCase
             ],
             'variable as final url' => [
                 static fn (Step $s) => $s->checkFinalUrl(url: '${base}/cart'),
-                'checkFinalUrl() takes an absolute http(s) URL, got "${base}/cart"; to check part of the URL, use checkFinalUrlContains(text: "${base}/cart")',
+                'checkFinalUrl() takes an absolute http(s) URL, got "${base}/cart"; a ${var} is compared as written, not replaced, so it can\'t stand for the scheme, host or port; to check the path, use checkFinalUrlContains(text: "/cart")',
             ],
             'scheme only' => [
                 static fn (Step $s) => $s->checkFinalUrl(url: 'https://'),
-                'checkFinalUrl() takes an absolute http(s) URL, got "https://"; to check part of the URL, use checkFinalUrlContains(text: "https://")',
+                'checkFinalUrl() takes an absolute http(s) URL, got "https://"; it has no host',
             ],
             'ftp url' => [
                 static fn (Step $s) => $s->checkFinalUrl(url: 'ftp://example.com/'),
-                'checkFinalUrl() takes an absolute http(s) URL, got "ftp://example.com/"; to check part of the URL, use checkFinalUrlContains(text: "ftp://example.com/")',
+                'checkFinalUrl() takes an absolute http(s) URL, got "ftp://example.com/"; only http and https URLs can be a final URL',
             ],
             'empty final url' => [
                 static fn (Step $s) => $s->checkFinalUrl(url: ''),
-                'checkFinalUrl() takes an absolute http(s) URL, got ""; to check part of the URL, use checkFinalUrlContains(text: "")',
+                'checkFinalUrl() takes an absolute http(s) URL, got ""; it has no scheme or host',
             ],
             'space as the host' => [
                 static fn (Step $s) => $s->checkFinalUrl(url: 'https:// '),
-                'checkFinalUrl() takes an absolute http(s) URL, got "https:// "; to check part of the URL, use checkFinalUrlContains(text: "https:// ")',
+                'checkFinalUrl() takes an absolute http(s) URL, got "https:// "; a URL can\'t have white space before its path',
             ],
             'query with no host' => [
                 static fn (Step $s) => $s->checkFinalUrl(url: 'https://?x'),
-                'checkFinalUrl() takes an absolute http(s) URL, got "https://?x"; to check part of the URL, use checkFinalUrlContains(text: "https://?x")',
+                'checkFinalUrl() takes an absolute http(s) URL, got "https://?x"; it has no host',
             ],
             'path with no host' => [
                 static fn (Step $s) => $s->checkFinalUrl(url: 'https:///cart'),
-                'checkFinalUrl() takes an absolute http(s) URL, got "https:///cart"; to check part of the URL, use checkFinalUrlContains(text: "https:///cart")',
+                'checkFinalUrl() takes an absolute http(s) URL, got "https:///cart"; it has no host',
             ],
             'space in the host' => [
                 static fn (Step $s) => $s->checkFinalUrl(url: 'https://shop example.com/'),
-                'checkFinalUrl() takes an absolute http(s) URL, got "https://shop example.com/"; to check part of the URL, use checkFinalUrlContains(text: "https://shop example.com/")',
+                'checkFinalUrl() takes an absolute http(s) URL, got "https://shop example.com/"; a URL can\'t have white space before its path',
             ],
             'control byte in the path' => [
                 static fn (Step $s) => $s->checkFinalUrl(url: "https://example.com/cart\n"),
-                'checkFinalUrl() takes an absolute http(s) URL, got "https://example.com/cart\\n"; to check part of the URL, use checkFinalUrlContains(text: "https://example.com/cart\\n")',
+                'checkFinalUrl() takes an absolute http(s) URL, got "https://example.com/cart\\n"; it has a control character, such as a newline or tab',
             ],
             'tab in the query' => [
                 static fn (Step $s) => $s->checkFinalUrl(url: "https://example.com/?q=\t"),
-                'checkFinalUrl() takes an absolute http(s) URL, got "https://example.com/?q=\\t"; to check part of the URL, use checkFinalUrlContains(text: "https://example.com/?q=\\t")',
+                'checkFinalUrl() takes an absolute http(s) URL, got "https://example.com/?q=\\t"; it has a control character, such as a newline or tab',
             ],
             'upper case scheme' => [
                 static fn (Step $s) => $s->checkFinalUrl(url: 'HTTP://example.com/'),
-                'checkFinalUrl() takes an absolute http(s) URL, got "HTTP://example.com/"; write the scheme in lower case: "http://example.com/"',
+                'checkFinalUrl() takes an absolute http(s) URL, got "HTTP://example.com/"; the scheme must be lower case',
             ],
             'mixed case scheme' => [
                 static fn (Step $s) => $s->checkFinalUrl(url: 'Https://Example.com/Cart'),
-                'checkFinalUrl() takes an absolute http(s) URL, got "Https://Example.com/Cart"; write the scheme in lower case: "https://Example.com/Cart"',
+                'checkFinalUrl() takes an absolute http(s) URL, got "Https://Example.com/Cart"; the scheme must be lower case',
             ],
             // Invalid UTF-8 in every string argument.
             'utf8 header' => [static fn (Step $s) => $s->checkHeader(header: "X\xff", value: 'x'), 'checkHeader() header must be valid UTF-8'],
