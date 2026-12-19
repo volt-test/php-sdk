@@ -37,6 +37,9 @@ class Step
     // Null means none; the scenario's think time applies.
     private ?string $thinkTime = null;
 
+    /** @var list<string> */
+    private array $thresholds = [];
+
     public function __construct(string $name)
     {
         if (empty($name)) {
@@ -1123,6 +1126,28 @@ class Step
     }
 
     /**
+     * Sets pass/fail rules for this step alone. An empty list clears them; a later call replaces
+     * them. Iteration metrics (iterations, iteration_duration...) belong on the test or a scenario.
+     *
+     * Example: $step->thresholds(['p95 < 300ms', 'check_rate > 99.5%'])
+     *
+     * @param array<array-key, mixed> $thresholds A list of non-blank threshold expressions.
+     *
+     * @throws ConfigException naming thresholds[i] when an entry is not a non-blank string or uses
+     *                         an iteration metric
+     */
+    public function thresholds(array $thresholds): self
+    {
+        try {
+            $this->thresholds = ThresholdsArgument::check($thresholds, step: true);
+        } catch (ConfigException $e) {
+            throw new ConfigException($this->prefix() . $e->getMessage(), 0, $e);
+        }
+
+        return $this;
+    }
+
+    /**
      * @return array<string, mixed>
      *
      * @throws ConfigException when no verb was called
@@ -1141,6 +1166,9 @@ class Step
         }
         if ($this->thinkTime !== null) {
             $array['think_time'] = $this->thinkTime;
+        }
+        if ($this->thresholds !== []) {
+            $array['thresholds'] = $this->thresholds;
         }
 
         return $array;
