@@ -5,5 +5,10 @@ This lists the 1.x calls that changed in 2.0 so far; the full table comes before
 | 1.x | 2.0 |
 |---|---|
 | `->validateStatus('ok', 200)` | `->checkStatus(200, name: 'ok')` |
+| `->extractFromJson('token', 'data.token')` | `->extractJson('token', 'data.token')` |
 
 In 2.0 a failed status check fails the run unless you pass `onFail: OnFail::Record`.
+
+In `extractJson()` the `$.` in front of the path is optional, so `'data.token'` and `'$.data.token'` are the same path, and `'[0].id'` reads the first element of a response that is a list.
+
+Extractor errors are now `ConfigException` (a `VoltTestException`); `InvalidJsonPathException` is gone.

@@ -4,7 +4,7 @@ namespace Tests\Units;
 
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
-use VoltTest\Exceptions\InvalidJsonPathException;
+use VoltTest\Exceptions\ConfigException;
 use VoltTest\Exceptions\InvalidRequestValidationException;
 use VoltTest\Exceptions\InvalidStepException;
 use VoltTest\Exceptions\VoltTestException;
@@ -84,10 +84,10 @@ class StepTest extends TestCase
         $this->assertEquals('header', $extract['type']);
     }
 
-    public function testExtractFromJson(): void
+    public function testExtractJson(): void
     {
         $this->step->get(self::TEST_URL)
-            ->extractFromJson('userId', 'data.user.id');
+            ->extractJson('userId', 'data.user.id');
 
         $stepArray = $this->step->toArray();
         $extract = $stepArray['extract'][0];
@@ -129,9 +129,9 @@ class StepTest extends TestCase
 
     public function testInvalidJsonPathThrowsException(): void
     {
-        $this->expectException(InvalidJsonPathException::class);
+        $this->expectException(ConfigException::class);
         $this->step->get(self::TEST_URL)
-            ->extractFromJson('test', 'invalid.$.path');
+            ->extractJson('test', 'a..b');
     }
 
     public function testNamedStatusCheck(): void
@@ -147,7 +147,7 @@ class StepTest extends TestCase
     {
         $step = $this->step->post(self::TEST_URL)
             ->body(self::TEST_BODY, 'application/json')
-            ->extractFromJson('userId', 'data.id')
+            ->extractJson('userId', 'data.id')
             ->extractFromHeader('sessionId', 'X-Session-Id')
             ->checkStatus(201, name: 'success');
 
