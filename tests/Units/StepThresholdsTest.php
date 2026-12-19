@@ -8,12 +8,13 @@ use VoltTest\Exceptions\ConfigException;
 use VoltTest\Exceptions\ErrorHandler;
 use VoltTest\Scenario;
 use VoltTest\Step;
+use VoltTest\ThresholdExpression;
 use VoltTest\VoltTest;
 
 class StepThresholdsTest extends TestCase
 {
     // Contract v0.10.0 metrics a step takes, each with a value of the right kind.
-    private const ALLOWED = [
+    public const ALLOWED = [
         'avg' => 'avg < 300ms',
         'min' => 'min < 300ms',
         'max' => 'max < 300ms',
@@ -43,7 +44,7 @@ class StepThresholdsTest extends TestCase
     ];
 
     // Contract v0.10.0 metrics only the test and its scenarios take.
-    private const REFUSED = [
+    public const REFUSED = [
         'iteration_duration' => 'iteration_duration < 10s',
         'iteration_duration_avg' => 'iteration_duration_avg < 10s',
         'iteration_duration_min' => 'iteration_duration_min < 10s',
@@ -76,7 +77,7 @@ class StepThresholdsTest extends TestCase
      */
     public static function allowedMetrics(): array
     {
-        return array_map(static fn (string $expr): array => [$expr], self::ALLOWED);
+        return array_map(static fn (string $expr): array => [$expr], self::measured());
     }
 
     #[DataProvider('allowedMetrics')]
@@ -87,9 +88,25 @@ class StepThresholdsTest extends TestCase
 
     public function testStepAcceptsEveryAllowedMetricAtOnce(): void
     {
-        $all = array_values(self::ALLOWED);
+        $all = array_values(self::measured());
 
         $this->assertSame($all, $this->step()->thresholds($all)->toArray()['thresholds']);
+    }
+
+    public function testStepRefusesTheByteMetricsTheEngineDoesNotMeasure(): void
+    {
+        $this->assertSame(['bytes_sent', 'bytes_received'], array_keys(array_diff_key(self::ALLOWED, self::measured())));
+        foreach (['bytes_sent', 'bytes_received'] as $metric) {
+            try {
+                $this->step()->thresholds(['p95 < 300ms', self::ALLOWED[$metric]]);
+                $this->fail("{$metric} was accepted on a step");
+            } catch (ConfigException $e) {
+                $this->assertSame(
+                    "step 'Products': thresholds[1]: {$metric} is not measured by the 2.0 engine yet, so a threshold on it can't pass; remove it",
+                    $e->getMessage()
+                );
+            }
+        }
     }
 
     /**
@@ -128,12 +145,10 @@ class StepThresholdsTest extends TestCase
             'no space before <' => ['iterations<5', 'iterations'],
             'no space before >' => ['iterations>0', 'iterations'],
             'no space before ==' => ['iterations==0', 'iterations'],
-            'no space before !=' => ['iterations!=0', 'iterations'],
             'tab before operator' => ["iterations\t>0", 'iterations'],
             'newline before operator' => ["iterations\n>0", 'iterations'],
             'carriage return before operator' => ["iterations\r>0", 'iterations'],
             'percentile name with no space' => ['iteration_duration_p99.9<1s', 'iteration_duration_p99.9'],
-            'metric alone' => ['iterations', 'iterations'],
         ];
     }
 
@@ -141,6 +156,35 @@ class StepThresholdsTest extends TestCase
     public function testStepRefusesIterationMetricHoweverItIsSpaced(string $expr, string $metric): void
     {
         $this->assertRefused([$expr], 0, $metric);
+    }
+
+    /**
+     * A malformed iteration threshold gets the syntax error, not the scope error.
+     *
+     * @return array<string, array{string, string}>
+     */
+    public static function syntaxBeforeScope(): array
+    {
+        return [
+            'no space before !=' => ['iterations!=0', '"!=" is not supported; use <, <=, >, >= or =='],
+            'metric alone' => ['iterations', 'missing operator after iterations; use <, <=, >, >= or =='],
+            'count with a unit' => ['iterations > 1ms', 'iterations is a count; write a plain number such as 100, without "ms"'],
+            'duration without a unit' => ['iteration_duration < 10', 'iteration_duration is a duration and needs a unit (us, ms, s or m); did you mean "10ms"?'],
+        ];
+    }
+
+    #[DataProvider('syntaxBeforeScope')]
+    public function testSyntaxErrorComesBeforeTheScopeError(string $expr, string $problem): void
+    {
+        try {
+            $this->step()->thresholds([$expr]);
+            $this->fail("{$expr} was accepted on a step");
+        } catch (ConfigException $e) {
+            $this->assertSame(
+                sprintf("step 'Products': thresholds[0]: invalid threshold \"%s\": %s", $expr, $problem),
+                $e->getMessage()
+            );
+        }
     }
 
     /**
@@ -261,6 +305,16 @@ class StepThresholdsTest extends TestCase
         $this->assertIsArray($json['scenarios'][0]['steps'][0]);
 
         $this->assertSame(['p95 < 300ms'], $json['scenarios'][0]['steps'][0]['thresholds']);
+    }
+
+    /**
+     * ALLOWED less the metrics the 2.0 engine does not measure yet.
+     *
+     * @return array<string, string>
+     */
+    private static function measured(): array
+    {
+        return array_diff_key(self::ALLOWED, array_flip(ThresholdExpression::NOT_MEASURED));
     }
 
     private function step(): Step
