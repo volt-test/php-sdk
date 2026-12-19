@@ -3,10 +3,12 @@
 namespace VoltTest;
 
 /**
- * Which value an extractor takes when its path finds several, or a list. Pass it as pick: to
- * Step::extractJson().
+ * Which value an extractor takes when it finds several, or a JSON list. Pass it as pick: to
+ * Step::extractJson(), extractRegex() or extractHtml(); header and cookie extractors read one
+ * value and don't take it.
  *
  * Example: $step->extractJson('product_id', 'items[*].id', pick: Pick::Random)
+ * Example: $step->extractHtml('product_url', 'a.product', attribute: 'href', pick: Pick::Last)
  */
 enum Pick: string
 {

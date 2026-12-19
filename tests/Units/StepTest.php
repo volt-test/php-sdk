@@ -58,10 +58,10 @@ class StepTest extends TestCase
         ], $stepArray['request']['headers']);
     }
 
-    public function testExtractFromCookie(): void
+    public function testExtractCookie(): void
     {
         $this->step->get(self::TEST_URL)
-            ->extractFromCookie('sessionId', 'PHPSESSID');
+            ->extractCookie('sessionId', 'PHPSESSID');
 
         $stepArray = $this->step->toArray();
         $extract = $stepArray['extract'][0];
@@ -71,10 +71,10 @@ class StepTest extends TestCase
         $this->assertEquals('cookie', $extract['type']);
     }
 
-    public function testExtractFromHeader(): void
+    public function testExtractHeader(): void
     {
         $this->step->get(self::TEST_URL)
-            ->extractFromHeader('token', 'Authorization');
+            ->extractHeader('token', 'Authorization');
 
         $stepArray = $this->step->toArray();
         $extract = $stepArray['extract'][0];
@@ -97,10 +97,10 @@ class StepTest extends TestCase
         $this->assertEquals('json', $extract['type']);
     }
 
-    public function testExtractFromHtml(): void
+    public function testExtractHtml(): void
     {
         $this->step->get(self::TEST_URL)
-            ->extractFromHtml('userId', 'div#user-id');
+            ->extractHtml('userId', 'div#user-id');
         $stepArray = $this->step->toArray();
         $extract = $stepArray['extract'][0];
         $this->assertEquals('userId', $extract['variable_name']);
@@ -108,10 +108,10 @@ class StepTest extends TestCase
         $this->assertEquals('html', $extract['type']);
     }
 
-    public function testExtractFromHtmlWithAttribute(): void
+    public function testExtractHtmlWithAttribute(): void
     {
         $this->step->get(self::TEST_URL)
-            ->extractFromHtml('userId', 'div#user-id', 'data-id');
+            ->extractHtml('userId', 'div#user-id', 'data-id');
         $stepArray = $this->step->toArray();
         $extract = $stepArray['extract'][0];
         $this->assertEquals('userId', $extract['variable_name']);
@@ -119,11 +119,11 @@ class StepTest extends TestCase
         $this->assertEquals('html', $extract['type']);
     }
 
-    public function testExtractFromHtmlThrowsException(): void
+    public function testExtractHtmlWithBlankAttributeThrowsException(): void
     {
         $this->expectException(VoltTestException::class);
         $this->step->get(self::TEST_URL)
-            ->extractFromHtml('userId', '#div#user-id', '');
+            ->extractHtml('userId', '#div#user-id', '');
         $this->step->toArray();
     }
 
@@ -148,7 +148,7 @@ class StepTest extends TestCase
         $step = $this->step->post(self::TEST_URL)
             ->body(self::TEST_BODY, 'application/json')
             ->extractJson('userId', 'data.id')
-            ->extractFromHeader('sessionId', 'X-Session-Id')
+            ->extractHeader('sessionId', 'X-Session-Id')
             ->checkStatus(201, name: 'success');
 
         $stepArray = $step->toArray();

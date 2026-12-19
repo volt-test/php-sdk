@@ -1,54 +1,6 @@
 parameters:
 	ignoreErrors:
 		-
-			message: '#^Method VoltTest\\Extractors\\CookieExtractor\:\:toArray\(\) return type has no value type specified in iterable type array\.$#'
-			identifier: missingType.iterableValue
-			count: 1
-			path: src/Extractors/CookieExtractor.php
-
-		-
-			message: '#^Method VoltTest\\Extractors\\Extractor\:\:toArray\(\) return type has no value type specified in iterable type array\.$#'
-			identifier: missingType.iterableValue
-			count: 1
-			path: src/Extractors/Extractor.php
-
-		-
-			message: '#^Method VoltTest\\Extractors\\HeaderExtractor\:\:toArray\(\) return type has no value type specified in iterable type array\.$#'
-			identifier: missingType.iterableValue
-			count: 1
-			path: src/Extractors/HeaderExtractor.php
-
-		-
-			message: '#^Method VoltTest\\Extractors\\HtmlExtractor\:\:toArray\(\) return type has no value type specified in iterable type array\.$#'
-			identifier: missingType.iterableValue
-			count: 1
-			path: src/Extractors/HtmlExtractor.php
-
-		-
-			message: '#^Method VoltTest\\Extractors\\RegexExtractor\:\:toArray\(\) return type has no value type specified in iterable type array\.$#'
-			identifier: missingType.iterableValue
-			count: 1
-			path: src/Extractors/RegexExtractor.php
-
-		-
-			message: '#^Parameter \#1 \$string of function trim expects string, mixed given\.$#'
-			identifier: argument.type
-			count: 2
-			path: src/Extractors/RegexExtractor.php
-
-		-
-			message: '#^Property VoltTest\\Extractors\\RegexExtractor\:\:\$selector has no type specified\.$#'
-			identifier: missingType.property
-			count: 1
-			path: src/Extractors/RegexExtractor.php
-
-		-
-			message: '#^Property VoltTest\\Extractors\\RegexExtractor\:\:\$variableName has no type specified\.$#'
-			identifier: missingType.property
-			count: 1
-			path: src/Extractors/RegexExtractor.php
-
-		-
 			message: '#^Method VoltTest\\Platform\:\:detectPlatform\(\) has parameter \$testing with no type specified\.$#'
 			identifier: missingType.parameter
 			count: 1
@@ -389,30 +341,6 @@ parameters:
 			identifier: encapsedStringPart.nonString
 			count: 1
 			path: src/VoltTest.php
-
-		-
-			message: '#^Method Tests\\Units\\CookieExtractorTest\:\:invalidSelectorProvider\(\) return type has no value type specified in iterable type array\.$#'
-			identifier: missingType.iterableValue
-			count: 1
-			path: tests/Units/CookieExtractorTest.php
-
-		-
-			message: '#^Method Tests\\Units\\CookieExtractorTest\:\:validSelectorProvider\(\) return type has no value type specified in iterable type array\.$#'
-			identifier: missingType.iterableValue
-			count: 1
-			path: tests/Units/CookieExtractorTest.php
-
-		-
-			message: '#^Method Tests\\Units\\HeaderExtractorTest\:\:invalidSelectorProvider\(\) return type has no value type specified in iterable type array\.$#'
-			identifier: missingType.iterableValue
-			count: 1
-			path: tests/Units/HeaderExtractorTest.php
-
-		-
-			message: '#^Method Tests\\Units\\HeaderExtractorTest\:\:validSelectorProvider\(\) return type has no value type specified in iterable type array\.$#'
-			identifier: missingType.iterableValue
-			count: 1
-			path: tests/Units/HeaderExtractorTest.php
 
 		-
 			message: '#^Argument of an invalid type list\<string\>\|false supplied for foreach, only iterables are supported\.$#'

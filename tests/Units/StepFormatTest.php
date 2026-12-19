@@ -5,7 +5,6 @@ namespace Tests\Units;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
 use VoltTest\Exceptions\ConfigException;
-use VoltTest\Extractors\HtmlExtractor;
 use VoltTest\Step;
 
 /**
@@ -30,7 +29,7 @@ class StepFormatTest extends TestCase
         $step = (new Step('Home'))
             ->get(self::URL)
             ->header('Authorization', 'Bearer abc')
-            ->extractFromHeader('id', 'X-Id')
+            ->extractHeader('id', 'X-Id')
             ->checkStatus(200, name: 'ok');
 
         $array = $step->toArray();
@@ -52,7 +51,7 @@ class StepFormatTest extends TestCase
 
     public function testChecksOnlyAfterACheck(): void
     {
-        $withoutCheck = (new Step('Home'))->get(self::URL)->extractFromCookie('sid', 'sid');
+        $withoutCheck = (new Step('Home'))->get(self::URL)->extractCookie('sid', 'sid');
 
         $this->assertArrayNotHasKey('checks', $withoutCheck->toArray());
         $this->assertArrayHasKey('checks', $withoutCheck->checkStatus(200, name: 'ok')->toArray());
@@ -198,20 +197,20 @@ class StepFormatTest extends TestCase
     public function testHtmlExtractorWithoutAttributeLeavesItOut(): void
     {
         $this->assertSame(
-            ['variable_name' => 'title', 'selector' => 'h1', 'type' => 'html'],
-            (new HtmlExtractor('title', 'h1'))->toArray()
-        );
-        $this->assertStringNotContainsString(
-            'attribute',
-            $this->json((new Step('Home'))->get(self::URL)->extractFromHtml('title', 'h1'))
+            ['name' => 'Home', 'request' => ['method' => 'GET', 'url' => self::URL], 'extract' => [
+                ['variable_name' => 'title', 'selector' => 'h1', 'type' => 'html'],
+            ]],
+            (new Step('Home'))->get(self::URL)->extractHtml('title', 'h1')->toArray()
         );
     }
 
     public function testHtmlExtractorWithAttributeWritesIt(): void
     {
         $this->assertSame(
-            ['variable_name' => 'id', 'selector' => 'h1', 'attribute' => 'data-id', 'type' => 'html'],
-            (new HtmlExtractor('id', 'h1', 'data-id'))->toArray()
+            ['name' => 'Home', 'request' => ['method' => 'GET', 'url' => self::URL], 'extract' => [
+                ['variable_name' => 'id', 'selector' => 'h1', 'attribute' => 'data-id', 'type' => 'html'],
+            ]],
+            (new Step('Home'))->get(self::URL)->extractHtml('id', 'h1', 'data-id')->toArray()
         );
     }
 
