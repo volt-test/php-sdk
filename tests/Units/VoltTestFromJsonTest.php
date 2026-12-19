@@ -54,6 +54,22 @@ class VoltTestFromJsonTest extends TestCase
         parent::tearDown();
     }
 
+    public function testFromJsonRefusesDuplicateScenarioNames(): void
+    {
+        $this->expectException(ConfigException::class);
+        $this->expectExceptionMessage("scenario name 'Browse' is already used; scenario names must be unique");
+
+        VoltTest::fromJson((string) json_encode([
+            'schema_version' => '2.0',
+            'name' => 'T',
+            'virtual_users' => 1,
+            'scenarios' => [
+                ['name' => 'Browse', 'steps' => []],
+                ['name' => 'Browse', 'steps' => []],
+            ],
+        ]));
+    }
+
     // --- contract fixtures ---
 
     public function testEveryFixtureIsPinned(): void
