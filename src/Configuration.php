@@ -206,7 +206,8 @@ class Configuration
      *
      * @param array<array-key, mixed> $thresholds a list of non-blank strings
      *
-     * @throws ConfigException when the value is not a list of non-blank strings
+     * @throws ConfigException when the value is not a list of non-blank strings, or an entry has a
+     *                         problem ThresholdExpression::problem() reports
      */
     public function setThresholds(array $thresholds): self
     {

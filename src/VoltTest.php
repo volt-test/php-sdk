@@ -242,7 +242,9 @@ class VoltTest
      *
      * @param array<array-key, mixed> $thresholds A list of non-blank threshold expressions.
      *
-     * @throws ConfigException naming thresholds[i] when an entry is not a non-blank string
+     * @throws ConfigException naming thresholds[i] when an entry is not a non-blank string, is not a
+     *                         valid expression for a known metric (with the engine's message), or uses
+     *                         bytes_sent or bytes_received, which the 2.0 engine doesn't measure yet
      */
     public function thresholds(array $thresholds): self
     {
