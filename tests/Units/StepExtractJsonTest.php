@@ -182,7 +182,7 @@ class StepExtractJsonTest extends TestCase
 
     public function testCheckAfterRequiredExtractorWithTheLabelIsRefused(): void
     {
-        $step = $this->step()->extractFromHeader('sid', 'X-Sid')->extractJson('token', 'token', required: true);
+        $step = $this->step()->extractHeader('sid', 'X-Sid')->extractJson('token', 'token', required: true);
 
         $this->expectException(ConfigException::class);
         $this->expectExceptionMessage(
@@ -328,6 +328,11 @@ class StepExtractJsonTest extends TestCase
         return [
             'JsonExtractor' => ['VoltTest\\Extractors\\JsonExtractor'],
             'InvalidJsonPathException' => ['VoltTest\\Exceptions\\InvalidJsonPathException'],
+            'HeaderExtractor' => ['VoltTest\\Extractors\\HeaderExtractor'],
+            'CookieExtractor' => ['VoltTest\\Extractors\\CookieExtractor'],
+            'RegexExtractor' => ['VoltTest\\Extractors\\RegexExtractor'],
+            'HtmlExtractor' => ['VoltTest\\Extractors\\HtmlExtractor'],
+            'InvalidRegexException' => ['VoltTest\\Exceptions\\InvalidRegexException'],
         ];
     }
 
@@ -342,13 +347,33 @@ class StepExtractJsonTest extends TestCase
      */
     public static function removedMethods(): array
     {
-        return ['extractFromJson' => ['extractFromJson']];
+        return [
+            'extractFromJson' => ['extractFromJson'],
+            'extractFromCookie' => ['extractFromCookie'],
+            'extractFromHeader' => ['extractFromHeader'],
+            'extractFromRegex' => ['extractFromRegex'],
+            'extractFromHtml' => ['extractFromHtml'],
+        ];
     }
 
     #[DataProvider('removedMethods')]
     public function testOneXMethodIsGone(string $method): void
     {
         $this->assertFalse((new \ReflectionClass(Step::class))->hasMethod($method), $method);
+    }
+
+    public function testOneXExtractorInterfaceIsGone(): void
+    {
+        // class_exists() is false for an interface, so it can't prove this.
+        $this->assertFalse(interface_exists('VoltTest\\Extractors\\Extractor'));
+    }
+
+    public function testExtractIsTheOnlyExtractorClass(): void
+    {
+        $files = scandir(dirname(__DIR__, 2) . '/src/Extractors');
+        $this->assertIsArray($files);
+
+        $this->assertSame(['Extract.php'], array_values(array_diff($files, ['.', '..'])));
     }
 
     private function step(): Step

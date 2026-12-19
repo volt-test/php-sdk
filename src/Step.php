@@ -8,16 +8,10 @@ use VoltTest\Checks\Comparison;
 use VoltTest\Checks\FinalUrl;
 use VoltTest\Checks\JsonPath;
 use VoltTest\Exceptions\ConfigException;
-use VoltTest\Exceptions\InvalidRegexException;
 use VoltTest\Exceptions\InvalidRequestValidationException;
 use VoltTest\Exceptions\InvalidStepException;
 use VoltTest\Exceptions\VoltTestException;
-use VoltTest\Extractors\CookieExtractor;
 use VoltTest\Extractors\Extract;
-use VoltTest\Extractors\Extractor;
-use VoltTest\Extractors\HeaderExtractor;
-use VoltTest\Extractors\HtmlExtractor;
-use VoltTest\Extractors\RegexExtractor;
 
 class Step
 {
@@ -34,7 +28,7 @@ class Step
 
     private Request $request;
 
-    /** @var list<Extract|Extractor> */
+    /** @var list<Extract> */
     private array $extracts = [];
 
     /** @var list<Check> */
@@ -299,49 +293,6 @@ class Step
         return $this;
     }
 
-    public function extractFromCookie(string $variableName, string $selector): self
-    {
-        $cookieExtractor = new CookieExtractor($variableName, $selector);
-        if (! $cookieExtractor->validate()) {
-            throw new VoltTestException(
-                sprintf(
-                    'Invalid regex pattern provided: "%s". Step: "%s". Variable: "%s".',
-                    $selector,
-                    $this->name,
-                    $variableName
-                )
-            );
-        }
-        $this->extracts[] = $cookieExtractor;
-
-        return $this;
-    }
-
-    /*
-     * Extracts a value from the response header
-     * @param string $variableName The name of the variable to store the extracted value
-     * @param string $selector The regex pattern to use to extract the value
-     * @return self
-     * @throws VoltTestException
-     * */
-    public function extractFromHeader(string $variableName, string $selector): self
-    {
-        $headerExtractor = new HeaderExtractor($variableName, $selector);
-        if (! $headerExtractor->validate()) {
-            throw new VoltTestException(
-                sprintf(
-                    'Invalid regex pattern provided: "%s". Step: "%s". Variable: "%s".',
-                    $selector,
-                    $this->name,
-                    $variableName
-                )
-            );
-        }
-        $this->extracts[] = $headerExtractor;
-
-        return $this;
-    }
-
     /**
      * Reads a value from the JSON response body into $variable, which later steps use as
      * ${variable} in a URL, header or body. "$." in front of the path is optional; a path
@@ -374,29 +325,110 @@ class Step
     }
 
     /**
-     * Extracts a value using a regex pattern
-     * @param string $variableName The name of the variable to store the extracted value
-     * @param string $selector The regex pattern to use to extract the value
-     * @return self
-     * @throws InvalidRegexException
+     * Reads the response header $header into $variable, which later steps use as ${variable}.
+     * The name is matched in any case. When redirects are followed it reads the final response,
+     * so a redirect's Location is not seen. A miss (no such header, or an empty one) sets the
+     * variable to "". With required: true a miss is also a failed check labelled
+     * "extract <variable>", OnFail::Abort unless onFail: says otherwise.
+     *
+     * Example: $step->extractHeader('request_id', 'X-Request-Id', required: true)
+     *
+     * @throws ConfigException naming the step when $variable is blank or not valid UTF-8, $header
+     *                         is blank, not valid UTF-8 or not a header name, onFail: is given
+     *                         without required: true, or the "extract <variable>" label is
+     *                         already used by a check or another required extractor in the step
      */
-    public function extractFromRegex(string $variableName, string $selector): self
+    public function extractHeader(string $variable, string $header, bool $required = false, ?OnFail $onFail = null): self
     {
-        $regexExtractor = new RegexExtractor($variableName, $selector);
-        if (! $regexExtractor->validate()) {
-            throw new InvalidRegexException('Invalid regex selector or variable name');
-        }
-        $this->extracts[] = $regexExtractor;
+        $this->extractVariable('extractHeader', $variable);
+        $header = $this->headerName('extractHeader', $header);
 
-        return $this;
+        return $this->addExtract('extractHeader', new Extract($variable, $header, null, 'header', $required, $onFail));
     }
 
-    public function extractFromHtml(string $variableName, string $selector, ?string $attribute = null): self
+    /**
+     * Reads the cookie $cookie into $variable, which later steps use as ${variable}. It is read
+     * from the Set-Cookie headers of the response and of any redirect followed to reach it. A
+     * miss sets the variable to ""; with required: true it is also a failed check labelled
+     * "extract <variable>", OnFail::Abort unless onFail: says otherwise.
+     *
+     * Example: $step->extractCookie('session', 'PHPSESSID')
+     *
+     * @throws ConfigException naming the step when $variable is blank or not valid UTF-8, $cookie
+     *                         is blank, not valid UTF-8 or not a cookie name, onFail: is given
+     *                         without required: true, or the "extract <variable>" label is
+     *                         already used by a check or another required extractor in the step
+     */
+    public function extractCookie(string $variable, string $cookie, bool $required = false, ?OnFail $onFail = null): self
     {
-        $htmlExtractor = new HtmlExtractor($variableName, $selector, $attribute);
-        $this->extracts[] = $htmlExtractor;
+        $this->extractVariable('extractCookie', $variable);
+        $cookie = $this->token('extractCookie', 'cookie', $cookie, 'session');
 
-        return $this;
+        return $this->addExtract('extractCookie', new Extract($variable, $cookie, null, 'cookie', $required, $onFail));
+    }
+
+    /**
+     * Reads the first capture group of $pattern's match in the response body into $variable,
+     * which later steps use as ${variable}. $pattern is RE2 syntax written without delimiters,
+     * such as 'name="_token" value="([^"]+)"'; a pattern with no capture group never finds a
+     * value. The engine checks the syntax before the first request. pick: chooses among several
+     * matches; without it the first match is taken.
+     *
+     * A miss sets the variable to ""; with required: true it is also a failed check labelled
+     * "extract <variable>", OnFail::Abort unless onFail: says otherwise.
+     *
+     * Example: $step->extractRegex('csrf', 'name="_token" value="([^"]+)"', required: true)
+     * Example: $step->extractRegex('order_ids', 'data-order="([0-9]+)"', pick: Pick::All)
+     *
+     * @throws ConfigException naming the step when $variable is blank or not valid UTF-8,
+     *                         $pattern is blank or not valid UTF-8, onFail: is given without
+     *                         required: true, or the "extract <variable>" label is already used
+     *                         by a check or another required extractor in the step
+     */
+    public function extractRegex(string $variable, string $pattern, ?Pick $pick = null, bool $required = false, ?OnFail $onFail = null): self
+    {
+        $this->extractVariable('extractRegex', $variable);
+        $this->checkUtf8('extractRegex', 'pattern', $pattern);
+        if (Blank::is($pattern)) {
+            throw new ConfigException($this->prefix() . 'extractRegex() pattern is blank; pass an RE2 pattern whose first capture group holds the value');
+        }
+
+        return $this->addExtract('extractRegex', new Extract($variable, $pattern, null, 'regex', $required, $onFail, $pick));
+    }
+
+    /**
+     * Reads the trimmed text, or the attribute $attribute, of an element $selector matches in
+     * the HTML response body into $variable, which later steps use as ${variable}. Without pick:
+     * it reads the first element, and an empty value is a miss; pick: chooses among the elements
+     * whose value is not empty. The HTML parser lowercases attribute names, so write $attribute
+     * in lowercase. The engine checks the CSS before the first request.
+     *
+     * A miss sets the variable to ""; with required: true it is also a failed check labelled
+     * "extract <variable>", OnFail::Abort unless onFail: says otherwise.
+     *
+     * Example: $step->extractHtml('title', 'h1')
+     * Example: $step->extractHtml('csrf', 'input[name=_token]', 'value', required: true)
+     * Example: $step->extractHtml('product_url', 'a.product', attribute: 'href', pick: Pick::Random)
+     *
+     * @param string|null $attribute Leave it out to read the text.
+     *
+     * @throws ConfigException naming the step when $variable or $selector is blank or not valid
+     *                         UTF-8, $attribute is given blank or not valid UTF-8, onFail: is
+     *                         given without required: true, or the "extract <variable>" label is
+     *                         already used by a check or another required extractor in the step
+     */
+    public function extractHtml(string $variable, string $selector, ?string $attribute = null, ?Pick $pick = null, bool $required = false, ?OnFail $onFail = null): self
+    {
+        $this->extractVariable('extractHtml', $variable);
+        $selector = $this->cssSelector('extractHtml', $selector);
+        if ($attribute !== null) {
+            $this->checkUtf8('extractHtml', 'attribute', $attribute);
+            if (Blank::is($attribute)) {
+                throw new ConfigException($this->prefix() . 'extractHtml() attribute is blank; leave attribute out to read the text');
+            }
+        }
+
+        return $this->addExtract('extractHtml', new Extract($variable, $selector, $attribute, 'html', $required, $onFail, $pick));
     }
 
     /**
@@ -1102,7 +1134,7 @@ class Step
             'request' => $this->request->toArray(),
         ];
         if ($this->extracts !== []) {
-            $array['extract'] = array_map(static fn (Extract|Extractor $extract): array => $extract->toArray(), $this->extracts);
+            $array['extract'] = array_map(static fn (Extract $extract): array => $extract->toArray(), $this->extracts);
         }
         if ($this->checks !== []) {
             $array['checks'] = array_map(static fn (Check $check): array => $check->toArray(), $this->checks);
@@ -1207,7 +1239,7 @@ class Step
             }
         }
         foreach ($this->extracts as $k => $extract) {
-            if ($extract instanceof Extract && $extract->required() && $extract->label() === $label) {
+            if ($extract->required() && $extract->label() === $label) {
                 throw new ConfigException($this->prefix() . sprintf(
                     '%s(): the label %s is already used by extract[%d]; set a name: that is unique in the step',
                     $method,
@@ -1246,7 +1278,7 @@ class Step
                 }
             }
             foreach ($this->extracts as $k => $existing) {
-                if ($existing instanceof Extract && $existing->required() && $existing->label() === $label) {
+                if ($existing->required() && $existing->label() === $label) {
                     throw new ConfigException($this->prefix() . sprintf(
                         '%s(): the label %s is already used by extract[%d]; a step can have one required extractor per variable',
                         $method,
