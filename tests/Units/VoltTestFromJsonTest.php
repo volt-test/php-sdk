@@ -12,6 +12,7 @@ use VoltTest\Exceptions\VoltTestException;
 use VoltTest\JsonNumber;
 use VoltTest\Load\Load;
 use VoltTest\OnFail;
+use VoltTest\Pick;
 use VoltTest\RawJson;
 use VoltTest\Step;
 use VoltTest\TestableProcessManager;
@@ -1084,6 +1085,259 @@ class VoltTestFromJsonTest extends TestCase
                 "{$from} -> {$to} was not caught"
             );
         }
+    }
+
+    // --- extractors and step thresholds ---
+
+    public function testStepWithEveryExtractorAndThresholdsRoundTrips(): void
+    {
+        $test = self::everyExtractorTest();
+        $definition = $test->toArray();
+        $extracts = self::at($definition, 'scenarios', 0, 'steps', 0, 'extract');
+        $this->assertIsArray($extracts);
+        $this->assertCount(42, $extracts);
+        $shapes = [];
+        $picks = [];
+        $onFails = [];
+        foreach ($extracts as $extract) {
+            $this->assertIsArray($extract);
+            $type = $extract['type'] ?? null;
+            $pick = $extract['pick'] ?? '';
+            $onFail = $extract['on_fail'] ?? 'none';
+            $this->assertIsString($type);
+            $this->assertIsString($pick);
+            $this->assertIsString($onFail);
+            $shapes[] = $type . ' ' . json_encode(array_diff_key($extract, array_flip(['variable_name', 'selector', 'type'])));
+            if ($pick !== '') {
+                $picks[] = $type . ' ' . $pick;
+            }
+            if (($extract['required'] ?? false) === true) {
+                $onFails[] = $type . ' ' . $onFail . (isset($extract['attribute']) ? ' attribute' : '');
+            }
+        }
+        // 42 less the five required extractors with OnFail::Abort, which is the default and is left out.
+        $this->assertCount(37, array_unique($shapes), 'each extractor writes its own shape');
+        sort($picks);
+        $this->assertSame([
+            'html all', 'html first', 'html first', 'html last', 'html random',
+            'json all', 'json first', 'json last', 'json random', 'json random',
+            'regex all', 'regex first', 'regex last', 'regex random',
+        ], $picks);
+        sort($onFails);
+        $expectedOnFails = [];
+        foreach (['cookie', 'header', 'html', 'json', 'regex'] as $type) {
+            foreach (['fail', 'none', 'none', 'record'] as $onFail) {
+                $expectedOnFails[] = "{$type} {$onFail}";
+            }
+        }
+        $expectedOnFails[] = 'html none attribute';
+        $expectedOnFails[] = 'html record attribute';
+        $expectedOnFails[] = 'json record';
+        sort($expectedOnFails);
+        $this->assertSame($expectedOnFails, $onFails, 'required with OnFail::Abort writes no on_fail, so it shows as none');
+        $this->assertSame(['p95 < 300ms', 'check_rate > 99.5%', 'ttfb_p99 < 200ms'], self::at($definition, 'scenarios', 0, 'steps', 0, 'thresholds'));
+
+        $encoded = json_encode($definition, JSON_THROW_ON_ERROR);
+        $imported = VoltTest::fromJson($encoded)->toArray();
+        $this->assertInstanceOf(\stdClass::class, self::at($imported, 'scenarios', 0), 'the scenario was not read as a decoded tree');
+        $this->assertSame($encoded, json_encode($imported, JSON_THROW_ON_ERROR));
+
+        $json = $test->toJson();
+        $this->assertSame($json, VoltTest::fromJson($json)->toJson());
+    }
+
+    public function testObjectAndStringThresholdsOnScenariosAndStepsComeBackUnchanged(): void
+    {
+        $step = '{"name":"Search","request":{"method":"GET","url":"https://e.example/search"},"thresholds":['
+            . '"ttfb_p99 < 300ms",{"expr":"failed == 0","abort_on_fail":true,"delay_abort":"10s"},'
+            . '{"delay_abort":"5s","abort_on_fail":true,"expr":"p99 < 1s"},{"expr":"bytes_received < 2MiB"},"p95<500ms"]}';
+        $scenario = '{"name":"S","thresholds":["iterations > 100",{"expr":"check_rate >= 99.5%","abort_on_fail":true}],"steps":[' . $step . ']}';
+
+        foreach (self::withAndWithoutScan($scenario) as $json) {
+            $definition = VoltTest::fromJson($json)->toArray();
+
+            $this->assertSame(self::scenariosText($json), self::scenariosText(VoltTest::fromJson($json)->toJson()));
+            $kept = self::at($definition, 'scenarios', 0, 'steps', 0, 'thresholds');
+            $this->assertIsArray($kept);
+            $this->assertSame('ttfb_p99 < 300ms', $kept[0]);
+            $this->assertEquals((object) ['expr' => 'failed == 0', 'abort_on_fail' => true, 'delay_abort' => '10s'], $kept[1]);
+            $this->assertInstanceOf(\stdClass::class, $kept[2]);
+            $this->assertSame(['delay_abort', 'abort_on_fail', 'expr'], array_keys(get_object_vars($kept[2])), 'keys are kept in the order written');
+            $this->assertEquals((object) ['expr' => 'bytes_received < 2MiB'], $kept[3]);
+            $this->assertSame('p95<500ms', $kept[4]);
+            $this->assertEquals((object) ['expr' => 'check_rate >= 99.5%', 'abort_on_fail' => true], self::at($definition, 'scenarios', 0, 'thresholds', 1));
+        }
+    }
+
+    public function testThresholdsFixtureWithoutTheTopLevelObjectRoundTrips(): void
+    {
+        // The top-level object at thresholds[4] is refused (see REFUSED); every scenario and step threshold is kept.
+        $json = self::replaceOnce($this->fixture('thresholds'), ',
+    {
+      "expr": "p99.9 <= 2s",
+      "abort_on_fail": true,
+      "delay_abort": "30s"
+    }', '');
+
+        $out = VoltTest::fromJson($json)->toJson();
+
+        $this->assertSame(self::scenariosText($json), self::scenariosText($out));
+        $this->assertSame(self::normalisedTopLevel($json), self::normalisedTopLevel($out));
+        $this->assertStringContainsString('"delay_abort":"10s"', self::scenariosText($out));
+    }
+
+    public function testImportedStepIterationThresholdIsKeptTheEngineIsTheAuthority(): void
+    {
+        // Step::thresholds() refuses iteration metrics; fromJson() does not check imported steps, Parse in the engine does.
+        try {
+            VoltTest::create('T')->scenario('S')->step('A')->thresholds(['iterations > 0']);
+            $this->fail('Step::thresholds() took an iteration metric');
+        } catch (ConfigException $e) {
+            $this->assertStringContainsString('iterations', $e->getMessage());
+        }
+
+        $step = '{"name":"A","request":{"method":"GET","url":"https://e.example/"},"thresholds":["iterations > 0",{"expr":"iteration_duration < 5s"}]}';
+        foreach (self::withAndWithoutScan('{"name":"S","steps":[' . $step . ']}') as $json) {
+            $definition = VoltTest::fromJson($json)->toArray();
+
+            $this->assertSame('iterations > 0', self::at($definition, 'scenarios', 0, 'steps', 0, 'thresholds', 0));
+            $this->assertSame(self::scenariosText($json), self::scenariosText(VoltTest::fromJson($json)->toJson()));
+        }
+    }
+
+    /**
+     * @return array<string, array{string, string, string}>
+     */
+    public static function extractAndThresholdDuplicateKeys(): array
+    {
+        $entry = static fn (string $members): string => '"extract":[{"variable_name":"v","selector":"$.a","type":"json",' . $members . '}]';
+
+        return [
+            'pick twice' => [$entry('"pick":"first","pick":"all"'), 'extract', '[{"variable_name":"v","selector":"$.a","type":"json","pick":"all"}]'],
+            'escaped pick after the plain one' => [$entry('"pick":"first","pi\u0063k":"last"'), 'extract', '[{"variable_name":"v","selector":"$.a","type":"json","pick":"last"}]'],
+            'required twice' => [$entry('"required":false,"required":true'), 'extract', '[{"variable_name":"v","selector":"$.a","type":"json","required":true}]'],
+            'required true then false' => [$entry('"required":true,"on_fail":"record","required":false'), 'extract', '[{"variable_name":"v","selector":"$.a","type":"json","required":false,"on_fail":"record"}]'],
+            'Pick beside pick' => [$entry('"pick":"first","Pick":"all"'), 'extract', '[{"variable_name":"v","selector":"$.a","type":"json","pick":"first","Pick":"all"}]'],
+            'Pick before pick' => [$entry('"Pick":"all","pick":"first"'), 'extract', '[{"variable_name":"v","selector":"$.a","type":"json","Pick":"all","pick":"first"}]'],
+            'extract twice' => [
+                '"extract":[{"variable_name":"a","selector":"$.a","type":"json"},{"variable_name":"b","selector":"b","type":"header"}],"extract":[{"variable_name":"c","selector":"h1","type":"html","pick":"all"}]',
+                'extract',
+                '[{"variable_name":"c","selector":"h1","type":"html","pick":"all"}]',
+            ],
+            'extract twice, the last longer' => [
+                '"extract":[{"variable_name":"a","selector":"$.a","type":"json"}],"extract":[{"variable_name":"b","selector":"b","type":"cookie"},{"variable_name":"c","selector":"x(\\\\d+)","type":"regex","pick":"random"}]',
+                'extract',
+                '[{"variable_name":"b","selector":"b","type":"cookie"},{"variable_name":"c","selector":"x(\\\\d+)","type":"regex","pick":"random"}]',
+            ],
+            'thresholds twice' => [
+                '"thresholds":["p95 < 300ms",{"expr":"failed == 0","abort_on_fail":true}],"thresholds":["p99 < 1s"]',
+                'thresholds',
+                '["p99 < 1s"]',
+            ],
+            'thresholds twice, the last longer' => [
+                '"thresholds":["p95 < 300ms"],"thresholds":[{"expr":"failed == 0","abort_on_fail":true,"delay_abort":"10s"},"p99 < 1s"]',
+                'thresholds',
+                '[{"expr":"failed == 0","abort_on_fail":true,"delay_abort":"10s"},"p99 < 1s"]',
+            ],
+            'thresholds twice, the first with a body' => [
+                '"thresholds":[{"expr":"p95 < 1s","body_json":{"a":1.50}}],"thresholds":["p99 < 1s"]',
+                'thresholds',
+                '["p99 < 1s"]',
+            ],
+            'extract twice, the first with a body' => [
+                '"extract":[{"variable_name":"a","selector":"$.a","type":"json","body_json":{"a":1.50}}],"extract":[{"variable_name":"b","selector":"b","type":"header"}]',
+                'extract',
+                '[{"variable_name":"b","selector":"b","type":"header"}]',
+            ],
+            'threshold object keys twice' => [
+                '"thresholds":[{"expr":"p95 < 300ms","abort_on_fail":false,"expr":"p99 < 1s","abort_on_fail":true}]',
+                'thresholds',
+                '[{"expr":"p99 < 1s","abort_on_fail":true}]',
+            ],
+        ];
+    }
+
+    #[DataProvider('extractAndThresholdDuplicateKeys')]
+    public function testExtractAndThresholdDuplicateKeysResolveLastWins(string $members, string $key, string $expected): void
+    {
+        $step = '{"name":"A","request":{"method":"GET","url":"https://e.example/"},' . $members . '}';
+
+        foreach (self::withAndWithoutScan('{"name":"S","steps":[' . $step . ']}') as $json) {
+            $definition = VoltTest::fromJson($json)->toArray();
+
+            $this->assertSame(
+                $expected,
+                json_encode(self::at($definition, 'scenarios', 0, 'steps', 0, $key), JSON_THROW_ON_ERROR | JSON_UNESCAPED_SLASHES)
+            );
+            $text = VoltTest::fromJson($json)->toJson();
+            $this->assertSame(1, substr_count($text, '"' . $key . '"'), "{$key} is written once");
+            $this->assertSame($text, VoltTest::fromJson($text)->toJson());
+        }
+    }
+
+    /**
+     * A test whose one step uses every extractor method and option, with scenario and step thresholds.
+     */
+    private static function everyExtractorTest(): VoltTest
+    {
+        $test = VoltTest::create('Extractors')->target('https://shop.example.com');
+        $scenario = $test->scenario('Shop')->thresholds(['p95 < 800ms', 'iterations > 10']);
+        $step = $scenario->step('Everything')->get('/products')
+            ->extractJson('token', 'data.token')
+            ->extractJson('json_first', 'items[*].id', pick: Pick::First)
+            ->extractJson('json_last', 'items[*].id', pick: Pick::Last)
+            ->extractJson('json_random', 'items[*].id', pick: Pick::Random)
+            ->extractJson('json_all', '[*].id', pick: Pick::All)
+            ->extractJson('json_picked', 'items[*].sku', pick: Pick::Random, required: true, onFail: OnFail::Record)
+            ->extractRegex('csrf', 'name="_token" value="([^"]+)"')
+            ->extractRegex('regex_first', 'data-id="(\d+)"', pick: Pick::First)
+            ->extractRegex('regex_last', 'data-id="(\d+)"', pick: Pick::Last)
+            ->extractRegex('regex_random', 'data-id="(\d+)"', pick: Pick::Random)
+            ->extractRegex('regex_all', 'data-id="(\d+)"', pick: Pick::All)
+            ->extractHtml('title', 'h1')
+            ->extractHtml('html_value', 'input[name=_token]', 'value')
+            ->extractHtml('html_first', 'a.product', attribute: 'href', pick: Pick::First)
+            ->extractHtml('html_last', 'a.product', pick: Pick::Last)
+            ->extractHtml('html_random', 'a.product', attribute: 'href', pick: Pick::Random)
+            ->extractHtml('html_all', 'li.tag', pick: Pick::All)
+            ->extractHtml('html_text_first', 'p.price', pick: Pick::First)
+            ->extractHtml('html_attr_required', 'meta[name=csrf]', 'content', required: true)
+            ->extractHtml('html_attr_record', 'form', 'action', required: true, onFail: OnFail::Record)
+            ->extractHeader('request_id', 'X-Request-Id')
+            ->extractCookie('session', 'session_id')
+            ->thresholds(['p95 < 300ms', 'check_rate > 99.5%', 'ttfb_p99 < 200ms']);
+        $selectors = ['json' => 'data.id', 'regex' => 'order-(\d+)', 'html' => 'span.order', 'header' => 'Location', 'cookie' => 'XSRF-TOKEN'];
+        foreach ($selectors as $type => $selector) {
+            foreach ([null, OnFail::Abort, OnFail::Fail, OnFail::Record] as $onFail) {
+                $variable = $type . '_required_' . ($onFail === null ? 'default' : $onFail->value);
+                match ($type) {
+                    'json' => $step->extractJson($variable, $selector, required: true, onFail: $onFail),
+                    'regex' => $step->extractRegex($variable, $selector, required: true, onFail: $onFail),
+                    'html' => $step->extractHtml($variable, $selector, required: true, onFail: $onFail),
+                    'header' => $step->extractHeader($variable, $selector, required: true, onFail: $onFail),
+                    'cookie' => $step->extractCookie($variable, $selector, required: true, onFail: $onFail),
+                };
+            }
+        }
+
+        return $test;
+    }
+
+    /**
+     * The definition text with $scenario as its only scenario, and the same with a sibling step whose check
+     * number makes fromJson() run the scanner over the whole text.
+     *
+     * @return list<string>
+     */
+    private static function withAndWithoutScan(string $scenario): array
+    {
+        $head = '{"schema_version":"2.0","name":"T","virtual_users":1,"duration":"30s","scenarios":[';
+        $scanned = '{"name":"B","checks":[{"type":"json","selector":"$.v","equals":1.50}]}';
+        $withScan = substr($scenario, 0, -2) . ',' . $scanned . ']}';
+        self::assertSame(']}', substr($scenario, -2), 'the scenario must end with its steps list');
+        self::assertSame('1.50', self::rawAt(VoltTest::fromJson($head . $withScan . ']}')->toArray(), 'scenarios', 0, 'steps', 1, 'checks', 0, 'equals'));
+
+        return [$head . $scenario . ']}', $head . $withScan . ']}'];
     }
 
     // --- helpers ---
