@@ -3,15 +3,27 @@
 namespace Tests\Units;
 
 use PHPUnit\Framework\TestCase;
+use VoltTest\Threshold;
 use VoltTest\ThresholdExpression;
 
 /**
- * The SDK's metric lists against the threshold table in the contract README (a byte copy of
- * contract v0.10.0), so a metric added or changed there fails here.
+ * The SDK's metric lists and Threshold factories against the threshold table in the contract
+ * README (a byte copy of contract v0.10.0), so a metric added or changed there fails here.
  */
 class ThresholdContractTest extends TestCase
 {
     private const README = __DIR__ . '/files/contract-v0.10.0/README.md';
+
+    private const WORDS = ['below', 'atMost', 'above', 'atLeast', 'exactly'];
+
+    // The value type each kind's factory takes, as reflection prints it.
+    private const KIND_TYPES = [
+        'duration' => 'VoltTest\\Duration|string|null',
+        'rate' => '?string',
+        'count' => '?int',
+        'throughput' => 'int|float|null',
+        'size' => 'string|int|null',
+    ];
 
     public function testTheReadmeTableHas39MetricsAnd13StepRefused(): void
     {
@@ -51,12 +63,61 @@ class ThresholdContractTest extends TestCase
         $this->assertSame(self::sorted($refused), self::sorted(array_keys(StepThresholdsTest::REFUSED)));
     }
 
+    public function testThresholdHasMakeAndOneFactoryPerMetric(): void
+    {
+        $want = array_map(self::factory(...), array_keys(self::contractMetrics()));
+        $want[] = 'make';
+        $got = [];
+        foreach ((new \ReflectionClass(Threshold::class))->getMethods() as $method) {
+            if ($method->isPublic() && $method->isStatic()) {
+                $got[] = $method->getName();
+            }
+        }
+
+        $this->assertSame(self::sorted($want), self::sorted($got));
+    }
+
+    public function testEachFactoryTakesTheFiveWordsWithItsKindsType(): void
+    {
+        $class = new \ReflectionClass(Threshold::class);
+        foreach (self::contractMetrics() as $metric => $kind) {
+            $method = $class->getMethod(self::factory($metric));
+            $params = [];
+            foreach ($method->getParameters() as $param) {
+                $this->assertTrue($param->isDefaultValueAvailable(), "{$method->getName()}() \${$param->getName()} has a default");
+                $this->assertNull($param->getDefaultValue());
+                $params[$param->getName()] = (string) $param->getType();
+            }
+
+            $this->assertSame(array_fill_keys(self::WORDS, self::KIND_TYPES[$kind]), $params, $method->getName() . '()');
+            // PHP 8.5 prints self as the class name.
+            $this->assertContains((string) $method->getReturnType(), ['self', Threshold::class]);
+        }
+    }
+
+    public function testFactoryNames(): void
+    {
+        $this->assertSame('p999', self::factory('p99.9'));
+        $this->assertSame('ttfbP999', self::factory('ttfb_p99.9'));
+        $this->assertSame('errorRate', self::factory('error_rate'));
+        $this->assertSame('iterationDurationP999', self::factory('iteration_duration_p99.9'));
+        $this->assertSame('rps', self::factory('rps'));
+    }
+
+    /**
+     * The Threshold factory for a metric: camelCase with '.' dropped, so p99.9 is p999.
+     */
+    public static function factory(string $metric): string
+    {
+        return lcfirst(str_replace('_', '', ucwords(str_replace('.', '', $metric), '_')));
+    }
+
     /**
      * Metric name => kind, from the table under "## Thresholds".
      *
      * @return array<string, string>
      */
-    private static function contractMetrics(): array
+    public static function contractMetrics(): array
     {
         $rows = [];
         $in = false;
@@ -106,7 +167,7 @@ class ThresholdContractTest extends TestCase
      *
      * @return list<string>
      */
-    private static function contractNotOnAStep(): array
+    public static function contractNotOnAStep(): array
     {
         $paragraph = '';
         foreach (self::section() as $line) {

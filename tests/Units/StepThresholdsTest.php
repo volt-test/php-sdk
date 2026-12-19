@@ -227,9 +227,9 @@ class StepThresholdsTest extends TestCase
     public static function badValues(): array
     {
         return [
-            'empty string' => [[''], "thresholds[0] must be a non-blank string such as 'p95 < 500ms', got ''"],
-            'blank' => [['p95 < 1s', ' '], "thresholds[1] must be a non-blank string such as 'p95 < 500ms', got ' '"],
-            'int' => [[5], "thresholds[0] must be a non-blank string such as 'p95 < 500ms', got 5"],
+            'empty string' => [[''], "thresholds[0] must be a non-blank string such as 'p95 < 500ms' or a Threshold, got ''"],
+            'blank' => [['p95 < 1s', ' '], "thresholds[1] must be a non-blank string such as 'p95 < 500ms' or a Threshold, got ' '"],
+            'int' => [[5], "thresholds[0] must be a non-blank string such as 'p95 < 500ms' or a Threshold, got 5"],
             'not a list' => [[1 => 'p95 < 1s'], "thresholds must be a list of strings, such as ['p95 < 500ms']"],
         ];
     }

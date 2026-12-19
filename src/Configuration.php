@@ -37,7 +37,7 @@ class Configuration
     /** @var list<int> */
     private array $expectedStatuses = [];
 
-    /** @var list<string> */
+    /** @var list<string|array{expr: string, abort_on_fail: true, delay_abort?: string}> */
     private array $thresholds = [];
 
     public function __construct(string $name, string $description = '')
@@ -204,10 +204,10 @@ class Configuration
     /**
      * Sets the test-level thresholds; an empty list clears them.
      *
-     * @param array<array-key, mixed> $thresholds a list of non-blank strings
+     * @param array<array-key, mixed> $thresholds a list of threshold strings and Threshold rules
      *
-     * @throws ConfigException when the value is not a list of non-blank strings, or an entry has a
-     *                         problem ThresholdExpression::problem() reports
+     * @throws ConfigException when the value is not a list of non-blank strings and Threshold
+     *                         rules, or an entry has a problem ThresholdExpression::problem() reports
      */
     public function setThresholds(array $thresholds): self
     {

@@ -37,7 +37,7 @@ class Step
     // Null means none; the scenario's think time applies.
     private ?string $thinkTime = null;
 
-    /** @var list<string> */
+    /** @var list<string|array{expr: string, abort_on_fail: true, delay_abort?: string}> */
     private array $thresholds = [];
 
     public function __construct(string $name)
@@ -1130,13 +1130,14 @@ class Step
      * them. Iteration metrics (iterations, iteration_duration...) belong on the test or a scenario.
      *
      * Example: $step->thresholds(['p95 < 300ms', 'check_rate > 99.5%'])
+     * Example: $step->thresholds([Threshold::p95(below: '500ms'), Threshold::errorRate(below: '1%')->abortOnFail()])
      *
-     * @param array<array-key, mixed> $thresholds A list of non-blank threshold expressions.
+     * @param array<array-key, mixed> $thresholds A list of threshold strings and Threshold rules.
      *
-     * @throws ConfigException naming thresholds[i] when an entry is not a non-blank string, is not a
-     *                         valid expression for a known metric (with the engine's message), uses an
-     *                         iteration metric, or uses bytes_sent or bytes_received, which the 2.0
-     *                         engine doesn't measure yet
+     * @throws ConfigException naming thresholds[i] when an entry is not a non-blank string or a
+     *                         Threshold, is not a valid expression for a known metric (with the engine's
+     *                         message), uses an iteration metric, or uses bytes_sent or bytes_received,
+     *                         which the 2.0 engine doesn't measure yet
      */
     public function thresholds(array $thresholds): self
     {
