@@ -66,16 +66,18 @@ class VoltTest
     /**
      * Reads a test definition written by toJson() or another schema_version "2.0" tool.
      *
-     * Scenarios are kept exactly as written and are not checked here. A body_json object or array
+     * Scenarios are kept exactly as written and are not checked here: extractors, and object or
+     * string thresholds on a scenario or step, come back unchanged. A body_json object or array
      * is kept as its JSON text with only the white space outside strings removed, so numbers such
      * as 19.90 and 12345678901234567890, {} and [], and string escapes are written back as read.
      * A number that is a check's equals or contains value is kept as written too, such as 1.50,
      * -1e3 or -0.
      *
-     * Not supported yet: the top-level load, http, tls, cookies, vars and region_config keys,
-     * object thresholds, scenario-only load, zero http_timeout or target.idle_timeout, a body_json
-     * that is not an object or array, and in scenarios any other non-integer number outside
-     * body_json. A number beyond the range of a 64-bit float, such as 1e999, is refused.
+     * Not supported yet: the top-level load, http, tls, cookies, vars and region_config keys, an
+     * object in the top-level thresholds, scenario-only load, zero http_timeout or
+     * target.idle_timeout, a body_json that is not an object or array, and in scenarios any other
+     * non-integer number outside body_json. A number beyond the range of a 64-bit float, such as
+     * 1e999, is refused.
      *
      * Example: $test = VoltTest::fromJson(file_get_contents('checkout.json'));
      *
