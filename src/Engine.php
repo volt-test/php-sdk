@@ -31,6 +31,8 @@ final class Engine
 
     /**
      * The engine binary the SDK installs in Composer's bin directory, looked up when the test runs.
+     * When it is missing or another version, the run downloads it first, checks its SHA-256 and
+     * prints nothing.
      */
     public static function locate(): self
     {
@@ -38,12 +40,14 @@ final class Engine
     }
 
     /**
-     * The binary path. For locate(), this may download the engine.
+     * The binary path. For locate(), this installs the engine when it is missing or another version.
      *
      * @internal
+     *
+     * @throws \RuntimeException when locate() can't install the engine
      */
     public function binaryPath(): string
     {
-        return $this->path ?? Platform::getBinaryPath();
+        return $this->path ?? Platform::ensureInstalled();
     }
 }

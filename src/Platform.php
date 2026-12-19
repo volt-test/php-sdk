@@ -2,29 +2,76 @@
 
 namespace VoltTest;
 
+/**
+ * Installs the engine binary in Composer's bin directory.
+ */
 class Platform
 {
     private const BINARY_NAME = 'volt-test';
 
     private const ENGINE_CURRENT_VERSION = 'v2.0.0-preview.1';
     private const BASE_DOWNLOAD_URL = 'https://github.com/volt-test/binaries/releases/download';
+    private const VERSION_FILE = '.volt-test-version';
+    private const LOCK_FILE = '.volt-test.lock';
+
     private const SUPPORTED_PLATFORMS = [
         'linux-amd64' => 'volt-test-linux-amd64',
         'linux-arm64' => 'volt-test-linux-arm64',
         'darwin-amd64' => 'volt-test-darwin-amd64',
         'darwin-arm64' => 'volt-test-darwin-arm64',
+        'windows-amd64' => 'volt-test-windows-amd64.exe',
     ];
+
+    /** SHA-256 of each ENGINE_CURRENT_VERSION release asset; update with the version. */
+    private const ASSET_SHA256 = [
+        'linux-amd64' => '79a6916afe0feb42ef9145c227e8521a0ba20176dfeffdd137e27f887802c142',
+        'linux-arm64' => '5f90785c26da866c86ed8f77037f6d4eef5105d5d4873fa61f5710fe81b574dd',
+        'darwin-amd64' => '8ad9025008dd1c302b0f3b149b6252d6f0512b3245fac6d4f25bc4b128e10355',
+        'darwin-arm64' => 'b28fc7942824f17ff6d2e701f4e8d12956771caf48d64198242a9f8125db8adf',
+        'windows-amd64' => 'c919d63a238451f771c873029100bb0c6c3fb9fadcccd4d2779bde4071cd5d32',
+    ];
+
+    /** @var (\Closure(string, string): void)|null */
+    private static ?\Closure $downloader = null;
+
+    /** @var array{string, string}|null */
+    private static ?array $platformOverride = null;
+
+    /**
+     * Test seam: replaces the HTTP transport, not the SHA-256 check. Null restores cURL.
+     *
+     * @internal
+     *
+     * @param (\Closure(string, string): void)|null $downloader gets the URL and the file to write
+     */
+    public static function useDownloader(?\Closure $downloader): void
+    {
+        self::$downloader = $downloader;
+    }
+
+    /**
+     * Test seam: detect the platform from these PHP_OS_FAMILY and `uname -m` values. Null restores
+     * the real ones.
+     *
+     * @internal
+     */
+    public static function usePlatform(?string $osFamily, ?string $machine = null): void
+    {
+        self::$platformOverride = $osFamily === null ? null : [$osFamily, $machine ?? php_uname('m')];
+    }
 
     private static function getVendorDir(): string
     {
         // First try using Composer's environment variable
-        if (getenv('COMPOSER_VENDOR_DIR')) {
-            return rtrim(getenv('COMPOSER_VENDOR_DIR'), '/\\');
+        $vendorDirEnv = getenv('COMPOSER_VENDOR_DIR');
+        if (is_string($vendorDirEnv) && $vendorDirEnv !== '') {
+            return rtrim($vendorDirEnv, '/\\');
         }
 
         // Then try using Composer's home directory
-        if (getenv('COMPOSER_HOME')) {
-            $vendorDir = rtrim(getenv('COMPOSER_HOME'), '/\\') . '/vendor';
+        $composerHome = getenv('COMPOSER_HOME');
+        if (is_string($composerHome) && $composerHome !== '') {
+            $vendorDir = rtrim($composerHome, '/\\') . '/vendor';
             if (is_dir($vendorDir)) {
                 return $vendorDir;
             }
@@ -69,71 +116,225 @@ class Platform
         return self::ENGINE_CURRENT_VERSION;
     }
 
-    private static function detectPlatform($testing = false): string
+    private static function detectPlatform(): string
     {
-        if ($testing === true) {
-            return 'unsupported-platform';
-        }
-        $os = strtolower(PHP_OS);
-        $arch = php_uname('m');
+        [$osFamily, $machine] = self::$platformOverride ?? [PHP_OS_FAMILY, php_uname('m')];
 
-        if (strpos($os, 'win') === 0) {
-            $os = 'windows';
-        } elseif (strpos($os, 'darwin') === 0) {
-            $os = 'darwin';
-        } elseif (strpos($os, 'linux') === 0) {
-            $os = 'linux';
-        }
+        return self::platformName($osFamily, $machine);
+    }
 
-        if ($arch === 'x86_64') {
-            $arch = 'amd64';
-        } elseif ($arch === 'arm64' || $arch === 'aarch64') {
-            $arch = 'arm64';
-        }
+    /**
+     * The release platform key, e.g. ('Windows', 'AMD64') gives 'windows-amd64'.
+     */
+    private static function platformName(string $osFamily, string $machine): string
+    {
+        $os = strtolower($osFamily);
+        $arch = strtolower($machine);
+
+        $arch = match ($arch) {
+            'x86_64', 'amd64' => 'amd64',
+            'arm64', 'aarch64' => 'arm64',
+            default => $arch,
+        };
 
         return "$os-$arch";
     }
 
-    public static function installBinary($testing = false): void
+    private static function binaryFileName(string $platform): string
     {
-        $platform = self::detectPlatform($testing);
+        return str_starts_with($platform, 'windows-') ? self::BINARY_NAME . '.exe' : self::BINARY_NAME;
+    }
 
+    /**
+     * Composer script entry point (post-install-cmd, post-update-cmd).
+     *
+     * Installs the engine like ensureInstalled(). Progress goes to $event->getIO()->write() when
+     * $event has getIO(), and is not printed otherwise.
+     *
+     * @param object|null $event the Composer\Script\Event Composer passes, or null
+     *
+     * @throws \RuntimeException when the platform is unsupported or the download or install fails
+     */
+    public static function installBinary(?object $event = null): void
+    {
+        $write = null;
+        if ($event !== null && method_exists($event, 'getIO')) {
+            $io = $event->getIO();
+            if (is_object($io) && method_exists($io, 'write')) {
+                $write = static function (string $message) use ($io): void {
+                    $io->write($message);
+                };
+            }
+        }
+
+        self::install($write);
+    }
+
+    /**
+     * Installs the engine in Composer's bin directory unless the pinned version is already there,
+     * and returns its path. The download is checked against a pinned SHA-256. Safe to call from
+     * parallel processes. Prints nothing.
+     *
+     * Example: $path = Platform::ensureInstalled();
+     *
+     * @throws \RuntimeException when the platform is unsupported, the download fails or its
+     *                           SHA-256 is not the pinned one, or the binary can't be written
+     */
+    public static function ensureInstalled(): string
+    {
+        return self::install(null);
+    }
+
+    /**
+     * Where the SDK installs the engine. Doesn't check that it exists or download it; use
+     * ensureInstalled() for that.
+     *
+     * Example: $path = Platform::getBinaryPath();
+     */
+    public static function getBinaryPath(): string
+    {
+        return self::getBinaryDir() . '/' . self::binaryFileName(self::detectPlatform());
+    }
+
+    /**
+     * @param (\Closure(string): void)|null $write
+     */
+    private static function install(?\Closure $write): string
+    {
+        $platform = self::detectPlatform();
         if (! array_key_exists($platform, self::SUPPORTED_PLATFORMS)) {
-            throw new \RuntimeException("Platform $platform is not supported");
+            throw new \RuntimeException(sprintf(
+                'Platform %s is not supported: VoltTest ships engine binaries for %s only.',
+                $platform,
+                implode(', ', array_keys(self::SUPPORTED_PLATFORMS))
+            ));
         }
 
         $version = self::getCurrentVersion();
-        $binaryName = self::SUPPORTED_PLATFORMS[$platform];
-        $downloadUrl = sprintf('%s/%s/%s', self::BASE_DOWNLOAD_URL, $version, $binaryName);
-
         $binDir = self::getBinaryDir();
-        $targetFile = $binDir . '/' . self::BINARY_NAME;
-        if (PHP_OS_FAMILY === 'Windows') {
-            $targetFile .= '.exe';
+        $binaryPath = $binDir . '/' . self::binaryFileName($platform);
+        $versionFile = $binDir . '/' . self::VERSION_FILE;
+
+        // Without the lock first, so an installed engine runs from a read-only vendor dir.
+        if (self::isInstalled($binaryPath, $versionFile, $version)) {
+            return $binaryPath;
         }
 
-        if (! is_dir($binDir)) {
-            if (! mkdir($binDir, 0755, true)) {
-                throw new \RuntimeException("Failed to create directory: $binDir");
-            }
+        error_clear_last();
+        if (! is_dir($binDir) && ! @mkdir($binDir, 0755, true) && ! is_dir($binDir)) {
+            throw new \RuntimeException("Failed to create directory: $binDir" . self::lastError());
         }
 
-        echo "Downloading VoltTest binary $version for platform: $platform\n";
-
-        $tempFile = tempnam(sys_get_temp_dir(), 'volt-test-download-');
-        if ($tempFile === false) {
-            throw new \RuntimeException("Failed to create temporary file");
+        $lockFile = $binDir . '/' . self::LOCK_FILE;
+        error_clear_last();
+        $lock = @fopen($lockFile, 'c');
+        if ($lock === false) {
+            throw new \RuntimeException("Could not open the install lock file $lockFile" . self::lastError());
         }
 
         try {
-            $ch = curl_init($downloadUrl);
-            if ($ch === false) {
-                throw new \RuntimeException("Failed to initialize cURL");
+            if (! flock($lock, LOCK_EX)) {
+                throw new \RuntimeException("Could not lock $lockFile");
             }
 
-            $fp = fopen($tempFile, 'w');
-            if ($fp === false) {
-                throw new \RuntimeException("Failed to open temporary file for writing");
+            // Another process may have installed it while this one waited for the lock.
+            if (self::isInstalled($binaryPath, $versionFile, $version)) {
+                return $binaryPath;
+            }
+
+            $url = sprintf('%s/%s/%s', self::BASE_DOWNLOAD_URL, $version, self::SUPPORTED_PLATFORMS[$platform]);
+            if ($write !== null) {
+                $write("Downloading the VoltTest engine $version for $platform");
+            }
+
+            self::downloadVerified($url, self::ASSET_SHA256[$platform], $binDir, $binaryPath);
+
+            error_clear_last();
+            if (@file_put_contents($versionFile, $version) === false) {
+                throw new \RuntimeException("Could not write $versionFile" . self::lastError());
+            }
+
+            if ($write !== null) {
+                $write("Installed the VoltTest engine $version at $binaryPath");
+            }
+
+            return $binaryPath;
+        } finally {
+            flock($lock, LOCK_UN);
+            fclose($lock);
+        }
+    }
+
+    /**
+     * @phpstan-impure another process may install the engine between two calls
+     */
+    private static function isInstalled(string $binaryPath, string $versionFile, string $version): bool
+    {
+        if (! is_file($binaryPath) || ! is_file($versionFile)) {
+            return false;
+        }
+        $installed = @file_get_contents($versionFile);
+
+        return is_string($installed) && trim($installed) === $version;
+    }
+
+    /**
+     * Downloads $url to a temp file next to $target, checks its SHA-256 and renames it over $target.
+     */
+    private static function downloadVerified(string $url, string $expectedSha256, string $binDir, string $target): void
+    {
+        // In the bin directory itself, so the rename stays on one filesystem.
+        $tempFile = $binDir . '/.volt-test-download-' . bin2hex(random_bytes(8));
+
+        try {
+            (self::$downloader ?? self::curlDownload(...))($url, $tempFile);
+
+            if (! is_file($tempFile) || filesize($tempFile) === 0) {
+                throw new \RuntimeException("The engine downloaded from $url is empty");
+            }
+
+            $actualSha256 = hash_file('sha256', $tempFile);
+            if (! is_string($actualSha256) || ! hash_equals($expectedSha256, $actualSha256)) {
+                throw new \RuntimeException(sprintf(
+                    'The engine downloaded from %s has SHA-256 %s, but %s was expected. Nothing was installed.',
+                    $url,
+                    is_string($actualSha256) ? $actualSha256 : '(unreadable)',
+                    $expectedSha256
+                ));
+            }
+
+            error_clear_last();
+            if (PHP_OS_FAMILY !== 'Windows' && ! @chmod($tempFile, 0755)) {
+                throw new \RuntimeException("Could not make the downloaded engine executable" . self::lastError());
+            }
+
+            error_clear_last();
+            if (! @rename($tempFile, $target)) {
+                $hint = PHP_OS_FAMILY === 'Windows'
+                    ? ' Windows refuses to replace an engine that is running; stop it and try again.'
+                    : '';
+
+                throw new \RuntimeException("Could not move the downloaded engine to $target" . self::lastError() . '.' . $hint);
+            }
+        } finally {
+            if (is_file($tempFile)) {
+                @unlink($tempFile);
+            }
+        }
+    }
+
+    private static function curlDownload(string $url, string $file): void
+    {
+        error_clear_last();
+        $fp = @fopen($file, 'x');
+        if ($fp === false) {
+            throw new \RuntimeException("Could not create $file" . self::lastError());
+        }
+
+        try {
+            $ch = curl_init($url);
+            if ($ch === false) {
+                throw new \RuntimeException('Failed to initialize cURL');
             }
 
             curl_setopt_array($ch, [
@@ -146,70 +347,25 @@ class Platform
                 CURLOPT_HTTPHEADER => ['User-Agent: volt-test-php-sdk'],
             ]);
 
+            // curl_close() is a no-op since PHP 8.0 and deprecated in 8.5; the
+            // handle is released when $ch goes out of scope.
             if (curl_exec($ch) === false) {
-                throw new \RuntimeException("Download failed: " . curl_error($ch));
+                throw new \RuntimeException("Could not download the engine from $url: " . curl_error($ch));
             }
 
             $httpCode = curl_getinfo($ch, CURLINFO_HTTP_CODE);
             if ($httpCode !== 200) {
-                throw new \RuntimeException("HTTP request failed with status $httpCode");
+                throw new \RuntimeException("Could not download the engine from $url: HTTP status $httpCode");
             }
-
-            // curl_close() is a no-op since PHP 8.0 and deprecated in 8.5; the
-            // handle is released when $ch goes out of scope.
+        } finally {
             fclose($fp);
-
-            if (! file_exists($tempFile) || filesize($tempFile) === 0) {
-                throw new \RuntimeException("Downloaded file is empty or missing");
-            }
-
-            if (! rename($tempFile, $targetFile)) {
-                throw new \RuntimeException("Failed to move downloaded binary to: $targetFile");
-            }
-
-            if (! chmod($targetFile, 0755)) {
-                throw new \RuntimeException("Failed to set executable permissions on binary");
-            }
-
-            file_put_contents($binDir . '/.volt-test-version', $version);
-
-            echo "Successfully installed VoltTest binary $version to: $targetFile\n";
-        } catch (\Exception $e) {
-            if (file_exists($tempFile)) {
-                unlink($tempFile);
-            }
-
-            throw $e;
         }
     }
 
-    public static function getBinaryPath(): string
+    private static function lastError(): string
     {
-        $binDir = self::getBinaryDir();
-        $binaryName = self::BINARY_NAME;
-        if (PHP_OS_FAMILY === 'Windows') {
-            $binaryName .= '.exe';
-        }
+        $error = error_get_last();
 
-        $binaryPath = $binDir . '/' . $binaryName;
-        $versionFile = $binDir . '/.volt-test-version';
-
-        $needsInstall = true;
-
-        if (file_exists($binaryPath) && file_exists($versionFile)) {
-            try {
-                $currentVersion = trim(file_get_contents($versionFile));
-                $latestVersion = self::getCurrentVersion();
-                $needsInstall = $currentVersion !== $latestVersion;
-            } catch (\Exception $e) {
-                $needsInstall = true;
-            }
-        }
-
-        if ($needsInstall) {
-            self::installBinary();
-        }
-
-        return $binaryPath;
+        return $error === null ? '' : ': ' . $error['message'];
     }
 }

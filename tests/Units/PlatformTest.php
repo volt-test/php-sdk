@@ -2,43 +2,501 @@
 
 namespace Tests\Units;
 
+use PHPUnit\Framework\Attributes\DataProvider;
+use PHPUnit\Framework\Attributes\Group;
 use PHPUnit\Framework\TestCase;
+use Symfony\Component\Process\Process;
+use VoltTest\Engine;
 use VoltTest\Platform;
 
+/**
+ * Installs into a temp vendor dir through a fake downloader, so the default run makes no network
+ * call and never changes the engine Composer installed for this checkout.
+ */
 class PlatformTest extends TestCase
 {
-    /** The engine Composer installed for this checkout; these tests must never move or replace it. */
-    private const REAL_ENGINE = __DIR__ . '/../../vendor/bin/volt-test';
+    private const VERSION = 'v2.0.0-preview.1';
+
+    private const BASE_URL = 'https://github.com/volt-test/binaries/releases/download/v2.0.0-preview.1/';
 
     private string $tempRoot;
+
+    private string $binDir;
 
     private string|false $previousVendorDirEnv = false;
 
     private ?string $realEngineHash = null;
 
-    private static function vendorDir(): string
-    {
-        $vendorDir = (new \ReflectionClass(Platform::class))->getMethod('getVendorDir')->invoke(null);
-        if (! is_string($vendorDir)) {
-            throw new \RuntimeException('Platform::getVendorDir() did not return a path');
-        }
+    /** @var list<string> */
+    private array $downloads = [];
 
-        return $vendorDir;
-    }
-
-    /**
-     * Points Platform at a temp vendor dir, so a test that deletes and downloads the engine,
-     * or a run killed mid-test, leaves the installed engine in place.
-     */
-    private function redirectVendorDir(): void
+    protected function setUp(): void
     {
-        $this->realEngineHash = is_file(self::REAL_ENGINE) ? (hash_file('sha256', self::REAL_ENGINE) ?: null) : null;
+        $this->realEngineHash = is_file(self::realEnginePath()) ? (hash_file('sha256', self::realEnginePath()) ?: null) : null;
         $this->previousVendorDirEnv = getenv('COMPOSER_VENDOR_DIR');
         $this->tempRoot = sys_get_temp_dir() . '/volt-test-platform-test-' . bin2hex(random_bytes(6));
         if (! mkdir($this->tempRoot . '/vendor', 0755, true)) {
             throw new \RuntimeException("Could not create {$this->tempRoot}/vendor");
         }
+        $this->binDir = $this->tempRoot . '/vendor/bin';
         putenv('COMPOSER_VENDOR_DIR=' . $this->tempRoot . '/vendor');
+    }
+
+    protected function tearDown(): void
+    {
+        self::removeTree($this->tempRoot);
+        Platform::useDownloader(null);
+        Platform::usePlatform(null);
+        $this->restoreVendorDirEnv();
+
+        if ($this->realEngineHash === null) {
+            $this->assertFileDoesNotExist(self::realEnginePath());
+        } else {
+            $this->assertSame($this->realEngineHash, hash_file('sha256', self::realEnginePath()), 'The installed engine was moved or replaced');
+        }
+    }
+
+    // --- platform detection ---
+
+    /**
+     * @return array<string, array{string, string, string}>
+     */
+    public static function platformNames(): array
+    {
+        return [
+            'linux x86_64' => ['Linux', 'x86_64', 'linux-amd64'],
+            'linux X86_64' => ['Linux', 'X86_64', 'linux-amd64'],
+            'linux amd64' => ['Linux', 'amd64', 'linux-amd64'],
+            'linux aarch64' => ['Linux', 'aarch64', 'linux-arm64'],
+            'linux AARCH64' => ['Linux', 'AARCH64', 'linux-arm64'],
+            'linux arm64' => ['Linux', 'arm64', 'linux-arm64'],
+            'darwin x86_64' => ['Darwin', 'x86_64', 'darwin-amd64'],
+            'darwin arm64' => ['Darwin', 'arm64', 'darwin-arm64'],
+            'windows AMD64' => ['Windows', 'AMD64', 'windows-amd64'],
+            'windows amd64' => ['Windows', 'amd64', 'windows-amd64'],
+            'windows x86_64' => ['Windows', 'x86_64', 'windows-amd64'],
+        ];
+    }
+
+    #[DataProvider('platformNames')]
+    public function testPlatformName(string $osFamily, string $machine, string $expected): void
+    {
+        $this->assertSame($expected, (new \ReflectionMethod(Platform::class, 'platformName'))->invoke(null, $osFamily, $machine));
+    }
+
+    /**
+     * Release asset digests, from `gh api repos/volt-test/binaries/releases/tags/v2.0.0-preview.1`.
+     *
+     * @return array<string, array{string, string, string, string, string}>
+     */
+    public static function releaseAssets(): array
+    {
+        return [
+            'linux-amd64' => ['Linux', 'x86_64', 'volt-test-linux-amd64', '79a6916afe0feb42ef9145c227e8521a0ba20176dfeffdd137e27f887802c142', 'volt-test'],
+            'linux-arm64' => ['Linux', 'aarch64', 'volt-test-linux-arm64', '5f90785c26da866c86ed8f77037f6d4eef5105d5d4873fa61f5710fe81b574dd', 'volt-test'],
+            'darwin-amd64' => ['Darwin', 'x86_64', 'volt-test-darwin-amd64', '8ad9025008dd1c302b0f3b149b6252d6f0512b3245fac6d4f25bc4b128e10355', 'volt-test'],
+            'darwin-arm64' => ['Darwin', 'arm64', 'volt-test-darwin-arm64', 'b28fc7942824f17ff6d2e701f4e8d12956771caf48d64198242a9f8125db8adf', 'volt-test'],
+            'windows-amd64' => ['Windows', 'AMD64', 'volt-test-windows-amd64.exe', 'c919d63a238451f771c873029100bb0c6c3fb9fadcccd4d2779bde4071cd5d32', 'volt-test.exe'],
+        ];
+    }
+
+    #[DataProvider('releaseAssets')]
+    public function testEachPlatformDownloadsItsAssetAndChecksItsPin(string $osFamily, string $machine, string $asset, string $sha256, string $binaryName): void
+    {
+        Platform::usePlatform($osFamily, $machine);
+        $this->serveBytes('not the engine');
+
+        try {
+            Platform::ensureInstalled();
+            $this->fail('ensureInstalled() installed bytes that are not the pinned asset');
+        } catch (\RuntimeException $e) {
+            $this->assertSame(
+                sprintf(
+                    'The engine downloaded from %s has SHA-256 %s, but %s was expected. Nothing was installed.',
+                    self::BASE_URL . $asset,
+                    hash('sha256', 'not the engine'),
+                    $sha256
+                ),
+                $e->getMessage()
+            );
+        }
+
+        $this->assertSame([self::BASE_URL . $asset], $this->downloads);
+        $this->assertSame($this->binDir . '/' . $binaryName, Platform::getBinaryPath());
+        $this->assertBinDirHolds(['.volt-test.lock']);
+    }
+
+    /**
+     * @return array<string, array{string, string, string}>
+     */
+    public static function unsupportedPlatforms(): array
+    {
+        return [
+            'freebsd' => ['FreeBSD', 'amd64', 'freebsd-amd64'],
+            '32-bit linux' => ['Linux', 'i686', 'linux-i686'],
+            'windows on arm' => ['Windows', 'ARM64', 'windows-arm64'],
+        ];
+    }
+
+    #[DataProvider('unsupportedPlatforms')]
+    public function testUnsupportedPlatformIsRefusedBeforeAnyDownload(string $osFamily, string $machine, string $platform): void
+    {
+        Platform::usePlatform($osFamily, $machine);
+        $this->serveBytes('never served');
+
+        try {
+            Platform::ensureInstalled();
+            $this->fail("ensureInstalled() accepted $platform");
+        } catch (\RuntimeException $e) {
+            $this->assertSame(
+                "Platform $platform is not supported: VoltTest ships engine binaries for "
+                . 'linux-amd64, linux-arm64, darwin-amd64, darwin-arm64, windows-amd64 only.',
+                $e->getMessage()
+            );
+        }
+
+        $this->assertSame([], $this->downloads);
+        $this->assertDirectoryDoesNotExist($this->binDir);
+    }
+
+    // --- install ---
+
+    public function testMismatchLeavesTheInstalledEngineAndVersionFile(): void
+    {
+        mkdir($this->binDir);
+        file_put_contents(Platform::getBinaryPath(), 'old engine');
+        file_put_contents($this->binDir . '/.volt-test-version', 'v1.2.0');
+        $this->serveBytes('tampered engine');
+
+        try {
+            Platform::ensureInstalled();
+            $this->fail('ensureInstalled() installed a download whose SHA-256 is not the pinned one');
+        } catch (\RuntimeException $e) {
+            $this->assertStringContainsString(hash('sha256', 'tampered engine'), $e->getMessage());
+        }
+
+        $this->assertCount(1, $this->downloads);
+        $this->assertSame('old engine', file_get_contents(Platform::getBinaryPath()));
+        $this->assertSame('v1.2.0', file_get_contents($this->binDir . '/.volt-test-version'));
+        $this->assertBinDirHolds(['.volt-test-version', '.volt-test.lock', basename(Platform::getBinaryPath())]);
+    }
+
+    public function testFailedDownloadLeavesNoTempFile(): void
+    {
+        Platform::useDownloader(function (string $url, string $file): void {
+            $this->downloads[] = $url;
+            file_put_contents($file, 'half');
+
+            throw new \RuntimeException('connection reset');
+        });
+
+        try {
+            Platform::ensureInstalled();
+            $this->fail('ensureInstalled() returned after a failed download');
+        } catch (\RuntimeException $e) {
+            $this->assertSame('connection reset', $e->getMessage());
+        }
+
+        $this->assertBinDirHolds(['.volt-test.lock']);
+    }
+
+    public function testMatchingDownloadIsInstalledOnce(): void
+    {
+        $this->serveRealEngine();
+        $this->expectOutputString('');
+
+        $path = Platform::ensureInstalled();
+
+        $this->assertSame(Platform::getBinaryPath(), $path);
+        $this->assertSame($this->binDir . '/' . basename($path), $path);
+        $this->assertSame(self::hostPin(), hash_file('sha256', $path));
+        if (PHP_OS_FAMILY !== 'Windows') {
+            $this->assertTrue(is_executable($path), 'The installed engine is not executable');
+        }
+        $this->assertSame(self::VERSION, file_get_contents($this->binDir . '/.volt-test-version'));
+        $this->assertBinDirHolds(['.volt-test-version', '.volt-test.lock', basename($path)]);
+
+        $this->assertSame($path, Platform::ensureInstalled());
+        $this->assertCount(1, $this->downloads, 'ensureInstalled() downloaded an engine that was installed');
+    }
+
+    public function testGetBinaryPathNeverDownloads(): void
+    {
+        $this->serveRealEngine();
+
+        $path = Platform::getBinaryPath();
+
+        $this->assertSame($this->binDir . '/' . (PHP_OS_FAMILY === 'Windows' ? 'volt-test.exe' : 'volt-test'), $path);
+        $this->assertSame([], $this->downloads);
+        $this->assertFileDoesNotExist($path);
+        $this->assertDirectoryDoesNotExist($this->binDir);
+    }
+
+    public function testLocatedEngineIsInstalledWhenMissing(): void
+    {
+        $this->serveRealEngine();
+
+        $path = Engine::locate()->binaryPath();
+
+        $this->assertSame(Platform::getBinaryPath(), $path);
+        $this->assertCount(1, $this->downloads);
+        $this->assertSame(self::hostPin(), hash_file('sha256', $path));
+    }
+
+    public function testLocatedEngineIsReplacedWhenTheVersionFileDiffers(): void
+    {
+        mkdir($this->binDir);
+        file_put_contents(Platform::getBinaryPath(), 'engine 1.2');
+        file_put_contents($this->binDir . '/.volt-test-version', 'v1.2.0');
+        $this->serveRealEngine();
+
+        $path = Engine::locate()->binaryPath();
+
+        $this->assertCount(1, $this->downloads);
+        $this->assertSame(self::hostPin(), hash_file('sha256', $path));
+        $this->assertSame(self::VERSION, file_get_contents($this->binDir . '/.volt-test-version'));
+    }
+
+    public function testLocatedEngineIsInstalledWhenTheVersionFileIsCurrentButTheBinaryIsGone(): void
+    {
+        mkdir($this->binDir);
+        file_put_contents($this->binDir . '/.volt-test-version', self::VERSION);
+        $this->serveRealEngine();
+
+        $path = Engine::locate()->binaryPath();
+
+        $this->assertCount(1, $this->downloads);
+        $this->assertSame(self::hostPin(), hash_file('sha256', $path));
+    }
+
+    // --- Composer entry point ---
+
+    public function testInstallBinaryWritesProgressToComposerIo(): void
+    {
+        $this->serveRealEngine();
+        $io = new class () {
+            /** @var list<string> */
+            public array $messages = [];
+
+            public function write(string $message): void
+            {
+                $this->messages[] = $message;
+            }
+        };
+        $event = new class ($io) {
+            public function __construct(private object $io)
+            {
+            }
+
+            public function getIO(): object
+            {
+                return $this->io;
+            }
+        };
+        $this->expectOutputString('');
+
+        Platform::installBinary($event);
+
+        $platform = self::hostPlatform();
+        $this->assertSame([
+            'Downloading the VoltTest engine ' . self::VERSION . " for $platform",
+            'Installed the VoltTest engine ' . self::VERSION . ' at ' . Platform::getBinaryPath(),
+        ], $io->messages);
+        $this->assertSame(self::hostPin(), hash_file('sha256', Platform::getBinaryPath()));
+    }
+
+    public function testInstallBinaryWithoutEventOrIo(): void
+    {
+        $this->serveRealEngine();
+        $this->expectOutputString('');
+
+        Platform::installBinary();
+        $this->assertSame(self::hostPin(), hash_file('sha256', Platform::getBinaryPath()));
+
+        self::removeTree($this->binDir);
+        Platform::installBinary(new \stdClass());
+        $this->assertSame(self::hostPin(), hash_file('sha256', Platform::getBinaryPath()));
+
+        $this->assertCount(2, $this->downloads);
+    }
+
+    public function testInstallBinaryParameterIsNeverBool(): void
+    {
+        // Composer passes a Composer\Script\Event: a scalar type would fail every root install.
+        $type = (new \ReflectionMethod(Platform::class, 'installBinary'))->getParameters()[0]->getType();
+
+        $this->assertSame('?object', (string) $type);
+    }
+
+    // --- child processes ---
+
+    public function testEnsureInstalledPrintsNothing(): void
+    {
+        $process = $this->installer('ensure');
+
+        $process->run();
+
+        $this->assertSame('', $process->getOutput());
+        $this->assertSame('', $process->getErrorOutput());
+        $this->assertSame(0, $process->getExitCode());
+        $this->assertSame(self::hostPin(), hash_file('sha256', Platform::getBinaryPath()));
+    }
+
+    public function testInstallBinaryPrintsOnlyThroughComposerIo(): void
+    {
+        $process = $this->installer('composer');
+
+        $process->run();
+
+        $this->assertSame('', $process->getOutput());
+        $this->assertSame('', $process->getErrorOutput());
+        $this->assertSame(0, $process->getExitCode());
+        $io = file_get_contents($this->tempRoot . '/downloads.log.io');
+        $this->assertIsString($io);
+        $this->assertStringStartsWith('Downloading the VoltTest engine ' . self::VERSION, $io);
+        $this->assertStringContainsString('Installed the VoltTest engine ' . self::VERSION . ' at ' . Platform::getBinaryPath(), $io);
+    }
+
+    public function testConcurrentInstallsDownloadOnce(): void
+    {
+        $barrier = $this->tempRoot . '/barrier';
+        mkdir($barrier);
+        $workers = [$this->installer('ensure', $barrier, 2), $this->installer('ensure', $barrier, 2)];
+
+        foreach ($workers as $worker) {
+            $worker->start();
+        }
+        foreach ($workers as $worker) {
+            $worker->wait();
+            $this->assertSame('', $worker->getOutput());
+            $this->assertSame('', $worker->getErrorOutput());
+            $this->assertSame(0, $worker->getExitCode());
+        }
+
+        $log = file($this->tempRoot . '/downloads.log', FILE_IGNORE_NEW_LINES);
+        $this->assertIsArray($log);
+        $this->assertCount(1, $log, 'Both workers downloaded the engine');
+        $this->assertSame(self::hostPin(), hash_file('sha256', Platform::getBinaryPath()));
+        $this->assertSame(self::VERSION, file_get_contents($this->binDir . '/.volt-test-version'));
+        $this->assertBinDirHolds(['.volt-test-version', '.volt-test.lock', basename(Platform::getBinaryPath())]);
+    }
+
+    // --- network ---
+
+    #[Group('network')]
+    public function testDownloadsTheRealAssetFromGitHub(): void
+    {
+        $this->expectOutputString('');
+
+        $path = Platform::ensureInstalled();
+
+        $this->assertSame(self::hostPin(), hash_file('sha256', $path));
+        $this->assertSame(self::VERSION, file_get_contents($this->binDir . '/.volt-test-version'));
+        if (PHP_OS_FAMILY !== 'Windows') {
+            $this->assertTrue(is_executable($path));
+        }
+    }
+
+    public function testVendorDirectoryLocation(): void
+    {
+        // The real lookup, not the temp dir setUp() points Platform at.
+        $this->restoreVendorDirEnv();
+
+        $vendorDir = (new \ReflectionMethod(Platform::class, 'getVendorDir'))->invoke(null);
+
+        $this->assertIsString($vendorDir);
+        $this->assertDirectoryExists($vendorDir, 'Vendor directory could not be located');
+        $this->assertStringEndsWith('/vendor', $vendorDir, 'Incorrect vendor directory path');
+    }
+
+    // --- helpers ---
+
+    private function installer(string $mode, string $barrier = '', int $workers = 0): Process
+    {
+        $process = new Process(
+            [
+                PHP_BINARY,
+                dirname(__DIR__) . '/fixtures/install-engine.php',
+                dirname(__DIR__, 2) . '/vendor/autoload.php',
+                $mode,
+                self::realEngine(),
+                $this->tempRoot . '/downloads.log',
+                $barrier,
+                (string) $workers,
+            ],
+            null,
+            ['COMPOSER_VENDOR_DIR' => $this->tempRoot . '/vendor']
+        );
+        $process->setTimeout(60);
+
+        return $process;
+    }
+
+    private function serveBytes(string $bytes): void
+    {
+        Platform::useDownloader(function (string $url, string $file) use ($bytes): void {
+            $this->downloads[] = $url;
+            file_put_contents($file, $bytes);
+        });
+    }
+
+    /**
+     * Serves a copy of the engine Composer installed, whose SHA-256 is this host's pin.
+     */
+    private function serveRealEngine(): void
+    {
+        $source = self::realEngine();
+        Platform::useDownloader(function (string $url, string $file) use ($source): void {
+            $this->downloads[] = $url;
+            copy($source, $file);
+        });
+    }
+
+    private static function realEnginePath(): string
+    {
+        return dirname(__DIR__, 2) . '/vendor/bin/' . (PHP_OS_FAMILY === 'Windows' ? 'volt-test.exe' : 'volt-test');
+    }
+
+    /**
+     * The engine Composer installed. Fails rather than skips, so a job without it can't pass.
+     */
+    private static function realEngine(): string
+    {
+        $path = self::realEnginePath();
+        if (! is_file($path) || hash_file('sha256', $path) !== self::hostPin()) {
+            self::fail("No engine with this host's pinned SHA-256 at {$path}: run composer install");
+        }
+
+        return $path;
+    }
+
+    private static function hostPlatform(): string
+    {
+        $platform = (new \ReflectionMethod(Platform::class, 'detectPlatform'))->invoke(null);
+        self::assertIsString($platform);
+
+        return $platform;
+    }
+
+    private static function hostPin(): string
+    {
+        $pins = (new \ReflectionClassConstant(Platform::class, 'ASSET_SHA256'))->getValue();
+        self::assertIsArray($pins);
+        $pin = $pins[self::hostPlatform()] ?? null;
+        self::assertIsString($pin, 'This host has no pinned engine');
+
+        return $pin;
+    }
+
+    /**
+     * @param list<string> $expected
+     */
+    private function assertBinDirHolds(array $expected): void
+    {
+        $entries = array_values(array_diff(scandir($this->binDir) ?: [], ['.', '..']));
+        sort($entries);
+        sort($expected);
+        $this->assertSame($expected, $entries);
     }
 
     private function restoreVendorDirEnv(): void
@@ -62,159 +520,5 @@ class PlatformTest extends TestCase
             }
         }
         rmdir($path);
-    }
-
-    private function assertRealEngineUntouched(): void
-    {
-        if ($this->realEngineHash === null) {
-            $this->assertFileDoesNotExist(self::REAL_ENGINE);
-
-            return;
-        }
-        $this->assertFileExists(self::REAL_ENGINE, 'The installed engine was moved or deleted');
-        $this->assertSame($this->realEngineHash, hash_file('sha256', self::REAL_ENGINE), 'The installed engine was replaced');
-    }
-
-    private function cleanupTestEnvironment()
-    {
-        $vendorDir = self::vendorDir();
-
-        // Clean up binary directory
-        $binaryDir = $vendorDir . '/volt-test/bin';
-        if (is_dir($binaryDir)) {
-            $files = glob("$binaryDir/*");
-            foreach ($files as $file) {
-                if (is_file($file)) {
-                    unlink($file);
-                }
-            }
-            @rmdir($binaryDir);
-        }
-
-        // Clean up vendor/bin
-        $vendorBinDir = $vendorDir . '/bin';
-        $symlinkPath = $vendorBinDir . '/volt-test';
-        if (file_exists($symlinkPath)) {
-            unlink($symlinkPath);
-        }
-    }
-
-    public function testDetectPlatform()
-    {
-        $reflection = new \ReflectionClass(Platform::class);
-        $method = $reflection->getMethod('detectPlatform');
-
-        $platform = new Platform();
-        $result = $method->invoke($platform);
-
-        // Check that the detected platform is one of the supported platforms
-        $this->assertContains($result, [
-            'linux-amd64',
-            'darwin-amd64',
-            'darwin-arm64',
-            'windows-amd64',
-            'windows-AMD64',
-        ], "Detected platform $result is not in the supported platforms list");
-    }
-
-    public function testGetBinaryPath()
-    {
-        $binaryPath = Platform::getBinaryPath();
-
-        // Install binary first to ensure it exists
-        Platform::installBinary();
-
-        // Assert that the binary path exists
-        $this->assertFileExists($binaryPath, "Binary file does not exist at $binaryPath");
-
-        // Assert that the binary is executable
-        $this->assertTrue(is_executable($binaryPath), "Binary file is not executable");
-
-        // Assert that the binary path contains the expected directory structure
-        $this->assertStringContainsString(
-            '/bin',
-            $binaryPath,
-            "Binary path does not contain the expected directory structure"
-        );
-
-        $this->assertStringStartsWith($this->tempRoot . '/vendor/', $binaryPath);
-        $this->assertRealEngineUntouched();
-    }
-
-    public function testInstallBinary()
-    {
-        // Clean up before test
-        $this->cleanupTestEnvironment();
-
-        // Install the binary
-        Platform::installBinary();
-
-        // Get vendor directory
-        $reflection = new \ReflectionClass(Platform::class);
-        $getVendorDirMethod = $reflection->getMethod('getVendorDir');
-
-        $platform = new Platform();
-        $vendorDir = $getVendorDirMethod->invoke($platform);
-
-        // Assert that the binary directory is created
-        $binaryDir = $vendorDir . '/bin';
-        $this->assertDirectoryExists($binaryDir, "Binary directory was not created");
-
-        // Assert that the binary file exists
-        $binaryPath = Platform::getBinaryPath();
-        $this->assertFileExists($binaryPath, "Binary file was not created during installation");
-
-        // Assert that the binary is executable
-        $this->assertTrue(is_executable($binaryPath), "Installed binary is not executable");
-
-        // Check vendor/bin symlink or copy
-        $vendorBinDir = $vendorDir . '/bin';
-        $symlinkPath = $vendorBinDir . '/volt-test';
-        if (PHP_OS_FAMILY === 'Windows') {
-            $symlinkPath .= '.exe';
-        }
-        $this->assertTrue(
-            file_exists($symlinkPath) || is_link($symlinkPath),
-            "Symlink or copy in vendor/bin directory was not created"
-        );
-
-        $this->assertStringStartsWith($this->tempRoot . '/vendor/', $binaryPath);
-        $this->assertRealEngineUntouched();
-    }
-
-    public function testUnsupportedPlatform()
-    {
-        // Expect a RuntimeException when trying to install an unsupported binary
-        $this->expectException(\RuntimeException::class);
-        $this->expectExceptionMessage("Platform unsupported-platform is not supported");
-
-        // Use the custom platform class to trigger the exception
-        Platform::installBinary(true);
-    }
-
-    public function testVendorDirectoryLocation()
-    {
-        // The real lookup, not the temp dir setUp() points Platform at.
-        $this->restoreVendorDirEnv();
-
-        $reflection = new \ReflectionClass(Platform::class);
-        $vendorMethod = $reflection->getMethod('getVendorDir');
-
-        $platform = new Platform();
-        $vendorDir = $vendorMethod->invoke($platform);
-
-        $this->assertDirectoryExists($vendorDir, "Vendor directory could not be located");
-        $this->assertStringEndsWith('/vendor', $vendorDir, "Incorrect vendor directory path");
-    }
-
-    protected function setUp(): void
-    {
-        $this->redirectVendorDir();
-    }
-
-    protected function tearDown(): void
-    {
-        self::removeTree($this->tempRoot);
-        $this->restoreVendorDirEnv();
     }
 }

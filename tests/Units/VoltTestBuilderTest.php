@@ -19,7 +19,7 @@ use VoltTest\VoltTest;
 
 class VoltTestBuilderTest extends TestCase
 {
-    // Platform::getBinaryPath() fails at mkdir, as a warning turned into an exception or as its own error.
+    // Platform::ensureInstalled() fails at mkdir, before any download.
     private const PLATFORM_FAILURE = '/mkdir\\(\\)|Failed to create directory/';
 
     private const SAMPLE_OUTPUT = TestableProcessManager::PASSED_DOCUMENT . "\n";
@@ -695,14 +695,14 @@ class VoltTestBuilderTest extends TestCase
         $this->assertTrue((new \ReflectionMethod(Engine::class, '__construct'))->isPrivate());
     }
 
-    public function testPlatformLookupFailsUnderBrokenVendorDir(): void
+    public function testPlatformInstallFailsUnderBrokenVendorDir(): void
     {
         $this->breakPlatform();
 
         $this->expectException(\Exception::class);
         $this->expectExceptionMessageMatches(self::PLATFORM_FAILURE);
 
-        Platform::getBinaryPath();
+        Platform::ensureInstalled();
     }
 
     public function testBuildingNeverTouchesPlatform(): void
@@ -886,7 +886,7 @@ class VoltTestBuilderTest extends TestCase
     }
 
     /**
-     * Points Composer's vendor dir below a regular file, so Platform::getBinaryPath() fails at
+     * Points Composer's vendor dir below a regular file, so Platform::ensureInstalled() fails at
      * mkdir, before any download.
      */
     private function breakPlatform(): void
