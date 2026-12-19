@@ -3,6 +3,7 @@
 namespace VoltTest;
 
 use Symfony\Component\Process\Exception\ExceptionInterface as ProcessExceptionInterface;
+use Symfony\Component\Process\Exception\LogicException as ProcessLogicException;
 use Symfony\Component\Process\Exception\ProcessTimedOutException;
 use Symfony\Component\Process\Exception\RuntimeException as ProcessRuntimeException;
 use Symfony\Component\Process\Process;
@@ -36,8 +37,25 @@ class ProcessManager
 
     private const VERSION_POLL = 10000;
 
+    // Seconds after PHP's stop signal (and the engine's started event) before the SDK sends the
+    // engine the signal itself. A signal sent to the process group, e.g. a terminal's Ctrl-C,
+    // reached the engine directly, and its aborting event follows within about 50 ms.
+    private const FORWARD_GATE = 2.0;
+
+    // Seconds the SDK waits for the engine after a stop before each escalation step: the engine's
+    // own 10 s wait for the run to end, plus a margin.
+    private const STOP_MARGIN = 15.0;
+
+    private const SIGTERM = 15;
+
+    private const SIGKILL = 9;
+
     /** Seconds the version check waits for the engine to answer. */
     protected float $engineVersionTimeout = 10.0;
+
+    protected float $forwardGate = self::FORWARD_GATE;
+
+    protected float $stopMargin = self::STOP_MARGIN;
 
     private bool $engineChecked = false;
 
@@ -81,7 +99,8 @@ class ProcessManager
 
     /**
      * Runs the test on the engine and returns its result. The first call on an instance checks
-     * that the engine can run 2.0 definitions. Writes nothing to stdout or stderr.
+     * that the engine can run 2.0 definitions. Writes nothing to stdout or stderr. SIGINT and
+     * SIGTERM to PHP are handled as VoltTest::run() describes.
      *
      * @param array<array-key, mixed> $config
      * @param (callable(Progress): void)|null $onProgress Called on this loop for each progress window.
@@ -89,7 +108,8 @@ class ProcessManager
      * @throws ConfigException when the definition can't be encoded, or the engine is missing,
      *                         can't be started or can't run 2.0 definitions
      * @throws EngineException when the engine could not run the test or wrote no complete result
-     * @throws RunStoppedException when a signal stopped the run (exit code 130)
+     * @throws RunStoppedException when a signal stopped the run (exit code 130), PHP got a stop
+     *                             signal during it, or the engine had to be killed
      *
      * @internal
      */
@@ -104,33 +124,180 @@ class ProcessManager
         $process->setTimeout(null);
         $process->setInput($input);
 
-        try {
-            $process->start();
-        } catch (ProcessRuntimeException $e) {
-            throw new ConfigException(sprintf('Could not start the engine at %s: %s', $this->binaryPath, $e->getMessage()), 0, $e);
-        }
-
-        $stream = new ProgressStream();
+        // Installed before start(), so a signal never finds PHP's default handler while the engine runs.
+        $signalAt = null;
+        $restoreSignals = self::catchStopSignals($signalAt);
 
         try {
-            while ($process->isRunning()) {
-                $read = $this->readProgress($process, $stream);
+            try {
+                $process->start();
+            } catch (ProcessRuntimeException $e) {
+                throw new ConfigException(sprintf('Could not start the engine at %s: %s', $this->binaryPath, $e->getMessage()), 0, $e);
+            }
+
+            $stream = new ProgressStream();
+            // Seconds on the monotonic clock: when the started event was read, when we sent SIGTERM.
+            $startedAt = null;
+            $forwardAt = null;
+
+            try {
+                while ($process->isRunning()) {
+                    // readProgress() returns after a read that found nothing, so the decision
+                    // sees every event written before it, even after a slow onProgress.
+                    $read = $this->readProgress($process, $stream);
+                    $startedAt ??= $stream->started() ? self::now() : null;
+                    if ($signalAt !== null) {
+                        $this->stopEngine($process, $stream, $signalAt, $startedAt, $forwardAt);
+                    }
+                    $this->dispatchProgress($stream, $onProgress);
+                    if (! $read) {
+                        usleep($stream->hasReadAny() ? self::IDLE_SLEEP : self::IDLE_SLEEP_BEFORE_OUTPUT);
+                    }
+                }
+                $this->readProgress($process, $stream);
+                $stream->finish();
                 $this->dispatchProgress($stream, $onProgress);
-                if (! $read) {
-                    usleep($stream->hasReadAny() ? self::IDLE_SLEEP : self::IDLE_SLEEP_BEFORE_OUTPUT);
+            } finally {
+                // Reached with the engine running only when onProgress threw.
+                if ($process->isRunning()) {
+                    $process->stop(0);
                 }
             }
-            $this->readProgress($process, $stream);
-            $stream->finish();
-            $this->dispatchProgress($stream, $onProgress);
+
+            return $this->result($process, $stream, $signalAt !== null);
         } finally {
-            // Reached with the engine running only when onProgress threw.
-            if ($process->isRunning()) {
-                $process->stop(0);
+            $restoreSignals();
+        }
+    }
+
+    /**
+     * Sends the engine a signal. Throws as Process::signal() does.
+     */
+    protected function signalEngine(Process $process, int $signal): void
+    {
+        $process->signal($signal);
+    }
+
+    /**
+     * The stop rule once PHP got SIGINT or SIGTERM: the engine gets one SIGTERM, and only when
+     * its progress shows no stop of its own; it is killed when it doesn't end in time.
+     *
+     * @throws RunStoppedException when the engine was killed
+     */
+    private function stopEngine(Process $process, ProgressStream $stream, float $signalAt, ?float $startedAt, ?float &$forwardAt): void
+    {
+        $now = self::now();
+
+        // Counted from PHP's signal or our SIGTERM, never from an aborting event: a threshold
+        // wind-down has no limit until the engine gets a signal.
+        if ($now >= max($signalAt, $forwardAt ?? $signalAt) + $this->stopMargin) {
+            if ($forwardAt === null && ! $stream->completed()) {
+                // The engine's first signal (PHP's came during a threshold wind-down or before
+                // started), or one to an engine that is past its own 10 s and stuck.
+                $forwardAt = $now;
+                $this->send($process, self::SIGTERM);
+
+                return;
             }
+            if ($this->send($process, self::SIGKILL)) {
+                while ($process->isRunning()) {
+                    usleep(1000);
+                }
+                // Not when the engine ended by itself just before the kill.
+                if (self::termSignal($process) === self::SIGKILL) {
+                    throw new RunStoppedException(sprintf(
+                        'The engine was still running %s s after the stop signal and was killed; it wrote no result.',
+                        self::seconds(round(self::now() - $signalAt))
+                    ), $process->getExitCode() ?? -1);
+                }
+            }
+
+            return;
         }
 
-        return $this->result($process, $stream);
+        if ($forwardAt === null && $startedAt !== null && $process->isRunning()
+            && ! $stream->aborting() && ! $stream->completed()
+            && $now >= max($signalAt, $startedAt) + $this->forwardGate) {
+            $forwardAt = $now;
+            $this->send($process, self::SIGTERM);
+        }
+    }
+
+    /**
+     * @return bool false when the engine had exited, or the signal could not be sent
+     */
+    private function send(Process $process, int $signal): bool
+    {
+        try {
+            $this->signalEngine($process, $signal);
+
+            return true;
+        } catch (ProcessLogicException|ProcessRuntimeException) {
+            return false;
+        }
+    }
+
+    /**
+     * Installs handlers that record when PHP first got SIGINT or SIGTERM into $signalAt, on
+     * Unix with pcntl only. Returns the function that puts back the previous handlers and the
+     * async signals setting, then calls each previous handler that is a callable once for each
+     * of those signals that arrived.
+     *
+     * @param-out float|null $signalAt
+     *
+     * @return \Closure(): void
+     */
+    private static function catchStopSignals(?float &$signalAt): \Closure
+    {
+        if (PHP_OS_FAMILY === 'Windows' || ! function_exists('pcntl_signal')
+            || ! function_exists('pcntl_async_signals') || ! function_exists('pcntl_signal_get_handler')) {
+            return static function (): void {
+            };
+        }
+
+        // pcntl calls a handler with the signal number and its siginfo.
+        /** @var array<int, (callable(int, mixed): mixed)|int> $previous */
+        $previous = [\SIGINT => pcntl_signal_get_handler(\SIGINT), \SIGTERM => pcntl_signal_get_handler(\SIGTERM)];
+        // Signal number => the siginfo of its first arrival, in arrival order.
+        $received = [];
+        $handler = static function (int $signal, mixed $info = null) use (&$signalAt, &$received): void {
+            $signalAt ??= self::now();
+            if (! array_key_exists($signal, $received)) {
+                $received[$signal] = $info;
+            }
+        };
+        pcntl_signal(\SIGINT, $handler);
+        pcntl_signal(\SIGTERM, $handler);
+        $async = pcntl_async_signals(true);
+
+        return static function () use ($previous, $async, &$received): void {
+            foreach ($previous as $signal => $handler) {
+                pcntl_signal($signal, $handler);
+            }
+            pcntl_async_signals($async);
+
+            // After the restore, so a handler that exits or throws leaves nothing of ours behind.
+            // SIG_DFL and SIG_IGN are ints: a plain script keeps RunStoppedException.
+            foreach ($received as $signal => $info) {
+                $handler = $previous[$signal] ?? null;
+                if (is_callable($handler)) {
+                    $handler($signal, $info);
+                }
+            }
+        };
+    }
+
+    /**
+     * Seconds on the monotonic clock.
+     */
+    private static function now(): float
+    {
+        return hrtime(true) / 1e9;
+    }
+
+    private static function seconds(float $seconds): string
+    {
+        return rtrim(rtrim(number_format($seconds, 3, '.', ''), '0'), '.');
     }
 
     /**
@@ -175,18 +342,26 @@ class ProcessManager
 
     /**
      * The verdict comes only from the document's passed field; the exit code says whether the
-     * engine could run the test at all.
+     * engine could run the test at all. A run during which PHP got a stop signal never returns.
      *
      * @throws EngineException
      * @throws RunStoppedException
      */
-    private function result(Process $process, ProgressStream $stream): Result
+    private function result(Process $process, ProgressStream $stream, bool $signalled): Result
     {
         $exitCode = $process->getExitCode() ?? -1;
         $result = Result::fromEngineOutput($process->getOutput());
         $errorText = $stream->errorText();
 
         if ($result !== null && ($exitCode === 0 || $exitCode === self::EXIT_NOT_PASSED)) {
+            if ($signalled) {
+                throw new RunStoppedException(sprintf(
+                    'PHP got a stop signal during the run, which ended with status "%s" (engine exit code %d). result() holds the results.',
+                    ProgressStream::printable($result->status),
+                    $exitCode
+                ), $exitCode, $result);
+            }
+
             return $result;
         }
 
@@ -287,7 +462,7 @@ class ProcessManager
             throw new ConfigException(self::engineVersionMessage(sprintf(
                 'The engine at %s did not answer --version --json within %s s.',
                 $this->binaryPath,
-                rtrim(rtrim(number_format($this->engineVersionTimeout, 3, '.', ''), '0'), '.')
+                self::seconds($this->engineVersionTimeout)
             )));
         } catch (ProcessExceptionInterface) {
             throw new ConfigException(sprintf('Could not start the engine at %s to check its version.', $this->binaryPath));

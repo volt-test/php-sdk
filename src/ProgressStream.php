@@ -149,7 +149,13 @@ final class ProgressStream
             return;
         }
 
-        switch ($event->event ?? null) {
+        // A string first: switch compares loosely, so "event": true would match 'started'.
+        $name = $event->event ?? null;
+        if (! is_string($name)) {
+            return;
+        }
+
+        switch ($name) {
             case 'started':
                 $this->started = true;
                 $this->startedAt = self::time($event->time ?? null);
