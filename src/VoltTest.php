@@ -397,6 +397,25 @@ class VoltTest
      * the engine up. An exception or exit() in it while the engine runs stops the engine without
      * a result, and run() rethrows the exception.
      *
+     * Stopping (Linux and macOS, with ext-pcntl): while run() waits, SIGINT or SIGTERM to PHP
+     * doesn't end PHP. The engine gets exactly one stop signal: a Ctrl-C in a terminal reaches it
+     * directly, and a signal sent to PHP alone is forwarded as one SIGTERM about 2 s later, unless
+     * the engine has already said it is stopping. The engine then winds down for up to 10 s and
+     * writes its result, and run() throws RunStoppedException with it, even when the run had
+     * ended or a threshold had aborted it. If the engine still runs 15 s after PHP's signal or the
+     * SDK's SIGTERM, the SDK sends one SIGTERM if it has sent none, and otherwise kills it: an
+     * engine that doesn't stop is killed at most about 30 s after the signal, and leaves no
+     * result. The previous SIGINT and SIGTERM handlers and the async signals setting are restored
+     * when run() ends; a previous handler that is a callable (a queue worker's or a console
+     * command's) is then called once with each of its signals that arrived during run(). That
+     * call comes before run() returns or throws: a handler that exits ends PHP there, without
+     * RunStoppedException (by default, a Symfony console command's does when the application has
+     * an event dispatcher), and a handler that throws replaces it, with the RunStoppedException as the
+     * last exception in its getPrevious() chain.
+     * Without ext-pcntl, PHP keeps its default handling: a Ctrl-C ends PHP and the engine stops
+     * by itself, without a result to read; a SIGTERM to PHP alone ends PHP and leaves the engine
+     * running until the test's end. On Windows no handler is installed.
+     *
      * Cloud runs aren't available in SDK 2.x yet: after cloud(), run() throws. With
      * Engine::locate() and no engine installed, the engine is still downloaded before that.
      *
@@ -408,7 +427,8 @@ class VoltTest
      *                         can't run 2.0 definitions, or cloud() was called
      * @throws EngineException when the engine could not run the test, e.g. it refused the
      *                         definition; the message is the engine's
-     * @throws RunStoppedException when a signal stopped the run; result() holds what the engine wrote
+     * @throws RunStoppedException when a signal stopped the run, or PHP got one during it; result()
+     *                             holds what the engine wrote, null when it was killed
      */
     public function run(?callable $onProgress = null): Result|CloudRun|null
     {

@@ -1,0 +1,205 @@
+<?php
+
+// Runs one test in its own process group, so a stop test can signal it like a terminal does.
+// Usage: php stop-driver.php <autoload.php> <base64 JSON config>
+// Config:
+//   ready_file:        written once the process group is set
+//   report_file:       gets a JSON report when run() returned or threw
+//   engine:            "fake" (tests/fixtures/fake-engine.php) or "real"
+//   fake:              keys added to the fake engine's script (steps, on_signal, signal_file, ...)
+//   exit:              the fake engine's exit code when no signal stops it
+//   gate, margin:      the stop timings, in seconds (default: the SDK's)
+//   binary:            the real engine
+//   definition:        the definition passed to the real engine
+//   pid_file:          gets the real engine's pid once it started
+//   progress_mark:     touched on the first progress window
+//   progress_sleep_ms: how long the first onProgress call sleeps
+//   send_after_exit:   each send waits until the engine exited by itself
+//   host_handlers:     installs SIGINT and SIGTERM handlers before run(), with async signals
+//                      off, as a queue worker would; each call is reported in host_calls
+//   host_action:       "exit" or "throw": the host handler then calls exit(7) or throws
+//                      HostHandlerException; it first writes its call to host_call_file
+//   host_call_file:    gets the host handler's call as JSON, since exit() skips the report
+// Each signal the SDK sends is reported as [signal, unix time].
+
+use Symfony\Component\Process\Process;
+use Tests\Support\TestableProcessManager;
+use VoltTest\Exceptions\EngineException;
+use VoltTest\Exceptions\RunStoppedException;
+use VoltTest\ProcessManager;
+use VoltTest\Progress;
+use VoltTest\Result;
+
+final class HostHandlerException extends \RuntimeException
+{
+}
+
+$argv = is_array($_SERVER['argv'] ?? null) ? array_map(static fn (mixed $a): string => is_string($a) ? $a : '', $_SERVER['argv']) : [];
+[, $autoload, $encoded] = $argv + ['', '', ''];
+require $autoload;
+
+$config = json_decode((string) base64_decode($encoded, true), true);
+if (! is_array($config)) {
+    fwrite(STDERR, "stop-driver: bad config\n");
+    exit(99);
+}
+$text = static fn (mixed $value): string => is_string($value) ? $value : '';
+
+if (function_exists('posix_setpgid')) {
+    posix_setpgid(0, 0);
+}
+file_put_contents($text($config['ready_file'] ?? ''), (string) getmypid());
+
+/** @var list<array{int, float}> $sends */
+$sends = [];
+$log = static function (int $signal) use (&$sends): void {
+    $sends[] = [$signal, microtime(true)];
+};
+$afterExit = ($config['send_after_exit'] ?? false) === true;
+
+if (($config['engine'] ?? null) === 'real') {
+    $pidFile = $text($config['pid_file'] ?? '');
+    $manager = new class ($text($config['binary'] ?? ''), $log, $pidFile) extends ProcessManager {
+        public function __construct(private readonly string $binary, private readonly \Closure $log, private readonly string $pidFile)
+        {
+            parent::__construct($binary);
+        }
+
+        protected function createProcess(array $arguments): Process
+        {
+            if (in_array('--version', $arguments, true)) {
+                return parent::createProcess($arguments);
+            }
+
+            return new class ($this->pidFile, [$this->binary, ...$arguments]) extends Process {
+                /** @param list<string> $command */
+                public function __construct(private readonly string $pidFile, array $command)
+                {
+                    parent::__construct($command);
+                }
+
+                /** @param array<string, string|\Stringable|false> $env */
+                public function start(?callable $callback = null, array $env = []): void
+                {
+                    parent::start($callback, $env);
+                    file_put_contents($this->pidFile, (string) $this->getPid());
+                }
+            };
+        }
+
+        protected function signalEngine(Process $process, int $signal): void
+        {
+            ($this->log)($signal);
+            parent::signalEngine($process, $signal);
+        }
+    };
+    $definition = is_array($config['definition'] ?? null) ? $config['definition'] : [];
+} else {
+    $manager = new class ($log, $afterExit) extends TestableProcessManager {
+        public function __construct(private readonly \Closure $log, private readonly bool $afterExit)
+        {
+            parent::__construct();
+        }
+
+        protected function signalEngine(Process $process, int $signal): void
+        {
+            ($this->log)($signal);
+            if ($this->afterExit) {
+                $deadline = microtime(true) + 20;
+                while ($process->isRunning() && microtime(true) < $deadline) {
+                    usleep(10000);
+                }
+            }
+            parent::signalEngine($process, $signal);
+        }
+    };
+    $fake = is_array($config['fake'] ?? null) ? $config['fake'] : [];
+    /** @var list<array<string, string|int>> $steps */
+    $steps = is_array($fake['steps'] ?? null) ? $fake['steps'] : [];
+    unset($fake['steps']);
+    $manager->setMockSteps($steps);
+    /** @var array<string, mixed> $fake */
+    $manager->setMockScript($fake);
+    $manager->setMockExitCode(is_int($config['exit'] ?? null) ? $config['exit'] : 0);
+    $gate = $config['gate'] ?? null;
+    $margin = $config['margin'] ?? null;
+    if ((is_float($gate) || is_int($gate)) && (is_float($margin) || is_int($margin))) {
+        $manager->setStopTimings((float) $gate, (float) $margin);
+    }
+    $definition = [];
+}
+
+$progressMark = $text($config['progress_mark'] ?? '');
+$progressSleep = is_int($config['progress_sleep_ms'] ?? null) ? $config['progress_sleep_ms'] : 0;
+$windows = 0;
+$onProgress = static function (Progress $progress) use ($progressMark, $progressSleep, &$windows): void {
+    if ($windows++ > 0) {
+        return;
+    }
+    if ($progressMark !== '') {
+        touch($progressMark);
+    }
+    // usleep() ends early when a handled signal arrives.
+    $deadline = microtime(true) + $progressSleep / 1000;
+    while (($left = $deadline - microtime(true)) > 0) {
+        usleep((int) min(10000, $left * 1_000_000));
+    }
+};
+
+/** @var list<array<string, mixed>> $hostCalls */
+$hostCalls = [];
+if (($config['host_handlers'] ?? false) === true) {
+    $enginePidFile = $text($config['pid_file'] ?? '');
+    $hostHandler = static function (int $signal, mixed $info) use (&$hostCalls, &$hostHandler, $enginePidFile, $config, $text): void {
+        $enginePid = (int) @file_get_contents($enginePidFile);
+        $hostCalls[] = [
+            'signal' => $signal,
+            'args' => func_num_args(),
+            'engine_alive' => $enginePid > 0 && posix_kill($enginePid, 0),
+            'handler_restored' => pcntl_signal_get_handler($signal) === $hostHandler,
+            'async' => pcntl_async_signals(),
+        ];
+        $action = $config['host_action'] ?? null;
+        if ($action === 'exit' || $action === 'throw') {
+            file_put_contents($text($config['host_call_file'] ?? ''), json_encode(end($hostCalls)));
+        }
+        if ($action === 'exit') {
+            exit(7);
+        }
+        if ($action === 'throw') {
+            throw new HostHandlerException('host handler');
+        }
+    };
+    pcntl_signal(SIGINT, $hostHandler);
+    pcntl_signal(SIGTERM, $hostHandler);
+    pcntl_async_signals(false);
+}
+
+$report = ['outcome' => null, 'class' => null, 'message' => null, 'exit_code' => null, 'status' => null];
+
+try {
+    $result = $manager->execute($definition, $onProgress);
+    $report['outcome'] = 'result';
+    $report['status'] = $result->status;
+} catch (RunStoppedException|EngineException $e) {
+    $report['outcome'] = $e instanceof RunStoppedException ? 'stopped' : 'engine';
+    $report['class'] = $e::class;
+    $report['message'] = $e->getMessage();
+    $report['exit_code'] = $e->exitCode();
+    $result = $e->result();
+    $report['status'] = $result instanceof Result ? $result->status : null;
+} catch (\Throwable $e) {
+    $report['outcome'] = 'error';
+    $report['class'] = $e::class;
+    $report['message'] = $e->getMessage();
+    $previous = $e->getPrevious();
+    $report['previous_class'] = $previous === null ? null : $previous::class;
+    $previousResult = $previous instanceof RunStoppedException ? $previous->result() : null;
+    $report['previous_status'] = $previousResult instanceof Result ? $previousResult->status : null;
+}
+$report['returned_at'] = microtime(true);
+$report['sends'] = $sends;
+$report['windows'] = $windows;
+$report['host_calls'] = $hostCalls;
+
+file_put_contents($text($config['report_file'] ?? ''), json_encode($report));

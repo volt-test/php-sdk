@@ -45,6 +45,9 @@ class TestableProcessManager extends ProcessManager
 
     private int $engineVersionReads = 0;
 
+    /** @var array<string, mixed> */
+    private array $mockScript = [];
+
     public function __construct(string $binaryPath = '/never/used')
     {
         parent::__construct($binaryPath);
@@ -109,6 +112,25 @@ class TestableProcessManager extends ProcessManager
     public function setMockSteps(array $steps): void
     {
         $this->mockSteps = $steps;
+    }
+
+    /**
+     * Adds keys to the fake engine's script, e.g. its signal mode (see fake-engine.php).
+     *
+     * @param array<string, mixed> $script
+     */
+    public function setMockScript(array $script): void
+    {
+        $this->mockScript = $script;
+    }
+
+    /**
+     * Seconds before the SDK forwards PHP's stop signal, and before each escalation step.
+     */
+    public function setStopTimings(float $forwardGate, float $stopMargin): void
+    {
+        $this->forwardGate = $forwardGate;
+        $this->stopMargin = $stopMargin;
     }
 
     /**
@@ -198,7 +220,7 @@ class TestableProcessManager extends ProcessManager
             'version' => ['exit' => $this->mockEngineVersionExitCode, 'stdout' => $this->mockEngineVersionOutput],
             'steps' => $this->mockSteps ?? [['stderr' => $this->mockStderr], ['stdout' => $this->mockOutput]],
             'exit' => $this->mockExitCode,
-        ];
+        ] + $this->mockScript;
 
         if (! in_array('--version', $arguments, true)) {
             $this->processStarted = true;
