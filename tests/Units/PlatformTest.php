@@ -7,14 +7,77 @@ use VoltTest\Platform;
 
 class PlatformTest extends TestCase
 {
+    /** The engine Composer installed for this checkout; these tests must never move or replace it. */
+    private const REAL_ENGINE = __DIR__ . '/../../vendor/bin/volt-test';
+
+    private string $tempRoot;
+
+    private string|false $previousVendorDirEnv = false;
+
+    private ?string $realEngineHash = null;
+
+    private static function vendorDir(): string
+    {
+        $vendorDir = (new \ReflectionClass(Platform::class))->getMethod('getVendorDir')->invoke(null);
+        if (! is_string($vendorDir)) {
+            throw new \RuntimeException('Platform::getVendorDir() did not return a path');
+        }
+
+        return $vendorDir;
+    }
+
+    /**
+     * Points Platform at a temp vendor dir, so a test that deletes and downloads the engine,
+     * or a run killed mid-test, leaves the installed engine in place.
+     */
+    private function redirectVendorDir(): void
+    {
+        $this->realEngineHash = is_file(self::REAL_ENGINE) ? (hash_file('sha256', self::REAL_ENGINE) ?: null) : null;
+        $this->previousVendorDirEnv = getenv('COMPOSER_VENDOR_DIR');
+        $this->tempRoot = sys_get_temp_dir() . '/volt-test-platform-test-' . bin2hex(random_bytes(6));
+        if (! mkdir($this->tempRoot . '/vendor', 0755, true)) {
+            throw new \RuntimeException("Could not create {$this->tempRoot}/vendor");
+        }
+        putenv('COMPOSER_VENDOR_DIR=' . $this->tempRoot . '/vendor');
+    }
+
+    private function restoreVendorDirEnv(): void
+    {
+        putenv($this->previousVendorDirEnv === false ? 'COMPOSER_VENDOR_DIR' : 'COMPOSER_VENDOR_DIR=' . $this->previousVendorDirEnv);
+    }
+
+    private static function removeTree(string $path): void
+    {
+        if (is_link($path) || is_file($path)) {
+            unlink($path);
+
+            return;
+        }
+        if (! is_dir($path)) {
+            return;
+        }
+        foreach (scandir($path) ?: [] as $entry) {
+            if ($entry !== '.' && $entry !== '..') {
+                self::removeTree($path . '/' . $entry);
+            }
+        }
+        rmdir($path);
+    }
+
+    private function assertRealEngineUntouched(): void
+    {
+        if ($this->realEngineHash === null) {
+            $this->assertFileDoesNotExist(self::REAL_ENGINE);
+
+            return;
+        }
+        $this->assertFileExists(self::REAL_ENGINE, 'The installed engine was moved or deleted');
+        $this->assertSame($this->realEngineHash, hash_file('sha256', self::REAL_ENGINE), 'The installed engine was replaced');
+    }
+
     private function cleanupTestEnvironment()
     {
-        // Use the actual Platform logic to get vendor directories
-        $reflection = new \ReflectionClass(Platform::class);
-        $getVendorDirMethod = $reflection->getMethod('getVendorDir');
-
-        $platform = new Platform();
-        $vendorDir = $getVendorDirMethod->invoke($platform);
+        $vendorDir = self::vendorDir();
 
         // Clean up binary directory
         $binaryDir = $vendorDir . '/volt-test/bin';
@@ -73,6 +136,9 @@ class PlatformTest extends TestCase
             $binaryPath,
             "Binary path does not contain the expected directory structure"
         );
+
+        $this->assertStringStartsWith($this->tempRoot . '/vendor/', $binaryPath);
+        $this->assertRealEngineUntouched();
     }
 
     public function testInstallBinary()
@@ -111,6 +177,9 @@ class PlatformTest extends TestCase
             file_exists($symlinkPath) || is_link($symlinkPath),
             "Symlink or copy in vendor/bin directory was not created"
         );
+
+        $this->assertStringStartsWith($this->tempRoot . '/vendor/', $binaryPath);
+        $this->assertRealEngineUntouched();
     }
 
     public function testUnsupportedPlatform()
@@ -125,6 +194,9 @@ class PlatformTest extends TestCase
 
     public function testVendorDirectoryLocation()
     {
+        // The real lookup, not the temp dir setUp() points Platform at.
+        $this->restoreVendorDirEnv();
+
         $reflection = new \ReflectionClass(Platform::class);
         $vendorMethod = $reflection->getMethod('getVendorDir');
 
@@ -135,8 +207,14 @@ class PlatformTest extends TestCase
         $this->assertStringEndsWith('/vendor', $vendorDir, "Incorrect vendor directory path");
     }
 
+    protected function setUp(): void
+    {
+        $this->redirectVendorDir();
+    }
+
     protected function tearDown(): void
     {
-        $this->cleanupTestEnvironment();
+        self::removeTree($this->tempRoot);
+        $this->restoreVendorDirEnv();
     }
 }

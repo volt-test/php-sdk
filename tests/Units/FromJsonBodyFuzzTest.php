@@ -5,9 +5,9 @@ namespace Tests\Units;
 use PHPUnit\Framework\TestCase;
 use Random\Engine\Mt19937;
 use Random\Randomizer;
+use Tests\Support\TestableProcessManager;
 use VoltTest\Exceptions\ErrorHandler;
 use VoltTest\RawJson;
-use VoltTest\TestableProcessManager;
 use VoltTest\VoltTest;
 
 /**
@@ -394,7 +394,6 @@ class FromJsonBodyFuzzTest extends TestCase
     private function runPayload(VoltTest $test): string
     {
         $processManager = new TestableProcessManager('/never/used');
-        $processManager->setMockOutput("Success Rate: 100.00%\n");
         (new \ReflectionProperty(VoltTest::class, 'processManager'))->setValue($test, $processManager);
         $test->run();
 

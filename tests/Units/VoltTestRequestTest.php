@@ -3,12 +3,12 @@
 namespace Tests\Units;
 
 use PHPUnit\Framework\TestCase;
+use Tests\Support\TestableProcessManager;
 use VoltTest\Engine;
 use VoltTest\Exceptions\ConfigException;
 use VoltTest\Exceptions\ErrorHandler;
 use VoltTest\ProcessManager;
-use VoltTest\TestableProcessManager;
-use VoltTest\TestResult;
+use VoltTest\Result;
 use VoltTest\VoltTest;
 
 /**
@@ -17,7 +17,7 @@ use VoltTest\VoltTest;
  */
 class VoltTestRequestTest extends TestCase
 {
-    private const SAMPLE_OUTPUT = "Test Metrics Summary:\nSuccess Rate: 100.00%\n";
+    private const SAMPLE_OUTPUT = TestableProcessManager::PASSED_DOCUMENT . "\n";
 
     private const PATH_ERROR = "scenario 'Buy', step 'Login': the URL '/login' is a path, so set the base URL with target() first";
 
@@ -132,7 +132,7 @@ class VoltTestRequestTest extends TestCase
 
         $result = $test->run();
 
-        $this->assertInstanceOf(TestResult::class, $result);
+        $this->assertInstanceOf(Result::class, $result);
         $input = $processManager->getWrittenInput();
         $this->assertStringContainsString('"price": 19.9,', $input);
         $this->assertStringContainsString('"whole": 10.0,', $input);

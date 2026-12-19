@@ -7,7 +7,7 @@ use VoltTest\Exceptions\ConfigException;
 use VoltTest\Exceptions\ErrorHandler;
 use VoltTest\Load\Load;
 use VoltTest\ProcessManager;
-use VoltTest\TestResult;
+use VoltTest\Result;
 use VoltTest\VoltTest;
 
 class VoltTestTest extends TestCase
@@ -104,33 +104,19 @@ class VoltTestTest extends TestCase
             ->checkStatus(200, name: 'success');
 
         // Run test
-        $result = $this->voltTest->run(false);
+        $result = $this->voltTest->run();
 
-        $this->assertInstanceOf(TestResult::class, $result);
-        $this->assertEquals(100.0, $result->getSuccessRate());
+        $this->assertInstanceOf(Result::class, $result);
+        $this->assertTrue($result->passed());
     }
 
-    private function getSampleOutput(): string
+    private function getSampleOutput(): Result
     {
-        return <<<EOT
-Test Metrics Summary:
-===================
-Duration:     1.5s
-Total Reqs:   10
-Success Rate: 100.00%
-Req/sec:      6.67
-Success Requests: 10
-Failed Requests: 0
+        $result = Result::fromEngineOutput('{"passed":true,"status":"completed"}' . "
+");
+        $this->assertNotNull($result);
 
-Response Time:
-------------
-Min:    50ms
-Max:    200ms
-Avg:    100ms
-Median: 95ms
-P95:    180ms
-P99:    195ms
-EOT;
+        return $result;
     }
 
     private function setPrivateProperty($object, string $propertyName, $value): void

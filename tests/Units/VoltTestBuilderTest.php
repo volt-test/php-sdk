@@ -4,6 +4,7 @@ namespace Tests\Units;
 
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
+use Tests\Support\TestableProcessManager;
 use VoltTest\Configuration;
 use VoltTest\Data\Csv;
 use VoltTest\Duration;
@@ -14,7 +15,6 @@ use VoltTest\Exceptions\VoltTestException;
 use VoltTest\Load\Load;
 use VoltTest\Platform;
 use VoltTest\ProcessManager;
-use VoltTest\TestableProcessManager;
 use VoltTest\VoltTest;
 
 class VoltTestBuilderTest extends TestCase
@@ -22,7 +22,7 @@ class VoltTestBuilderTest extends TestCase
     // Platform::getBinaryPath() fails at mkdir, as a warning turned into an exception or as its own error.
     private const PLATFORM_FAILURE = '/mkdir\\(\\)|Failed to create directory/';
 
-    private const SAMPLE_OUTPUT = "Test Metrics Summary:\nSuccess Rate: 100.00%\n";
+    private const SAMPLE_OUTPUT = TestableProcessManager::PASSED_DOCUMENT . "\n";
 
     private string|false $vendorDirEnv = false;
 
@@ -913,7 +913,7 @@ class VoltTestBuilderTest extends TestCase
             $script,
             "#!/bin/sh\n"
             . "if [ \"\$1\" = '--version' ]; then echo '{\"supported_schema_versions\":[\"1\",\"2.0\"]}'; exit 0; fi\n"
-            . 'cat > ' . escapeshellarg($stdinFile) . "\nprintf 'Success Rate: 100.00%%\\n'\n"
+            . 'cat > ' . escapeshellarg($stdinFile) . "\nprintf '%s\\n' '{\"passed\":true,\"status\":\"completed\"}'\n"
         );
         chmod($script, 0755);
         $this->tempPaths[] = $script;

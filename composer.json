@@ -26,10 +26,11 @@
     "php": "^8.3",
     "ext-json": "*",
     "ext-curl": "*",
-    "ext-filter": "*"
+    "ext-filter": "*",
+    "symfony/process": "^6.4.33 || ^7.4.5 || ^8.0.5"
   },
   "suggest": {
-    "ext-pcntl": "Needed to stop the engine process cleanly on Ctrl+C or SIGTERM.",
+    "ext-pcntl": "Lets the SDK stop the engine cleanly when PHP itself gets SIGINT or SIGTERM (Unix only).",
     "ext-posix": "Needed to detect a terminal, so a cloud run can ask which test to update on a name conflict. Without it, the SDK updates the first matching test without asking."
   },
   "autoload": {

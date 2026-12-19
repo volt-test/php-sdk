@@ -7,9 +7,11 @@ use VoltTest\Exceptions\CloudConnectionException;
 use VoltTest\Exceptions\CloudException;
 use VoltTest\Exceptions\CloudTimeoutException;
 use VoltTest\Exceptions\ConfigException;
+use VoltTest\Exceptions\EngineException;
 use VoltTest\Exceptions\ErrorHandler;
 use VoltTest\Exceptions\PlanLimitException;
 use VoltTest\Exceptions\RunFailedException;
+use VoltTest\Exceptions\RunStoppedException;
 use VoltTest\Exceptions\VoltTestException;
 use VoltTest\Load\Load;
 
@@ -387,22 +389,33 @@ class VoltTest
     }
 
     /**
-     * Runs the test on the engine and returns its result.
+     * Runs the test on the engine and returns its result. Prints nothing.
+     *
+     * A run that ends without passing, e.g. a failed threshold, still returns its Result: check
+     * $result->passed(). onProgress gets a Progress for each window of about a second while the
+     * engine runs. It runs on the loop that reads the engine's output, so a slow callback holds
+     * the engine up. An exception or exit() in it while the engine runs stops the engine without
+     * a result, and run() rethrows the exception.
      *
      * Cloud runs aren't available in SDK 2.x yet: after cloud(), run() throws. With
      * Engine::locate() and no engine installed, the engine is still downloaded before that.
      *
-     * @throws ConfigException when the test is invalid, the engine is missing or can't run 2.0
-     *                         definitions, or cloud() was called
-     * @throws VoltTestException when the engine refuses the test or can't start it; the message
-     *                           is the engine's
+     * Example: $result = $test->run(fn (Progress $p) => printf("%s  users: %d\n", $p->elapsed, $p->activeVirtualUsers));
+     *
+     * @param (callable(Progress): void)|null $onProgress
+     *
+     * @throws ConfigException when the test is invalid, the engine is missing, can't be started or
+     *                         can't run 2.0 definitions, or cloud() was called
+     * @throws EngineException when the engine could not run the test, e.g. it refused the
+     *                         definition; the message is the engine's
+     * @throws RunStoppedException when a signal stopped the run; result() holds what the engine wrote
      */
-    public function run(bool $streamOutput = false): TestResult|CloudRun|null
+    public function run(?callable $onProgress = null): Result|CloudRun|null
     {
         // Built first, so an invalid test fails before the engine is looked up or started.
         $config = $this->runPayload();
         $processManager = $this->processManager
-            ??= new ProcessManager($this->engine !== null ? $this->engine->binaryPath() : Platform::getBinaryPath());
+            ??= new ProcessManager(($this->engine ?? Engine::locate())->binaryPath());
 
         if ($this->cloudApiKey !== null) {
             $output = $processManager->executeCloud($config);
@@ -428,9 +441,7 @@ class VoltTest
             return $this->parseCloudResult($output);
         }
 
-        $output = $processManager->execute($config, $streamOutput);
-
-        return new TestResult($output);
+        return $processManager->execute($config, $onProgress);
     }
 
     /**

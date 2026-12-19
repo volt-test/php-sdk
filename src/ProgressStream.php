@@ -1,0 +1,279 @@
+<?php
+
+namespace VoltTest;
+
+/**
+ * Reads the engine's stderr during a run: progress events, one JSON object per line, and any
+ * plain text such as a usage error. Never throws on what the engine writes.
+ *
+ * @internal
+ */
+final class ProgressStream
+{
+    // Lines of engine text kept for an error message.
+    private const RING_SIZE = 20;
+
+    private const LINE_LIMIT = 4000;
+
+    private const MESSAGE_LIMIT = 4000;
+
+    // RFC 3339; the fraction has any number of digits, because Go drops trailing zeros.
+    private const TIME = '/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d+)?(Z|[+-]\d{2}:\d{2})$/i';
+
+    private string $buffer = '';
+
+    private bool $readAny = false;
+
+    /** @var list<string> */
+    private array $ring = [];
+
+    /** @var list<Progress> */
+    private array $queue = [];
+
+    private ?\DateTimeImmutable $startedAt = null;
+
+    // Elapsed time counts from here: the first window's start, else the started event's time.
+    private ?\DateTimeImmutable $origin = null;
+
+    private bool $started = false;
+
+    private bool $aborting = false;
+
+    private ?string $abortReason = null;
+
+    private bool $completed = false;
+
+    /**
+     * Adds bytes read from stderr; only lines ending in a newline are parsed.
+     */
+    public function write(string $chunk): void
+    {
+        if ($chunk === '') {
+            return;
+        }
+        $this->readAny = true;
+        $lines = explode("\n", $this->buffer . $chunk);
+        $this->buffer = (string) array_pop($lines);
+        foreach ($lines as $line) {
+            $this->line($line);
+        }
+    }
+
+    /**
+     * Parses a last line that has no newline. Call once stderr is closed.
+     */
+    public function finish(): void
+    {
+        if ($this->buffer !== '') {
+            $line = $this->buffer;
+            $this->buffer = '';
+            $this->line($line);
+        }
+    }
+
+    /**
+     * The windows read since the last call, in stream order.
+     *
+     * @return list<Progress>
+     */
+    public function takeProgress(): array
+    {
+        $queue = $this->queue;
+        $this->queue = [];
+
+        return $queue;
+    }
+
+    public function hasReadAny(): bool
+    {
+        return $this->readAny;
+    }
+
+    public function started(): bool
+    {
+        return $this->started;
+    }
+
+    public function aborting(): bool
+    {
+        return $this->aborting;
+    }
+
+    /**
+     * The reason of the aborting event, e.g. "signal" or "threshold".
+     */
+    public function abortReason(): ?string
+    {
+        return $this->abortReason;
+    }
+
+    public function completed(): bool
+    {
+        return $this->completed;
+    }
+
+    /**
+     * The last lines of engine text (log messages and non-JSON lines), at most 4000 bytes, or ''.
+     */
+    public function errorText(): string
+    {
+        $text = implode("\n", $this->ring);
+        if (strlen($text) <= self::MESSAGE_LIMIT) {
+            return $text;
+        }
+        // The end holds the error; drop a cut UTF-8 sequence at the start.
+        $tail = (string) preg_replace('/^[\x80-\xBF]+/', '', substr($text, -self::MESSAGE_LIMIT));
+
+        return '...' . $tail;
+    }
+
+    /**
+     * $text without ANSI escape sequences and control characters.
+     */
+    public static function printable(string $text): string
+    {
+        $text = preg_replace('/\e\[[0-9;?]*[ -\/]*[@-~]/', '', $text) ?? $text;
+
+        return preg_replace('/[\x00-\x1F\x7F]/', '', $text) ?? $text;
+    }
+
+    private function line(string $line): void
+    {
+        if (trim($line) === '') {
+            return;
+        }
+        $event = json_decode($line);
+        if (! $event instanceof \stdClass) {
+            $this->remember($line);
+
+            return;
+        }
+
+        switch ($event->event ?? null) {
+            case 'started':
+                $this->started = true;
+                $this->startedAt = self::time($event->time ?? null);
+
+                break;
+            case 'window':
+                $progress = $this->window($event);
+                if ($progress !== null) {
+                    $this->queue[] = $progress;
+                }
+
+                break;
+            case 'aborting':
+                if (! $this->aborting) {
+                    $this->aborting = true;
+                    $this->abortReason = is_string($event->reason ?? null) ? $event->reason : null;
+                }
+
+                break;
+            case 'completed':
+                $this->completed = true;
+
+                break;
+            case 'log':
+                if (is_string($event->message ?? null)) {
+                    $this->remember($event->message);
+                }
+
+                break;
+        }
+    }
+
+    /**
+     * The window as a Progress, or null when a field it needs is missing or has the wrong type.
+     */
+    private function window(\stdClass $event): ?Progress
+    {
+        $start = self::time($event->window_start ?? null);
+        $end = self::time($event->window_end ?? null);
+        $this->origin ??= $start ?? $this->startedAt;
+        if ($start === null || $end === null || $this->origin === null) {
+            return null;
+        }
+
+        $users = $event->active_virtual_users ?? null;
+        $requests = $event->total_requests ?? null;
+        $failed = $event->failed_requests ?? null;
+        $rps = $event->requests_per_second ?? null;
+        $errorRate = $event->error_rate ?? null;
+        if (! is_int($users) || ! is_int($requests) || ! is_int($failed)
+            || ! (is_int($rps) || is_float($rps)) || ! (is_int($errorRate) || is_float($errorRate))) {
+            return null;
+        }
+
+        $phase = null;
+        if (property_exists($event, 'phase')) {
+            if (! is_string($event->phase)) {
+                return null;
+            }
+            $phase = $event->phase;
+        }
+
+        $percentiles = [];
+        if (property_exists($event, 'percentiles')) {
+            if (! $event->percentiles instanceof \stdClass) {
+                return null;
+            }
+            foreach (get_object_vars($event->percentiles) as $name => $value) {
+                if (! is_int($value) && ! is_float($value)) {
+                    return null;
+                }
+                $percentiles[$name] = (float) $value;
+            }
+        }
+
+        // Whole microseconds first: a float of seconds since 1970 loses precision.
+        $micros = ((int) $end->format('U') - (int) $this->origin->format('U')) * 1_000_000
+            + (int) $end->format('u') - (int) $this->origin->format('u');
+
+        try {
+            $elapsed = Duration::milliseconds(max(0, (int) round($micros / 1000)));
+
+            return new Progress(
+                elapsed: $elapsed,
+                activeVirtualUsers: $users,
+                rps: (float) $rps,
+                errorRate: (float) $errorRate,
+                p50: $percentiles['p50'] ?? null,
+                p95: $percentiles['p95'] ?? null,
+                p99: $percentiles['p99'] ?? null,
+                requests: $requests,
+                failedRequests: $failed,
+                phase: $phase,
+            );
+        } catch (\Throwable) {
+            return null;
+        }
+    }
+
+    private static function time(mixed $value): ?\DateTimeImmutable
+    {
+        if (! is_string($value) || preg_match(self::TIME, $value) !== 1) {
+            return null;
+        }
+
+        try {
+            return new \DateTimeImmutable($value);
+        } catch (\Exception) {
+            return null;
+        }
+    }
+
+    private function remember(string $text): void
+    {
+        $text = trim(self::printable($text));
+        if ($text === '') {
+            return;
+        }
+        if (strlen($text) > self::LINE_LIMIT) {
+            $text = substr($text, 0, self::LINE_LIMIT) . '...';
+        }
+        $this->ring[] = $text;
+        if (count($this->ring) > self::RING_SIZE) {
+            array_shift($this->ring);
+        }
+    }
+}

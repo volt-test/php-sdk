@@ -1,0 +1,156 @@
+<?php
+
+namespace Tests;
+
+use PHPUnit\Framework\Attributes\Group;
+use PHPUnit\Framework\TestCase;
+use Symfony\Component\Process\Process;
+use Tests\Support\LocalServer;
+use VoltTest\Engine;
+use VoltTest\Exceptions\EngineException;
+use VoltTest\Exceptions\ErrorHandler;
+use VoltTest\Load\Load;
+use VoltTest\Progress;
+use VoltTest\Result;
+use VoltTest\VoltTest;
+
+/**
+ * Real runs of the engine Composer installed in vendor/bin, against a local `php -S` server.
+ */
+#[Group('engine-smoke')]
+class EngineSmokeTest extends TestCase
+{
+    private LocalServer $server;
+
+    protected function setUp(): void
+    {
+        parent::setUp();
+        ErrorHandler::register();
+
+        $this->server = new LocalServer();
+        $this->server->start();
+    }
+
+    protected function tearDown(): void
+    {
+        $this->server->stop();
+        ErrorHandler::unregister();
+        parent::tearDown();
+    }
+
+    public function testPassingRun(): void
+    {
+        $test = $this->test('2s');
+
+        $result = $test->run();
+
+        $this->assertInstanceOf(Result::class, $result);
+        $this->assertTrue($result->passed());
+        $this->assertSame('completed', $result->status);
+        $summary = $result->toArray()['summary'] ?? null;
+        $this->assertIsArray($summary);
+        $this->assertGreaterThan(0, $summary['total_requests'], 'The engine ran no requests');
+        $this->assertSame(0, $summary['failed_requests']);
+    }
+
+    public function testRunWithFailingThresholdsReturnsAResult(): void
+    {
+        $test = $this->test('1s')->thresholds(['p95 < 1us']);
+
+        $result = $test->run();
+
+        $this->assertInstanceOf(Result::class, $result);
+        $this->assertFalse($result->passed());
+        $this->assertSame('completed', $result->status);
+    }
+
+    public function testOnProgressGetsLiveWindows(): void
+    {
+        // The engine writes each window about a second after it ends, so a 3 s run returns only
+        // about 1 s after its first window; 5 s leaves room.
+        $test = $this->test('5s');
+        /** @var list<array{Progress, float}> $calls */
+        $calls = [];
+
+        $test->run(function (Progress $p) use (&$calls): void {
+            $calls[] = [$p, microtime(true)];
+        });
+        $returned = microtime(true);
+
+        $this->assertGreaterThanOrEqual(2, count($calls));
+        // Windows read only after the engine exited would all arrive at the end.
+        $this->assertGreaterThanOrEqual(1.0, $returned - $calls[0][1], 'The first window arrived less than 1 s before run() returned');
+        $elapsed = array_map(fn (array $call) => $call[0]->elapsed->toMilliseconds(), $calls);
+        for ($i = 1; $i < count($elapsed); $i++) {
+            $this->assertGreaterThan($elapsed[$i - 1], $elapsed[$i]);
+        }
+        $this->assertGreaterThan(0, $calls[0][0]->activeVirtualUsers);
+    }
+
+    public function testInvalidImportedStepThrowsTheEngineError(): void
+    {
+        $test = VoltTest::fromJson(json_encode([
+            'schema_version' => '2.0',
+            'name' => 'Imported',
+            'virtual_users' => 1,
+            'duration' => '1s',
+            'scenarios' => [[
+                'name' => 'S',
+                'steps' => [['name' => 'Home', 'bogus' => 1, 'request' => ['method' => 'GET', 'url' => $this->server->url() . '/']]],
+            ]],
+        ], JSON_THROW_ON_ERROR))->engine(self::engine());
+
+        try {
+            $test->run();
+            $this->fail('run() returned for a definition the engine refuses');
+        } catch (EngineException $e) {
+            $this->assertStringStartsWith('The engine could not run the test: Error: test definition: ', $e->getMessage());
+            $this->assertStringContainsString('scenarios[0].steps[0].bogus', $e->getMessage());
+            $this->assertSame(2, $e->exitCode());
+        }
+    }
+
+    public function testRunPrintsNothing(): void
+    {
+        $process = new Process([
+            PHP_BINARY,
+            __DIR__ . '/fixtures/quiet-run.php',
+            dirname(__DIR__) . '/vendor/autoload.php',
+            self::engine()->binaryPath(),
+            $this->server->url() . '/',
+        ]);
+        $process->setTimeout(60);
+
+        $process->run();
+
+        $this->assertSame('', $process->getErrorOutput());
+        $this->assertSame('', $process->getOutput());
+        $this->assertSame(0, $process->getExitCode());
+    }
+
+    private function test(string $duration): VoltTest
+    {
+        $test = VoltTest::create('Smoke')->engine(self::engine());
+        $test->load(Load::constant(virtualUsers: 2, duration: $duration));
+        $test->scenario('Browse')
+            ->step('Home')
+            ->get($this->server->url() . '/')
+            ->thinkTime('20ms')
+            ->checkStatus(200, name: 'ok');
+
+        return $test;
+    }
+
+    /**
+     * The engine Composer installed. Fails rather than skips, so a CI job without it can't pass.
+     */
+    private static function engine(): Engine
+    {
+        $path = dirname(__DIR__) . '/vendor/bin/' . (PHP_OS_FAMILY === 'Windows' ? 'volt-test.exe' : 'volt-test');
+        if (! is_file($path)) {
+            self::fail("No engine at {$path}: run composer install to download the engine");
+        }
+
+        return Engine::at($path);
+    }
+}
