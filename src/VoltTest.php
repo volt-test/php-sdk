@@ -73,11 +73,14 @@ class VoltTest
      * A number that is a check's equals or contains value is kept as written too, such as 1.50,
      * -1e3 or -0.
      *
-     * Not supported yet: the top-level load, http, tls, cookies, vars and region_config keys, an
-     * object in the top-level thresholds, scenario-only load, zero http_timeout or
-     * target.idle_timeout, a body_json that is not an object or array, and in scenarios any other
-     * non-integer number outside body_json. A number beyond the range of a 64-bit float, such as
-     * 1e999, is refused.
+     * Top-level thresholds are checked like thresholds(); each is a string or an object with
+     * expr, abort_on_fail and delay_abort. An object without abort_on_fail: true is written back
+     * as its expr string.
+     *
+     * Not supported yet: the top-level load, http, tls, cookies, vars and region_config keys,
+     * scenario-only load, zero http_timeout or target.idle_timeout, a body_json that is not an
+     * object or array, and in scenarios any other non-integer number outside body_json. A number
+     * beyond the range of a 64-bit float, such as 1e999, is refused.
      *
      * Example: $test = VoltTest::fromJson(file_get_contents('checkout.json'));
      *
@@ -143,19 +146,7 @@ class VoltTest
         }
 
         if (array_key_exists('thresholds', $fields)) {
-            $thresholds = $fields['thresholds'];
-            if (! is_array($thresholds)) {
-                throw new ConfigException('fromJson(): thresholds must be a list of strings, got ' . self::describe($thresholds));
-            }
-            foreach ($thresholds as $i => $threshold) {
-                if ($threshold instanceof \stdClass) {
-                    throw new ConfigException(sprintf(
-                        'fromJson() does not support object thresholds yet (thresholds[%d]); write it as a string such as \'p95 < 500ms\'',
-                        $i
-                    ));
-                }
-            }
-            $test->config->setThresholds($thresholds);
+            $test->config->setThresholds(self::importThresholds($fields['thresholds']));
         }
 
         if (array_key_exists('scenarios', $fields)) {
@@ -851,6 +842,100 @@ class VoltTest
         }
 
         return $value === '' ? null : $value;
+    }
+
+    /**
+     * The top-level thresholds as setThresholds() takes them. Every entry is checked here, in
+     * order, so each message starts with "fromJson(): " and setThresholds() can't throw.
+     *
+     * @return list<string|Threshold>
+     *
+     * @throws ConfigException naming thresholds[i] when an entry is not a valid threshold string or object
+     */
+    private static function importThresholds(mixed $thresholds): array
+    {
+        if (! is_array($thresholds)) {
+            throw new ConfigException('fromJson(): thresholds must be a list of strings and threshold objects, got ' . self::describe($thresholds));
+        }
+        $out = [];
+        foreach (array_values($thresholds) as $i => $threshold) {
+            if ($threshold instanceof \stdClass) {
+                $out[] = self::importThresholdObject($i, $threshold);
+
+                continue;
+            }
+            if (! is_string($threshold) || trim($threshold) === '') {
+                throw new ConfigException(sprintf(
+                    "fromJson(): thresholds[%d] must be a non-blank string such as 'p95 < 500ms' or a threshold object, got %s",
+                    $i,
+                    self::describe($threshold)
+                ));
+            }
+            $problem = ThresholdExpression::problem($threshold);
+            if ($problem !== null) {
+                throw new ConfigException(sprintf('fromJson(): thresholds[%d]: %s', $i, $problem));
+            }
+            $out[] = $threshold;
+        }
+
+        return $out;
+    }
+
+    /**
+     * A threshold object: {expr, abort_on_fail?, delay_abort?}, keys compared exactly. Without
+     * abort_on_fail: true it is written back as the plain string, as the contract writes it.
+     *
+     * @throws ConfigException naming thresholds[i] or its key when the object is not valid
+     */
+    private static function importThresholdObject(int $i, \stdClass $object): Threshold
+    {
+        $fields = get_object_vars($object);
+        foreach (array_keys($fields) as $key) {
+            if (! in_array($key, ['expr', 'abort_on_fail', 'delay_abort'], true)) {
+                throw new ConfigException(sprintf(
+                    "fromJson(): thresholds[%d] has the unknown key '%s'; a threshold object takes expr, abort_on_fail and delay_abort",
+                    $i,
+                    $key
+                ));
+            }
+        }
+
+        if (! array_key_exists('expr', $fields)) {
+            throw new ConfigException(sprintf('fromJson(): thresholds[%d].expr is required', $i));
+        }
+        $expr = $fields['expr'];
+        if (! is_string($expr)) {
+            throw new ConfigException(sprintf('fromJson(): thresholds[%d].expr must be a string, got %s', $i, self::describe($expr)));
+        }
+        if (trim($expr) === '') {
+            throw new ConfigException(sprintf('fromJson(): thresholds[%d].expr is required', $i));
+        }
+
+        $abort = $fields['abort_on_fail'] ?? false;
+        if (array_key_exists('abort_on_fail', $fields) && ! is_bool($fields['abort_on_fail'])) {
+            throw new ConfigException(sprintf(
+                'fromJson(): thresholds[%d].abort_on_fail must be true or false, got %s',
+                $i,
+                self::describe($fields['abort_on_fail'])
+            ));
+        }
+        // '' counts as not set; '0' is a valid delay.
+        $delay = self::importString($fields, 'delay_abort', sprintf('thresholds[%d].', $i));
+
+        $problem = ThresholdExpression::problem($expr);
+        if ($problem !== null) {
+            throw new ConfigException(sprintf('fromJson(): thresholds[%d].expr: %s', $i, $problem));
+        }
+        if ($delay !== null) {
+            if ($abort !== true) {
+                throw new ConfigException(sprintf('fromJson(): thresholds[%d].delay_abort only applies with abort_on_fail: true', $i));
+            }
+            self::importDuration(sprintf('thresholds[%d].delay_abort', $i), $delay, positive: false);
+        }
+
+        $rule = Threshold::make($expr);
+
+        return $abort === true ? $rule->abortOnFail($delay) : $rule;
     }
 
     /**

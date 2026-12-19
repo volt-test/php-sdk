@@ -540,8 +540,8 @@ class ThresholdExpressionTest extends TestCase
         ], JSON_THROW_ON_ERROR);
 
         foreach ([
-            'p95 < 500' => 'thresholds[1]: invalid threshold "p95 < 500": p95 is a duration and needs a unit (us, ms, s or m); did you mean "500ms"?',
-            'bytes_sent < 1kb' => "thresholds[1]: bytes_sent is not measured by the 2.0 engine yet, so a threshold on it can't pass; remove it",
+            'p95 < 500' => 'fromJson(): thresholds[1]: invalid threshold "p95 < 500": p95 is a duration and needs a unit (us, ms, s or m); did you mean "500ms"?',
+            'bytes_sent < 1kb' => "fromJson(): thresholds[1]: bytes_sent is not measured by the 2.0 engine yet, so a threshold on it can't pass; remove it",
         ] as $threshold => $message) {
             try {
                 VoltTest::fromJson($definition($threshold));
