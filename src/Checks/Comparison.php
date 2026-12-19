@@ -2,8 +2,10 @@
 
 namespace VoltTest\Checks;
 
+use VoltTest\DefinitionJson;
 use VoltTest\Duration;
 use VoltTest\Exceptions\ConfigException;
+use VoltTest\ThresholdExpression;
 
 /**
  * Turns the five comparison words (below:, atMost:, above:, atLeast:, exactly:) into a
@@ -28,6 +30,8 @@ final class Comparison
     // Matched after ASCII lowercasing and never with the i flag, which under /u would let a
     // Greek capital Mu stand for an M. [0-9], because \d under /u takes other digits too.
     private const DURATION = '/\A[0-9]+(?:\.[0-9]+)?(?:us|\x{B5}s|\x{3BC}s|ms|s|m)\z/u';
+
+    private const NUMBER = '/\A[0-9]+(?:\.[0-9]+)?\z/';
 
     /**
      * @param array<string, int|null> $words the five words, null when not given
@@ -121,7 +125,66 @@ final class Comparison
     }
 
     /**
-     * @template T of Duration|int|string
+     * @param array<string, string|null> $words the five words, null when not given
+     *
+     * @return string the operator, one space and the value, e.g. "< 1%"
+     *
+     * @throws ConfigException when not exactly one word is given, or its value is not a
+     *                         percentage from 0% to 100%, is below: 0% or is above: 100%
+     */
+    public static function rate(string $method, array $words): string
+    {
+        [$word, $value] = self::pick($method, $words);
+        self::checkText($method, $word, $value, '1%');
+        $number = substr($value, 0, -1);
+        if (! str_ends_with($value, '%') || preg_match(self::NUMBER, $number) !== 1) {
+            $hint = preg_match(self::NUMBER, $value) === 1 ? self::rateHint($word, $value) : '';
+
+            throw new ConfigException(sprintf(
+                '%s() %s: must be a percentage with "%%" such as "1%%", got %s%s',
+                $method,
+                $word,
+                Check::quoteShort($value),
+                $hint
+            ));
+        }
+        // The same test as the string check, so the two agree at the edge.
+        if ((float) ($number . 'e-2') > 1.0) {
+            throw new ConfigException(sprintf('%s() %s: a rate cannot exceed 100%%, got %s', $method, $word, Check::quoteShort($value)));
+        }
+        if (self::aboveFull($word, $number)) {
+            throw new ConfigException(sprintf('%s() above: %s can never pass; use atLeast: or a value below 100%%', $method, Check::quoteShort($value)));
+        }
+        self::refuseNeverPasses($method, $word, $value, Check::quoteShort($value));
+
+        return self::WORDS[$word] . ' ' . $value;
+    }
+
+    /**
+     * @param array<string, int|float|null> $words the five words, null when not given
+     *
+     * @return string the operator, one space and the value written out in full, e.g. "> 0.5"
+     *
+     * @throws ConfigException when not exactly one word is given, or its value is negative, not
+     *                         finite or below: 0
+     */
+    public static function throughput(string $method, array $words): string
+    {
+        [$word, $value] = self::pick($method, $words);
+        if (is_float($value) && ! is_finite($value)) {
+            throw new ConfigException(sprintf('%s() %s: must be a finite number, got %s', $method, $word, is_nan($value) ? 'NAN' : 'INF'));
+        }
+        if ($value < 0) {
+            throw new ConfigException(sprintf('%s() %s: must be 0 or more, got %s', $method, $word, self::plainNumber($value)));
+        }
+        $text = self::plainNumber($value);
+        self::refuseNeverPasses($method, $word, $text, $text);
+
+        return self::WORDS[$word] . ' ' . $text;
+    }
+
+    /**
+     * @template T of Duration|int|float|string
      *
      * @param array<string, T|null> $words
      *
@@ -179,6 +242,46 @@ final class Comparison
         if ($word === 'below' && preg_match('/[1-9]/', $value) !== 1) {
             throw new ConfigException(sprintf('%s() below: %s can never pass; use a value above zero', $method, $shown));
         }
+    }
+
+    // A finite number without an exponent, which the threshold grammar has no form for:
+    // 1e-5 is "0.00001". Floats keep their shortest round-trip digits.
+    private static function plainNumber(int|float $value): string
+    {
+        if (is_int($value)) {
+            return (string) $value;
+        }
+        $sign = $value < 0 ? '-' : '';
+        $parts = explode('e', DefinitionJson::encode(abs($value)), 2);
+
+        return $sign . ThresholdExpression::shiftDecimal($parts[0], (int) ($parts[1] ?? 0));
+    }
+
+    // A rate stops at 100%, so above: 100% can never pass. $number is the percentage without "%".
+    private static function aboveFull(string $word, string $number): bool
+    {
+        return $word === 'above' && (float) ($number . 'e-2') >= 1.0;
+    }
+
+    // Suggests the percentage only when the call would then take it.
+    private static function rateHint(string $word, string $number): string
+    {
+        $zero = preg_match('/[1-9]/', $number) !== 1;
+        if ((float) ($number . 'e-2') > 1.0 || ($zero && $word === 'below') || self::aboveFull($word, $number)) {
+            return '';
+        }
+        $hint = Check::quoteShort($number . '%');
+        $fraction = ThresholdExpression::shiftDecimal($number, 2);
+        if (! $zero && (float) $number <= 1.0 && ! self::aboveFull($word, $fraction)) {
+            $hint = sprintf(
+                '%s (or %s if %s is a fraction)',
+                $hint,
+                Check::quoteShort($fraction . '%'),
+                substr(Check::quoteShort($number), 1, -1)
+            );
+        }
+
+        return sprintf('; did you mean %s?', $hint);
     }
 
     private static function durationHint(string $lower): string

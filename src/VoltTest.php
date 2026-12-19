@@ -239,12 +239,14 @@ class VoltTest
      * Sets pass/fail rules for the whole test. An empty list clears them; a later call replaces them.
      *
      * Example: $test->thresholds(['p95 < 500ms', 'error_rate < 1%'])
+     * Example: $test->thresholds([Threshold::p95(below: '500ms'), Threshold::errorRate(below: '1%')->abortOnFail()])
      *
-     * @param array<array-key, mixed> $thresholds A list of non-blank threshold expressions.
+     * @param array<array-key, mixed> $thresholds A list of threshold strings and Threshold rules.
      *
-     * @throws ConfigException naming thresholds[i] when an entry is not a non-blank string, is not a
-     *                         valid expression for a known metric (with the engine's message), or uses
-     *                         bytes_sent or bytes_received, which the 2.0 engine doesn't measure yet
+     * @throws ConfigException naming thresholds[i] when an entry is not a non-blank string or a
+     *                         Threshold, is not a valid expression for a known metric (with the engine's
+     *                         message), or uses bytes_sent or bytes_received, which the 2.0 engine doesn't
+     *                         measure yet
      */
     public function thresholds(array $thresholds): self
     {
