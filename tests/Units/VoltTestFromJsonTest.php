@@ -16,6 +16,7 @@ use VoltTest\Pick;
 use VoltTest\RawJson;
 use VoltTest\Step;
 use VoltTest\TestableProcessManager;
+use VoltTest\Threshold;
 use VoltTest\VoltTest;
 
 class VoltTestFromJsonTest extends TestCase
@@ -27,7 +28,7 @@ class VoltTestFromJsonTest extends TestCase
         'body_form', 'body_form_empty', 'body_json', 'cloud_body_base64', 'cloud_env_literal', 'cloud_multipart_content',
         'cloud_multipart_fields', 'cloud_multipart_path', 'load_lifecycle', 'minimal', 'multipart',
         'once_per_vu', 'run_once', 'scenario_load', 'setup_teardown', 'staged', 'stages_empty_constant',
-        'templated_base', 'think_time_range',
+        'templated_base', 'think_time_range', 'thresholds',
     ];
 
     // Fixtures read and written back with the same scenarios once each string is decoded: toJson()
@@ -45,7 +46,6 @@ class VoltTestFromJsonTest extends TestCase
         'load_rate' => "'load'",
         'load_ramping_rate' => "'load'",
         'scenario_load_only' => 'virtual_users',
-        'thresholds' => 'thresholds[4]',
     ];
 
     protected function tearDown(): void
@@ -431,7 +431,6 @@ class VoltTestFromJsonTest extends TestCase
             'bad base_url' => [['target' => ['base_url' => 'ftp://x']], 'target.base_url'],
             'bad status' => [['expected_statuses' => [200, 99]], 'expected_statuses[1]'],
             'blank threshold' => [['thresholds' => ['p95 < 1s', '']], 'thresholds[1]'],
-            'object threshold' => [['thresholds' => [['expr' => 'p95 < 1s']]], 'thresholds[0]'],
             'scenario not an object' => [['scenarios' => ['S']], 'scenarios[0]'],
             'scenario without name' => [['scenarios' => [['steps' => []]]], 'scenarios[0].name'],
             'float in a scenario' => [['scenarios' => [['name' => 'S', 'x' => [1, 2.5]]]], 'scenarios[0].x[1]'],
@@ -1169,21 +1168,209 @@ class VoltTestFromJsonTest extends TestCase
         }
     }
 
-    public function testThresholdsFixtureWithoutTheTopLevelObjectRoundTrips(): void
+    public function testThresholdsFixtureKeepsTheDelayAbortAtEveryScope(): void
     {
-        // The top-level object at thresholds[4] is refused (see REFUSED); every scenario and step threshold is kept.
-        $json = self::replaceOnce($this->fixture('thresholds'), ',
+        $test = VoltTest::fromJson($this->fixture('thresholds'));
+
+        $this->assertStringContainsString('"delay_abort":"10s"', self::scenariosText($test->toJson()));
+        $this->assertSame(
+            ['expr' => 'p99.9 <= 2s', 'abort_on_fail' => true, 'delay_abort' => '30s'],
+            self::at($test->toArray(), 'thresholds', 4)
+        );
+    }
+
+    // --- top-level thresholds ---
+
+    /**
+     * @return array<string, array{string, string|array<string, mixed>}>
+     */
+    public static function topLevelThresholdObjects(): array
     {
-      "expr": "p99.9 <= 2s",
-      "abort_on_fail": true,
-      "delay_abort": "30s"
-    }', '');
+        $abort = ['expr' => 'p95 < 1s', 'abort_on_fail' => true];
 
-        $out = VoltTest::fromJson($json)->toJson();
+        return [
+            'expr only' => ['{"expr":"p95 < 1s"}', 'p95 < 1s'],
+            'abort_on_fail false' => ['{"expr":"p95 < 1s","abort_on_fail":false}', 'p95 < 1s'],
+            'abort_on_fail true' => ['{"expr":"p95 < 1s","abort_on_fail":true}', $abort],
+            'with a delay' => ['{"expr":"p95 < 1s","abort_on_fail":true,"delay_abort":"30s"}', $abort + ['delay_abort' => '30s']],
+            'keys in another order' => [
+                '{"delay_abort":"1m30s","abort_on_fail":true,"expr":"error_rate < 1%"}',
+                ['expr' => 'error_rate < 1%', 'abort_on_fail' => true, 'delay_abort' => '1m30s'],
+            ],
+            'delay "0"' => ['{"expr":"p95 < 1s","abort_on_fail":true,"delay_abort":"0"}', $abort + ['delay_abort' => '0']],
+            'delay "0s"' => ['{"expr":"p95 < 1s","abort_on_fail":true,"delay_abort":"0s"}', $abort + ['delay_abort' => '0s']],
+            'empty delay is not set' => ['{"expr":"p95 < 1s","abort_on_fail":true,"delay_abort":""}', $abort],
+            'empty delay without abort_on_fail' => ['{"expr":"p95 < 1s","delay_abort":""}', 'p95 < 1s'],
+            'no spaces, kept as written' => ['{"expr":"p95<1s"}', 'p95<1s'],
+            'unknown metric' => ['{"expr":"custom_metric < 5","abort_on_fail":true}', ['expr' => 'custom_metric < 5', 'abort_on_fail' => true]],
+            'last expr wins' => ['{"expr":"p95 < 1s","expr":"p99 < 2s"}', 'p99 < 2s'],
+            'last abort_on_fail false wins' => ['{"expr":"p95 < 1s","abort_on_fail":true,"abort_on_fail":false}', 'p95 < 1s'],
+            'last abort_on_fail true wins' => ['{"expr":"p95 < 1s","abort_on_fail":false,"abort_on_fail":true}', $abort],
+        ];
+    }
 
-        $this->assertSame(self::scenariosText($json), self::scenariosText($out));
-        $this->assertSame(self::normalisedTopLevel($json), self::normalisedTopLevel($out));
-        $this->assertStringContainsString('"delay_abort":"10s"', self::scenariosText($out));
+    /**
+     * @param string|array<string, mixed> $expected
+     */
+    #[DataProvider('topLevelThresholdObjects')]
+    public function testTopLevelThresholdObjectIsRead(string $object, string|array $expected): void
+    {
+        $json = '{"schema_version":"2.0","name":"T","virtual_users":1,"duration":"30s","thresholds":["error_rate < 1%",' . $object . ']}';
+
+        $test = VoltTest::fromJson($json);
+
+        $this->assertSame(['error_rate < 1%', $expected], $test->toArray()['thresholds']);
+        $this->assertSame($test->toJson(), VoltTest::fromJson($test->toJson())->toJson());
+    }
+
+    public function testObjectWithoutAbortSettingsReadsBackAsTheString(): void
+    {
+        $test = VoltTest::fromJson($this->definition(['thresholds' => [['expr' => 'p95 < 1s']]]));
+
+        $this->assertSame(['p95 < 1s'], $test->toArray()['thresholds']);
+        $this->assertStringContainsString('"thresholds": [
+        "p95 < 1s"
+    ]', $test->toJson());
+    }
+
+    /**
+     * Each entry sits at thresholds[1], after a valid string.
+     *
+     * @return array<string, array{string, string}>
+     */
+    public static function badTopLevelThresholds(): array
+    {
+        $at = 'fromJson(): thresholds[1]';
+        $keys = "; a threshold object takes expr, abort_on_fail and delay_abort";
+        $notAThreshold = "{$at} must be a non-blank string such as 'p95 < 500ms' or a threshold object, got ";
+        $onlyWithAbort = "{$at}.delay_abort only applies with abort_on_fail: true";
+
+        return [
+            // Strings and other entry types.
+            'bad string' => ['"p95 < 500"', "{$at}: invalid threshold \"p95 < 500\": p95 is a duration and needs a unit (us, ms, s or m); did you mean \"500ms\"?"],
+            'bytes_sent string' => ['"bytes_sent < 1kb"', "{$at}: bytes_sent is not measured by the 2.0 engine yet, so a threshold on it can't pass; remove it"],
+            'empty string' => ['""', $notAThreshold . "''"],
+            'blank string' => ['" "', $notAThreshold . "' '"],
+            'number' => ['5', $notAThreshold . '5'],
+            'bool' => ['true', $notAThreshold . 'true'],
+            'null' => ['null', $notAThreshold . 'null'],
+            'list' => ['["p95 < 1s"]', $notAThreshold . 'array'],
+            // Objects.
+            'unknown key' => ['{"expr":"p95 < 1s","abort":true}', "{$at} has the unknown key 'abort'{$keys}"],
+            'Expr' => ['{"Expr":"p95 < 1s"}', "{$at} has the unknown key 'Expr'{$keys}"],
+            'Abort_On_Fail' => ['{"expr":"p95 < 1s","Abort_On_Fail":true}', "{$at} has the unknown key 'Abort_On_Fail'{$keys}"],
+            'unknown key before a bad expr' => ['{"expr":5,"x":1}', "{$at} has the unknown key 'x'{$keys}"],
+            'empty object' => ['{}', "{$at}.expr is required"],
+            'expr missing' => ['{"abort_on_fail":true}', "{$at}.expr is required"],
+            'expr empty' => ['{"expr":""}', "{$at}.expr is required"],
+            'expr blank' => ['{"expr":"  "}', "{$at}.expr is required"],
+            'expr a number' => ['{"expr":5}', "{$at}.expr must be a string, got 5"],
+            'expr null' => ['{"expr":null}', "{$at}.expr must be a string, got null"],
+            'expr an object' => ['{"expr":{"metric":"p95"}}', "{$at}.expr must be a string, got stdClass"],
+            'abort_on_fail a string' => ['{"expr":"p95 < 1s","abort_on_fail":"yes"}', "{$at}.abort_on_fail must be true or false, got 'yes'"],
+            'abort_on_fail 1' => ['{"expr":"p95 < 1s","abort_on_fail":1}', "{$at}.abort_on_fail must be true or false, got 1"],
+            'abort_on_fail null' => ['{"expr":"p95 < 1s","abort_on_fail":null}', "{$at}.abort_on_fail must be true or false, got null"],
+            'delay_abort a number' => ['{"expr":"p95 < 1s","abort_on_fail":true,"delay_abort":1}', "{$at}.delay_abort must be a string, got 1"],
+            'delay_abort null' => ['{"expr":"p95 < 1s","abort_on_fail":true,"delay_abort":null}', "{$at}.delay_abort must be a string, got null"],
+            'delay without abort_on_fail' => ['{"expr":"p95 < 1s","delay_abort":"30s"}', $onlyWithAbort],
+            'delay with abort_on_fail false' => ['{"expr":"p95 < 1s","abort_on_fail":false,"delay_abort":"30s"}', $onlyWithAbort],
+            'delay "0" without abort_on_fail' => ['{"expr":"p95 < 1s","delay_abort":"0"}', $onlyWithAbort],
+            'negative delay' => ['{"expr":"p95 < 1s","abort_on_fail":true,"delay_abort":"-1s"}', "{$at}.delay_abort must be a duration like '0s', '30s' or '5m', got '-1s'"],
+            'delay without a unit' => ['{"expr":"p95 < 1s","abort_on_fail":true,"delay_abort":"30"}', "{$at}.delay_abort must be a duration like '0s', '30s' or '5m', got '30'"],
+            'bad expr' => ['{"expr":"p95 < 500","abort_on_fail":true}', "{$at}.expr: invalid threshold \"p95 < 500\": p95 is a duration and needs a unit (us, ms, s or m); did you mean \"500ms\"?"],
+            // Two problems: the expr is reported first, then delay_abort without abort_on_fail.
+            'bad expr and delay without abort_on_fail' => ['{"expr":"p95 < 500","delay_abort":"30s"}', "{$at}.expr: invalid threshold \"p95 < 500\": p95 is a duration and needs a unit (us, ms, s or m); did you mean \"500ms\"?"],
+            'negative delay without abort_on_fail' => ['{"expr":"p95 < 1s","delay_abort":"-1s"}', $onlyWithAbort],
+            'bytes_received expr' => ['{"expr":"bytes_received < 2MiB"}', "{$at}.expr: bytes_received is not measured by the 2.0 engine yet, so a threshold on it can't pass; remove it"],
+        ];
+    }
+
+    #[DataProvider('badTopLevelThresholds')]
+    public function testBadTopLevelThresholdIsRefused(string $entry, string $message): void
+    {
+        $json = '{"schema_version":"2.0","name":"T","virtual_users":1,"duration":"30s","thresholds":["p95 < 1s",' . $entry . ']}';
+
+        try {
+            VoltTest::fromJson($json);
+            $this->fail("fromJson() took {$entry}");
+        } catch (ConfigException $e) {
+            $this->assertSame($message, $e->getMessage());
+            $this->assertStringNotContainsString('or a Threshold', $e->getMessage());
+        }
+    }
+
+    /**
+     * @return array<string, array{string, string}>
+     */
+    public static function nonListThresholds(): array
+    {
+        $message = 'fromJson(): thresholds must be a list of strings and threshold objects, got ';
+
+        return [
+            'string' => ['"p95 < 1s"', $message . "'p95 < 1s'"],
+            'object' => ['{"expr":"p95 < 1s"}', $message . 'stdClass'],
+            'null' => ['null', $message . 'null'],
+        ];
+    }
+
+    #[DataProvider('nonListThresholds')]
+    public function testThresholdsMustBeAList(string $value, string $message): void
+    {
+        $this->expectException(ConfigException::class);
+        $this->expectExceptionMessage($message);
+
+        VoltTest::fromJson('{"schema_version":"2.0","name":"T","virtual_users":1,"thresholds":' . $value . '}');
+    }
+
+    public function testFirstBadTopLevelThresholdIsReported(): void
+    {
+        $definition = static fn (string $a, string $b): string => '{"schema_version":"2.0","name":"T","virtual_users":1,"thresholds":[' . $a . ',' . $b . ']}';
+
+        foreach ([
+            [$definition('{"expr":"p95 < 1s","x":1}', '"p95 < 500"'), "fromJson(): thresholds[0] has the unknown key 'x'"],
+            [$definition('"p95 < 500"', '{"expr":"p95 < 1s","x":1}'), 'fromJson(): thresholds[0]: invalid threshold "p95 < 500"'],
+        ] as [$json, $start]) {
+            try {
+                VoltTest::fromJson($json);
+                $this->fail('fromJson() took two bad thresholds');
+            } catch (ConfigException $e) {
+                $this->assertStringStartsWith($start, $e->getMessage());
+            }
+        }
+    }
+
+    public function testThresholdRulesAtEveryScopeRoundTrip(): void
+    {
+        $test = VoltTest::create('Rules')->thresholds([
+            'p95 < 500ms',
+            Threshold::errorRate(below: '1%')->abortOnFail(),
+            Threshold::p99(below: '2s')->abortOnFail(delay: '30s'),
+            Threshold::make('rps >= 50'),
+        ]);
+        $scenario = $test->scenario('Browse')->thresholds([
+            'iterations > 10',
+            Threshold::checkRate(atLeast: '99.5%')->abortOnFail(delay: Duration::seconds(10)),
+            Threshold::failed(exactly: 0)->abortOnFail(),
+        ]);
+        $scenario->step('Home')->get('https://example.com/')->thresholds([
+            Threshold::ttfb(below: '300ms')->abortOnFail(delay: '0s'),
+            'p90 < 1s',
+            Threshold::p95(below: '800ms'),
+            Threshold::errorRate(below: '5%')->abortOnFail(),
+        ]);
+        $json = $test->toJson();
+        $definition = $test->toArray();
+
+        $this->assertSame(['expr' => 'error_rate < 1%', 'abort_on_fail' => true], self::at($definition, 'thresholds', 1));
+        $this->assertSame(['expr' => 'p99 < 2s', 'abort_on_fail' => true, 'delay_abort' => '30s'], self::at($definition, 'thresholds', 2));
+        $this->assertSame('rps >= 50', self::at($definition, 'thresholds', 3));
+        $this->assertSame(['expr' => 'check_rate >= 99.5%', 'abort_on_fail' => true, 'delay_abort' => '10s'], self::at($definition, 'scenarios', 0, 'thresholds', 1));
+        $this->assertSame(['expr' => 'failed == 0', 'abort_on_fail' => true], self::at($definition, 'scenarios', 0, 'thresholds', 2));
+        $this->assertSame(['expr' => 'ttfb < 300ms', 'abort_on_fail' => true, 'delay_abort' => '0s'], self::at($definition, 'scenarios', 0, 'steps', 0, 'thresholds', 0));
+        $this->assertSame('p95 < 800ms', self::at($definition, 'scenarios', 0, 'steps', 0, 'thresholds', 2));
+        $this->assertSame(['expr' => 'error_rate < 5%', 'abort_on_fail' => true], self::at($definition, 'scenarios', 0, 'steps', 0, 'thresholds', 3));
+
+        $this->assertSame($json, VoltTest::fromJson($json)->toJson());
     }
 
     public function testImportedStepIterationThresholdIsKeptTheEngineIsTheAuthority(): void
