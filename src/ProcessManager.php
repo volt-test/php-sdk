@@ -2,9 +2,13 @@
 
 namespace VoltTest;
 
-use RuntimeException;
+use Symfony\Component\Process\Exception\ExceptionInterface as ProcessExceptionInterface;
+use Symfony\Component\Process\Exception\ProcessTimedOutException;
+use Symfony\Component\Process\Exception\RuntimeException as ProcessRuntimeException;
+use Symfony\Component\Process\Process;
 use VoltTest\Exceptions\ConfigException;
-use VoltTest\Exceptions\VoltTestException;
+use VoltTest\Exceptions\EngineException;
+use VoltTest\Exceptions\RunStoppedException;
 
 class ProcessManager
 {
@@ -12,10 +16,25 @@ class ProcessManager
 
     private const PREVIEW_ENV = 'VOLTTEST_SCHEMA_PREVIEW';
 
-    // The engine's exit code for a definition it refused or a test it could not start.
+    // The engine's exit codes: the run did not pass, an error, a signal stopped it.
+    private const EXIT_NOT_PASSED = 1;
+
     private const EXIT_ERROR = 2;
 
+    private const EXIT_STOPPED = 130;
+
+    private const RUN_ARGUMENTS = ['--output', 'json', '--progress', 'jsonl'];
+
+    // Microseconds between reads when the engine wrote nothing. Shorter until the engine's first
+    // line, because Symfony writes the definition to stdin only while we poll.
+    private const IDLE_SLEEP = 20000;
+
+    private const IDLE_SLEEP_BEFORE_OUTPUT = 1000;
+
+    // Bytes of each stream kept from --version, and microseconds between its reads.
     private const VERSION_OUTPUT_LIMIT = 65536;
+
+    private const VERSION_POLL = 10000;
 
     /** Seconds the version check waits for the engine to answer. */
     protected float $engineVersionTimeout = 10.0;
@@ -24,48 +43,9 @@ class ProcessManager
 
     private string $binaryPath;
 
-    private $currentProcess = null;
-
-    private mixed $pipes;
-
     public function __construct(string $binaryPath)
     {
         $this->binaryPath = $binaryPath;
-        if (function_exists('pcntl_async_signals')) {
-            pcntl_async_signals(true);
-            pcntl_signal(SIGINT, [$this, 'handleSignal']);
-            pcntl_signal(SIGTERM, [$this, 'handleSignal']);
-        }
-    }
-
-    public function handleSignal(int $signal): void
-    {
-        if ($this->currentProcess && is_resource($this->currentProcess)) {
-            // Send SIGTERM to the process
-            proc_terminate($this->currentProcess, SIGTERM);
-
-            // Wait a bit for it to exit gracefully
-            sleep(1);
-
-            // Capture final output before closing the process
-            $output = '';
-            if ($this->pipes && isset($this->pipes[1]) && is_resource($this->pipes[1])) {
-                stream_set_blocking($this->pipes[1], false); // Ensure non-blocking mode
-                $output = stream_get_contents($this->pipes[1]);
-                fclose($this->pipes[1]);
-            }
-
-            // Ensure the process is closed
-            proc_close($this->currentProcess);
-            $this->currentProcess = null;
-
-            // Print the final output
-            if (! empty($output)) {
-                echo "\n$output\n";
-            }
-        }
-
-        exit(0);
     }
 
     /**
@@ -87,6 +67,8 @@ class ProcessManager
     /**
      * Cloud runs need the 2.0 cloud path, which SDK 2.x doesn't have yet.
      *
+     * @param array<array-key, mixed> $config
+     *
      * @throws ConfigException always, before any process starts
      */
     public function executeCloud(array $config): string
@@ -98,108 +80,167 @@ class ProcessManager
     }
 
     /**
-     * Runs the test on the engine and returns its stdout. The first call on an instance checks
-     * that the engine can run 2.0 definitions.
+     * Runs the test on the engine and returns its result. The first call on an instance checks
+     * that the engine can run 2.0 definitions. Writes nothing to stdout or stderr.
      *
-     * @throws ConfigException when the definition can't be encoded, or the engine is missing or
-     *                         can't run 2.0 definitions
-     * @throws VoltTestException when the engine exits with code 2: it refused the definition or
-     *                           failed to start the test
+     * @param array<array-key, mixed> $config
+     * @param (callable(Progress): void)|null $onProgress Called on this loop for each progress window.
+     *
+     * @throws ConfigException when the definition can't be encoded, or the engine is missing,
+     *                         can't be started or can't run 2.0 definitions
+     * @throws EngineException when the engine could not run the test or wrote no complete result
+     * @throws RunStoppedException when a signal stopped the run (exit code 130)
+     *
+     * @internal
      */
-    public function execute(array $config, bool $streamOutput): string
+    public function execute(array $config, ?callable $onProgress = null): Result
     {
         // Encoded first, so a definition that can't be written never starts a process.
         $input = self::encodeDefinition($config);
         $this->checkEngineVersion();
 
-        [$success, $process, $pipes] = $this->openProcess();
-        $this->currentProcess = $process;
-        $this->pipes = $pipes;
-
-        if (! $success || ! is_array($pipes)) {
-            throw new RuntimeException('Failed to start process of volt test');
-        }
+        $process = $this->createProcess(self::RUN_ARGUMENTS);
+        $process->setEnv(self::environment());
+        $process->setTimeout(null);
+        $process->setInput($input);
 
         try {
-            $this->writeInput($pipes[0], $input);
-            fclose($pipes[0]);
+            $process->start();
+        } catch (ProcessRuntimeException $e) {
+            throw new ConfigException(sprintf('Could not start the engine at %s: %s', $this->binaryPath, $e->getMessage()), 0, $e);
+        }
 
-            [$output, $stderrContent] = $this->handleProcess($pipes, $streamOutput);
+        $stream = new ProgressStream();
 
-            // Clean up pipes
-            foreach ($pipes as $pipe) {
-                if (is_resource($pipe)) {
-                    fclose($pipe);
+        try {
+            while ($process->isRunning()) {
+                $read = $this->readProgress($process, $stream);
+                $this->dispatchProgress($stream, $onProgress);
+                if (! $read) {
+                    usleep($stream->hasReadAny() ? self::IDLE_SLEEP : self::IDLE_SLEEP_BEFORE_OUTPUT);
                 }
             }
-
-            if (is_resource($process)) {
-                $exitCode = $this->closeProcess($process);
-                $this->currentProcess = null;
-                if ($exitCode === self::EXIT_ERROR) {
-                    throw new VoltTestException('The engine could not run the test: ' . self::engineError($stderrContent));
-                }
-                if ($exitCode !== 0 && ! empty(trim($stderrContent))) {
-                    echo "\nError: " . trim($stderrContent) . "\n";
-                }
-            }
-
-            return $output;
+            $this->readProgress($process, $stream);
+            $stream->finish();
+            $this->dispatchProgress($stream, $onProgress);
         } finally {
-            foreach ($pipes as $pipe) {
-                if (is_resource($pipe)) {
-                    fclose($pipe);
-                }
-            }
-            if (is_resource($process)) {
-                $this->closeProcess($process);
-                $this->currentProcess = null;
+            // Reached with the engine running only when onProgress threw.
+            if ($process->isRunning()) {
+                $process->stop(0);
             }
         }
-    }
 
-    protected function openProcess(): array
-    {
-        $pipes = [];
-        // The array form execs the binary directly, so no shell splits or expands the path.
-        $process = $this->withPreviewEnv(function () use (&$pipes) {
-            return proc_open(
-                [$this->binaryPath],
-                [0 => ['pipe', 'r'], 1 => ['pipe', 'w'], 2 => ['pipe', 'w']],
-                $pipes
-            );
-        });
-
-        if (! is_resource($process)) {
-            return [false, null, []];
-        }
-
-        return [true, $process, $pipes];
+        return $this->result($process, $stream);
     }
 
     /**
-     * Calls $open with VOLTTEST_SCHEMA_PREVIEW set to the 2.0 switch, then restores this
-     * process's own value.
+     * The engine process with $arguments, not started yet. The caller sets its environment,
+     * input and timeout.
      *
-     * The child inherits the environment as is (env null): an explicit env array would drop
-     * every empty-valued variable, and the engine counts an empty VOLT_TEST_ENV_* as set.
-     *
-     * @template T
-     *
-     * @param callable(): T $open
-     *
-     * @return T
+     * @param list<string> $arguments
      */
-    private function withPreviewEnv(callable $open): mixed
+    protected function createProcess(array $arguments): Process
     {
-        $saved = getenv(self::PREVIEW_ENV, true);
-        putenv(self::PREVIEW_ENV . '=' . self::SCHEMA_VERSION);
+        return new Process([$this->binaryPath, ...$arguments]);
+    }
 
-        try {
-            return $open();
-        } finally {
-            putenv($saved === false ? self::PREVIEW_ENV : self::PREVIEW_ENV . '=' . $saved);
+    /**
+     * Reads stderr until nothing is left for now.
+     *
+     * @return bool whether anything was read
+     */
+    private function readProgress(Process $process, ProgressStream $stream): bool
+    {
+        $read = false;
+        while (($chunk = $process->getIncrementalErrorOutput()) !== '') {
+            $process->clearErrorOutput();
+            $stream->write($chunk);
+            $read = true;
         }
+
+        return $read;
+    }
+
+    /**
+     * @param (callable(Progress): void)|null $onProgress
+     */
+    private function dispatchProgress(ProgressStream $stream, ?callable $onProgress): void
+    {
+        foreach ($stream->takeProgress() as $progress) {
+            if ($onProgress !== null) {
+                $onProgress($progress);
+            }
+        }
+    }
+
+    /**
+     * The verdict comes only from the document's passed field; the exit code says whether the
+     * engine could run the test at all.
+     *
+     * @throws EngineException
+     * @throws RunStoppedException
+     */
+    private function result(Process $process, ProgressStream $stream): Result
+    {
+        $exitCode = $process->getExitCode() ?? -1;
+        $result = Result::fromEngineOutput($process->getOutput());
+        $errorText = $stream->errorText();
+
+        if ($result !== null && ($exitCode === 0 || $exitCode === self::EXIT_NOT_PASSED)) {
+            return $result;
+        }
+
+        if ($exitCode === self::EXIT_STOPPED) {
+            throw new RunStoppedException(
+                $result !== null
+                    ? 'The run was stopped by a signal (engine exit code 130). result() holds the results up to the stop.'
+                    : 'The run was stopped by a signal (engine exit code 130) before the engine wrote a result.',
+                $exitCode,
+                $result
+            );
+        }
+
+        if ($exitCode === self::EXIT_ERROR) {
+            throw new EngineException(
+                'The engine could not run the test: '
+                . ($errorText !== '' ? $errorText : 'it exited with code 2 and wrote no error'),
+                $exitCode,
+                $result
+            );
+        }
+
+        $signal = self::termSignal($process);
+        $what = $signal !== null
+            ? sprintf('The engine was ended by signal %d (exit code %d)', $signal, $exitCode)
+            : sprintf('The engine exited with code %d', $exitCode);
+
+        throw new EngineException(
+            $what . ' without a complete result' . ($errorText !== '' ? ': ' . $errorText : '.'),
+            $exitCode,
+            $result
+        );
+    }
+
+    private static function termSignal(Process $process): ?int
+    {
+        try {
+            return $process->hasBeenSignaled() ? $process->getTermSignal() : null;
+        } catch (ProcessExceptionInterface) {
+            // PHP built with --enable-sigchild can't tell.
+            return null;
+        }
+    }
+
+    /**
+     * The engine's environment: this process's, read now so variables set with putenv() count,
+     * plus the 2.0 preview switch. Passed in full because Symfony's default drops variables that
+     * were set after PHP started.
+     *
+     * @return array<string, string>
+     */
+    private static function environment(): array
+    {
+        return [self::PREVIEW_ENV => self::SCHEMA_VERSION] + getenv();
     }
 
     /**
@@ -221,82 +262,43 @@ class ProcessManager
             ));
         }
 
-        $pipes = [];
-        $process = $this->withPreviewEnv(function () use (&$pipes) {
-            return @proc_open(
-                [$this->binaryPath, '--version', '--json'],
-                [0 => ['pipe', 'r'], 1 => ['pipe', 'w'], 2 => ['pipe', 'w']],
-                $pipes
-            );
-        });
-        if (! is_resource($process)) {
-            throw new ConfigException(sprintf('Could not start the engine at %s to check its version.', $this->binaryPath));
-        }
-
-        fclose($pipes[0]);
-        $open = [1 => $pipes[1], 2 => $pipes[2]];
-        $output = [1 => '', 2 => ''];
-        $deadline = microtime(true) + $this->engineVersionTimeout;
-        $exitCode = null;
+        $process = $this->createProcess(['--version', '--json']);
+        $process->setEnv(self::environment());
+        $process->setTimeout($this->engineVersionTimeout);
+        $stdout = '';
+        $stderr = '';
 
         try {
-            foreach ($open as $pipe) {
-                stream_set_blocking($pipe, false);
-            }
-            while ($open !== [] && microtime(true) < $deadline) {
-                $read = array_values($open);
-                $write = null;
-                $except = null;
-                if (@stream_select($read, $write, $except, 0, 100000) === false) {
-                    usleep(10000);
-
-                    continue;
+            $process->start();
+            // Read as it comes, keeping at most VERSION_OUTPUT_LIMIT bytes of each stream.
+            do {
+                $running = $process->isRunning();
+                // Each read also buffers the other stream, so a stream is cleared only right after its own read.
+                $stdout = self::capped($stdout, $process->getIncrementalOutput());
+                $process->clearOutput();
+                $stderr = self::capped($stderr, $process->getIncrementalErrorOutput());
+                $process->clearErrorOutput();
+                if ($running) {
+                    $process->checkTimeout();
+                    usleep(self::VERSION_POLL);
                 }
-                foreach ($open as $type => $pipe) {
-                    if (! in_array($pipe, $read, true)) {
-                        continue;
-                    }
-                    $chunk = fread($pipe, 8192);
-                    if (($chunk === false || $chunk === '') && feof($pipe)) {
-                        fclose($pipe);
-                        unset($open[$type]);
-
-                        continue;
-                    }
-                    if (is_string($chunk) && strlen($output[$type]) < self::VERSION_OUTPUT_LIMIT) {
-                        $output[$type] .= $chunk;
-                    }
-                }
-            }
-            // Both pipes closed is not an exit: wait for one, up to the same deadline.
-            while ($open === [] && microtime(true) < $deadline) {
-                $status = proc_get_status($process);
-                if (! $status['running']) {
-                    $exitCode = $status['exitcode'];
-
-                    break;
-                }
-                usleep(10000);
-            }
-        } finally {
-            foreach ($open as $pipe) {
-                fclose($pipe);
-            }
-            if ($exitCode === null) {
-                $this->stopProcess($process);
-            }
-            proc_close($process);
-        }
-
-        if ($exitCode === null) {
+            } while ($running);
+        } catch (ProcessTimedOutException) {
             throw new ConfigException(self::engineVersionMessage(sprintf(
                 'The engine at %s did not answer --version --json within %s s.',
                 $this->binaryPath,
                 rtrim(rtrim(number_format($this->engineVersionTimeout, 3, '.', ''), '0'), '.')
             )));
+        } catch (ProcessExceptionInterface) {
+            throw new ConfigException(sprintf('Could not start the engine at %s to check its version.', $this->binaryPath));
         }
 
-        return [$exitCode, trim($output[1]) !== '' ? $output[1] : $output[2]];
+        return [$process->getExitCode() ?? -1, trim($stdout) !== '' ? $stdout : $stderr];
+    }
+
+    private static function capped(string $kept, string $more): string
+    {
+        return strlen($kept) >= self::VERSION_OUTPUT_LIMIT ? $kept : substr($kept . $more, 0, self::VERSION_OUTPUT_LIMIT);
     }
 
     /**
@@ -355,139 +357,12 @@ class ProcessManager
     private static function firstLine(string $text): string
     {
         foreach (preg_split('/[\r\n]+/', $text) ?: [] as $line) {
-            $line = trim(self::printable($line));
+            $line = trim(ProgressStream::printable($line));
             if ($line !== '') {
                 return strlen($line) > 200 ? substr($line, 0, 200) . '...' : $line;
             }
         }
 
         return 'no output';
-    }
-
-    /**
-     * The engine's error from the stderr of a run that exited with code 2: its last log or
-     * "Error: " line, without the progress bars that share stderr.
-     */
-    private static function engineError(string $stderr): string
-    {
-        $last = null;
-        $fallback = null;
-        foreach (preg_split('/[\r\n]+/', self::printable($stderr, keepLineBreaks: true)) ?: [] as $segment) {
-            // A log line or an "Error: " line can follow a progress bar on the same line.
-            if (preg_match('#(\d{4}/\d{2}/\d{2} \d{2}:\d{2}:\d{2} |Error: ).*$#', $segment, $match) === 1) {
-                $last = trim($match[0]);
-            } elseif (trim($segment) !== '') {
-                $fallback = trim($segment);
-            }
-        }
-
-        $message = $last ?? $fallback ?? 'the engine exited with code 2 and printed no error';
-
-        return strlen($message) > 4000 ? substr($message, 0, 4000) . '...' : $message;
-    }
-
-    /**
-     * $text without ANSI escape sequences and control characters.
-     */
-    private static function printable(string $text, bool $keepLineBreaks = false): string
-    {
-        $text = preg_replace('/\e\[[0-9;?]*[ -\/]*[@-~]/', '', $text) ?? $text;
-
-        return preg_replace($keepLineBreaks ? '/[\x00-\x09\x0B\x0C\x0E-\x1F\x7F]/' : '/[\x00-\x1F\x7F]/', '', $text) ?? $text;
-    }
-
-    /**
-     * Stops a process that is still running: SIGTERM, then SIGKILL after a second.
-     *
-     * @param resource $process
-     */
-    private function stopProcess($process): void
-    {
-        proc_terminate($process, 15);
-        $until = microtime(true) + 1.0;
-        while (microtime(true) < $until) {
-            if (! proc_get_status($process)['running']) {
-                return;
-            }
-            usleep(10000);
-        }
-        proc_terminate($process, 9);
-    }
-
-    /**
-     * @return array{0: string, 1: string} stdout and stderr
-     */
-    private function handleProcess(array $pipes, bool $streamOutput): array
-    {
-        $output = '';
-        $stderr = '';
-
-        // Set non-blocking mode for stdout and stderr
-        stream_set_blocking($pipes[1], false);
-        stream_set_blocking($pipes[2], false);
-
-        while (true) {
-            $read = array_filter($pipes, 'is_resource');
-            if (empty($read)) {
-                break;
-            }
-
-            $write = null;
-            $except = null;
-
-            if (stream_select($read, $write, $except, 1) === false) {
-                break;
-            }
-
-            foreach ($read as $pipe) {
-                $type = array_search($pipe, $pipes, true);
-                $data = fread($pipe, 4096);
-
-                if ($data === false || $data === '') {
-                    if (feof($pipe)) {
-                        fclose($pipe);
-                        unset($pipes[$type]);
-
-                        continue;
-                    }
-                }
-
-                if ($type === 1) { // stdout
-                    $output .= $data;
-                    if ($streamOutput) {
-                        echo $data;
-                    }
-                } elseif ($type === 2) { // stderr
-                    $stderr .= $data;
-                    if ($streamOutput) {
-                        fwrite(STDERR, $data);
-                    }
-                }
-            }
-        }
-
-        return [$output, $stderr];
-    }
-
-    protected function writeInput($pipe, string $input): void
-    {
-        if (is_resource($pipe)) {
-            fwrite($pipe, $input);
-        }
-    }
-
-    protected function closeProcess($process): int
-    {
-        if (! is_resource($process)) {
-            return -1;
-        }
-
-        $status = proc_get_status($process);
-        if ($status['running']) {
-            proc_terminate($process);
-        }
-
-
-        return proc_close($process);
     }
 }

@@ -4,6 +4,7 @@ namespace Tests\Units;
 
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
+use Tests\Support\TestableProcessManager;
 use VoltTest\BodyJsonScanner;
 use VoltTest\Duration;
 use VoltTest\Exceptions\ConfigException;
@@ -15,7 +16,6 @@ use VoltTest\OnFail;
 use VoltTest\Pick;
 use VoltTest\RawJson;
 use VoltTest\Step;
-use VoltTest\TestableProcessManager;
 use VoltTest\Threshold;
 use VoltTest\VoltTest;
 
@@ -170,7 +170,6 @@ class VoltTestFromJsonTest extends TestCase
         $this->assertInstanceOf(\stdClass::class, self::at($definition, 'scenarios', 0, 'steps', 1, 'request', 'headers'));
 
         $processManager = new TestableProcessManager('/never/used');
-        $processManager->setMockOutput("Success Rate: 100.00%\n");
         (new \ReflectionProperty(VoltTest::class, 'processManager'))->setValue($test, $processManager);
         $test->run();
 
@@ -1564,7 +1563,6 @@ class VoltTestFromJsonTest extends TestCase
     private function runPayload(VoltTest $test): string
     {
         $processManager = new TestableProcessManager('/never/used');
-        $processManager->setMockOutput("Success Rate: 100.00%\n");
         (new \ReflectionProperty(VoltTest::class, 'processManager'))->setValue($test, $processManager);
         $test->run();
 

@@ -3,13 +3,14 @@
 namespace Tests\Units;
 
 use PHPUnit\Framework\TestCase;
+use Symfony\Component\Process\Process;
+use Tests\Support\TestableProcessManager;
 use VoltTest\Engine;
 use VoltTest\Exceptions\ConfigException;
+use VoltTest\Exceptions\EngineException;
 use VoltTest\Exceptions\ErrorHandler;
-use VoltTest\Exceptions\VoltTestException;
 use VoltTest\ProcessManager;
-use VoltTest\TestableProcessManager;
-use VoltTest\TestResult;
+use VoltTest\Result;
 use VoltTest\VoltTest;
 
 /**
@@ -20,8 +21,7 @@ class EngineProcessTest extends TestCase
 {
     private const VERSION_2_0 = '{"engine_version":"2.0.0-preview.1","protocol_version":2,"supported_schema_versions":["1","2.0"]}';
 
-    private const SUMMARY = "Test Metrics Summary:\n===================\nDuration:     1s\nTotal Reqs:   12\n"
-        . "Success Rate: 50.00%\nReq/sec:      12.00\nSuccess Requests: 6\nFailed Requests: 6\n";
+    private const VERSION_1_ONLY = '{"engine_version":"2.0.0-preview.1","protocol_version":2,"supported_schema_versions":["1"]}';
 
     /** @var list<string> */
     private array $tempPaths = [];
@@ -46,9 +46,8 @@ class EngineProcessTest extends TestCase
     public function testVersionCheckPassesForA20Engine(): void
     {
         $processManager = new TestableProcessManager('/opt/volt-test');
-        $processManager->setMockOutput('done');
 
-        $this->assertSame('done', $processManager->execute([], false));
+        $this->assertTrue($processManager->execute([])->passed());
     }
 
     public function testVersionCheckRefusesAnEngineWithoutJsonVersion(): void
@@ -67,7 +66,7 @@ class EngineProcessTest extends TestCase
     public function testVersionCheckRefusesAnEngineWithout20(): void
     {
         $processManager = new TestableProcessManager('/opt/volt-test');
-        $processManager->setMockEngineVersion(0, '{"engine_version":"2.0.0-preview.1","protocol_version":2,"supported_schema_versions":["1"]}');
+        $processManager->setMockEngineVersion(0, self::VERSION_1_ONLY);
 
         $message = $this->versionCheckError($processManager);
 
@@ -102,23 +101,96 @@ class EngineProcessTest extends TestCase
     {
         $processManager = new TestableProcessManager('/opt/volt-test');
 
-        $processManager->execute([], false);
-        $processManager->execute([], false);
+        $processManager->execute([]);
+        $processManager->execute([]);
 
         $this->assertSame(1, $processManager->engineVersionReads());
     }
 
     // --- version check, on real processes ---
 
+    public function testVersionCheckRunsTheEngineThroughProcess(): void
+    {
+        $processManager = new TestableProcessManager(PHP_BINARY);
+        $processManager->useFakeEngineForVersion();
+
+        $this->assertTrue($processManager->execute([])->passed());
+        $this->assertSame(1, $processManager->engineVersionReads());
+    }
+
+    public function testVersionAnswerOver64KiBIsCutAndRefused(): void
+    {
+        $processManager = new TestableProcessManager(PHP_BINARY);
+        $processManager->useFakeEngineForVersion();
+        $processManager->setMockEngineVersion(0, str_repeat(' ', 70000) . self::VERSION_2_0 . "\n");
+
+        $message = $this->versionCheckError($processManager);
+
+        $this->assertStringContainsString('answered --version --json with "no output", not a version report', $message);
+        $this->assertFalse($processManager->wasProcessStarted());
+    }
+
+    public function testVersionAnswerReadWhileReadingStderrIsKept(): void
+    {
+        // Reading stderr also reads stdout into Process's buffer; here the whole answer lands there.
+        $processManager = new class (PHP_BINARY) extends TestableProcessManager {
+            protected function newProcess(array $command): Process
+            {
+                if (! in_array('--version', $command, true)) {
+                    return parent::newProcess($command);
+                }
+
+                return new class ($command) extends Process {
+                    private bool $waited = false;
+
+                    public function getIncrementalErrorOutput(): string
+                    {
+                        $deadline = microtime(true) + 5.0;
+                        while (! $this->waited && $this->isRunning() && microtime(true) < $deadline) {
+                            usleep(5000);
+                        }
+                        $this->waited = true;
+
+                        return parent::getIncrementalErrorOutput();
+                    }
+                };
+            }
+        };
+        $processManager->useFakeEngineForVersion();
+
+        $this->assertTrue($processManager->execute([])->passed());
+        $this->assertSame(1, $processManager->engineVersionReads());
+    }
+
+    public function testFromJsonTestOnAnEngineWithout20FailsBeforeTheRun(): void
+    {
+        $test = VoltTest::fromJson(
+            '{"schema_version":"2.0","name":"Imported","virtual_users":1,"duration":"1s","scenarios":[{"name":"S","steps":[{"name":"Home","request":{"method":"GET","url":"https://example.com/"}}]}]}'
+        );
+        $processManager = new TestableProcessManager(PHP_BINARY);
+        $processManager->useFakeEngineForVersion();
+        $processManager->setMockEngineVersion(0, self::VERSION_1_ONLY);
+        (new \ReflectionProperty(VoltTest::class, 'processManager'))->setValue($test, $processManager);
+
+        try {
+            $test->run();
+            $this->fail('run() started an engine that only supports schema version 1');
+        } catch (ConfigException $e) {
+            $this->assertStringContainsString('(version 2.0.0-preview.1) supports schema versions 1, not 2.0', $e->getMessage());
+            $this->assertStringContainsString('SDK 2.x needs the 2.0 preview engine', $e->getMessage());
+        }
+        $this->assertSame(1, $processManager->engineVersionReads());
+        $this->assertFalse($processManager->wasProcessStarted());
+    }
+
     public function testMissingEngineIsReported(): void
     {
-        $this->skipOnWindows();
         $path = sys_get_temp_dir() . '/vt-missing-' . bin2hex(random_bytes(4)) . '/volt-test';
 
         $this->expectException(ConfigException::class);
         $this->expectExceptionMessage('engine binary not found or not executable at ' . $path);
 
-        (new ProcessManager($path))->execute([], false);
+        (new ProcessManager($path))->execute([]);
     }
 
     public function testNonExecutableEngineIsReported(): void
@@ -132,7 +204,7 @@ class EngineProcessTest extends TestCase
         $this->expectException(ConfigException::class);
         $this->expectExceptionMessage('engine binary not found or not executable at ' . $path);
 
-        (new ProcessManager($path))->execute([], false);
+        (new ProcessManager($path))->execute([]);
     }
 
     public function testEngineThatHangsOnVersionIsStopped(): void
@@ -149,7 +221,7 @@ class EngineProcessTest extends TestCase
         $started = microtime(true);
 
         try {
-            $processManager->execute([], false);
+            $processManager->execute([]);
             $this->fail('execute() ran an engine that never answered --version');
         } catch (ConfigException $e) {
             $this->assertStringContainsString('did not answer --version --json within 1 s', $e->getMessage());
@@ -157,45 +229,6 @@ class EngineProcessTest extends TestCase
         }
 
         $this->assertLessThan(5.0, microtime(true) - $started);
-    }
-
-    public function testEngineGetsThePreviewVariableAndTheInheritedEnvironment(): void
-    {
-        $this->skipOnWindows();
-        $this->setEnv('VOLTTEST_SCHEMA_PREVIEW', 'bogus');
-        $this->setEnv('VOLTTEST_PASSTHRU', 'x');
-        $script = $this->script(
-            "cat > /dev/null\n"
-            . "printf 'preview=%s passthru=%s\\n' \"\$VOLTTEST_SCHEMA_PREVIEW\" \"\$VOLTTEST_PASSTHRU\"\n"
-        );
-
-        $output = (new ProcessManager($script))->execute([], false);
-
-        $this->assertSame("preview=2.0 passthru=x\n", $output);
-    }
-
-    public function testEngineGetsAnEmptyValuedVariable(): void
-    {
-        $this->skipOnWindows();
-        // The engine counts a set-but-empty VOLT_TEST_ENV_* as set, so it must still arrive.
-        $this->setEnv('VOLT_TEST_ENV_EMPTY', '');
-        $script = $this->script("cat > /dev/null\necho \"empty=\${VOLT_TEST_ENV_EMPTY+set}\"\n");
-
-        $this->assertSame("empty=set\n", (new ProcessManager($script))->execute([], false));
-    }
-
-    public function testPreviewVariableIsRestoredAfterTheRun(): void
-    {
-        $this->skipOnWindows();
-        $script = $this->script("cat > /dev/null\necho ran\n");
-
-        $this->setEnv('VOLTTEST_SCHEMA_PREVIEW', 'bogus');
-        (new ProcessManager($script))->execute([], false);
-        $this->assertSame('bogus', getenv('VOLTTEST_SCHEMA_PREVIEW', true));
-
-        putenv('VOLTTEST_SCHEMA_PREVIEW');
-        (new ProcessManager($script))->execute([], false);
-        $this->assertFalse(getenv('VOLTTEST_SCHEMA_PREVIEW', true));
     }
 
     public function testVersionCheckSeesThePreviewVariable(): void
@@ -210,81 +243,119 @@ class EngineProcessTest extends TestCase
             . " else echo '{\"supported_schema_versions\":[\"1\"]}'; fi\n"
             . "  exit 0\n"
             . "fi\n"
-            . "cat > /dev/null\necho ran\n");
+            . "cat > /dev/null\necho '{\"passed\":true,\"status\":\"completed\"}'\n");
         chmod($script, 0755);
         $this->tempPaths[] = $script;
 
-        $this->assertSame("ran\n", (new ProcessManager($script))->execute([], false));
+        $this->assertTrue((new ProcessManager($script))->execute([])->passed());
+    }
+
+    // --- the engine's environment ---
+
+    public function testEngineGetsThePreviewVariableAndTheInheritedEnvironment(): void
+    {
+        $this->setEnv('VOLTTEST_SCHEMA_PREVIEW', 'bogus');
+        $this->setEnv('VOLTTEST_PASSTHRU', 'x');
+        $processManager = new TestableProcessManager();
+        $processManager->reportEnv(['VOLTTEST_SCHEMA_PREVIEW', 'VOLTTEST_PASSTHRU', 'PATH']);
+
+        $processManager->execute([]);
+
+        $env = $processManager->reportedEnv();
+        $this->assertSame('2.0', $env['VOLTTEST_SCHEMA_PREVIEW']);
+        $this->assertSame('x', $env['VOLTTEST_PASSTHRU']);
+        $this->assertSame(getenv('PATH'), $env['PATH']);
+    }
+
+    public function testVariablesSetWithPutenvAfterAnEarlierRunReachTheEngine(): void
+    {
+        // Symfony's default environment only has variables PHP started with.
+        $processManager = new TestableProcessManager();
+        $processManager->execute([]);
+        $this->setEnv('VOLT_TEST_ENV_X', 'v');
+        // The engine counts a set-but-empty VOLT_TEST_ENV_* as set, so it must still arrive.
+        $this->setEnv('VOLT_TEST_ENV_Y', '');
+        $processManager->reportEnv(['VOLT_TEST_ENV_X', 'VOLT_TEST_ENV_Y', 'VOLT_TEST_ENV_UNSET']);
+
+        $processManager->execute([]);
+
+        $expected = ['VOLT_TEST_ENV_X' => 'v', 'VOLT_TEST_ENV_Y' => '', 'VOLT_TEST_ENV_UNSET' => false];
+        if (getenv('VOLT_TEST_ENV_Y') === false) {
+            // Windows can't hold an empty variable: putenv('X=') removes it.
+            $expected['VOLT_TEST_ENV_Y'] = false;
+        }
+        $this->assertSame($expected, $processManager->reportedEnv());
+    }
+
+    public function testRunLeavesThisProcessEnvironmentAlone(): void
+    {
+        $this->setEnv('VOLTTEST_SCHEMA_PREVIEW', 'bogus');
+        (new TestableProcessManager())->execute([]);
+        $this->assertSame('bogus', getenv('VOLTTEST_SCHEMA_PREVIEW', true));
+
+        putenv('VOLTTEST_SCHEMA_PREVIEW');
+        (new TestableProcessManager())->execute([]);
+        $this->assertFalse(getenv('VOLTTEST_SCHEMA_PREVIEW', true));
     }
 
     // --- a definition the engine refuses ---
 
     public function testRefusedDefinitionThrowsWithTheEngineMessage(): void
     {
-        $this->skipOnWindows();
-        $script = $this->script(
-            "cat > /dev/null\n"
-            . "printf '\\rPreparing Test...   0%% |   | (0/4)\\r\\033[K\\rRunning test  50%% |##  |' >&2\n"
-            . "echo 'Error: test definition: unknown fields for schema_version \"2.0\": scenarios[0].steps[0].validate' >&2\n"
-            . "exit 2\n"
+        $processManager = new TestableProcessManager();
+        $processManager->setMockOutput('');
+        $processManager->setMockStderr(
+            '{"event":"log","time":"2026-12-19T14:29:33.996402Z","message":"Error: test definition: unknown field for schema_version \"2.0\": scenarios[0].steps[0].validate"}' . "\n"
         );
-
-        try {
-            (new ProcessManager($script))->execute([], false);
-            $this->fail('execute() returned after the engine refused the definition');
-        } catch (VoltTestException $e) {
-            $this->assertSame(
-                'The engine could not run the test: Error: test definition: unknown fields for schema_version "2.0": scenarios[0].steps[0].validate',
-                $e->getMessage()
-            );
-        }
-    }
-
-    public function testEngineErrorAfterProgressKeepsOnlyTheLogLine(): void
-    {
-        $this->skipOnWindows();
-        $script = $this->script(
-            "cat > /dev/null\n"
-            . "printf '\\rRunning test  50%% |##  | [1s:1s]2026/12/17 16:35:29 Error starting test: boom\\n' >&2\n"
-            . "exit 2\n"
-        );
-
-        $this->expectException(VoltTestException::class);
-        $this->expectExceptionMessage('The engine could not run the test: 2026/12/17 16:35:29 Error starting test: boom');
-
-        (new ProcessManager($script))->execute([], false);
-    }
-
-    public function testRefusedDefinitionThroughTheTestDouble(): void
-    {
-        $processManager = new TestableProcessManager('/opt/volt-test');
-        $processManager->setMockStderr("Error: test definition: scenarios[0].name: required\n");
         $processManager->setMockExitCode(2);
 
-        $this->expectException(VoltTestException::class);
-        $this->expectExceptionMessage('Error: test definition: scenarios[0].name: required');
-
-        $processManager->execute([], false);
+        try {
+            $processManager->execute([]);
+            $this->fail('execute() returned after the engine refused the definition');
+        } catch (EngineException $e) {
+            $this->assertSame(
+                'The engine could not run the test: Error: test definition: unknown field for schema_version "2.0": scenarios[0].steps[0].validate',
+                $e->getMessage()
+            );
+            $this->assertSame(2, $e->exitCode());
+            $this->assertNull($e->result());
+        }
     }
 
     public function testFailedRunStillReturnsItsResult(): void
     {
-        $this->skipOnWindows();
-        $script = $this->script(
-            "cat > /dev/null\n"
-            . 'printf ' . escapeshellarg(str_replace('%', '%%', self::SUMMARY)) . "\n"
-            . "echo 'check failed' >&2\n"
-            . "exit 1\n"
-        );
-        $test = VoltTest::create('T')->engine(Engine::at($script));
+        $test = VoltTest::create('T');
         $test->scenario('Browse')->step('Home')->get('https://example.com/')->checkStatus(200, name: 'ok');
+        $processManager = new TestableProcessManager();
+        $processManager->setMockOutput('{"passed":false,"status":"completed","summary":{"total_requests":12}}' . "\n");
+        $processManager->setMockStderr("check failed\n");
+        $processManager->setMockExitCode(1);
+        (new \ReflectionProperty(VoltTest::class, 'processManager'))->setValue($test, $processManager);
 
-        ob_start();
         $result = $test->run();
-        ob_end_clean();
 
-        $this->assertInstanceOf(TestResult::class, $result);
-        $this->assertSame(12, $result->getTotalRequests());
+        $this->assertInstanceOf(Result::class, $result);
+        $this->assertFalse($result->passed());
+        $this->assertSame(['total_requests' => 12], $result->toArray()['summary']);
+    }
+
+    // --- the run payload ---
+
+    public function testBuiltTestPayloadCarriesSchemaVersion20(): void
+    {
+        $test = VoltTest::create('T');
+        $test->scenario('Browse')->step('Home')->get('https://example.com/');
+
+        $this->assertSame('2.0', $this->runPayload($test)['schema_version']);
+    }
+
+    public function testImportedTestPayloadCarriesSchemaVersion20(): void
+    {
+        $test = VoltTest::fromJson(
+            '{"schema_version":"2.0","name":"Imported","virtual_users":1,"duration":"1s","scenarios":[{"name":"S","steps":[{"name":"Home","request":{"method":"GET","url":"https://example.com/"}}]}]}'
+        );
+
+        $this->assertSame('2.0', $this->runPayload($test)['schema_version']);
     }
 
     // --- cloud ---
@@ -313,7 +384,7 @@ class EngineProcessTest extends TestCase
     private function versionCheckError(TestableProcessManager $processManager): string
     {
         try {
-            $processManager->execute([], false);
+            $processManager->execute([]);
         } catch (ConfigException $e) {
             $message = $e->getMessage();
             $this->assertStringContainsString('SDK 2.x needs the 2.0 preview engine', $message);
@@ -327,20 +398,18 @@ class EngineProcessTest extends TestCase
     }
 
     /**
-     * An executable sh script that answers --version --json like a 2.0 engine and otherwise
-     * runs $body.
+     * @return array<array-key, mixed>
      */
-    private function script(string $body): string
+    private function runPayload(VoltTest $test): array
     {
-        $path = $this->tempDir() . '/engine';
-        file_put_contents(
-            $path,
-            "#!/bin/sh\nif [ \"\$1\" = '--version' ]; then echo '" . self::VERSION_2_0 . "'; exit 0; fi\n" . $body
-        );
-        chmod($path, 0755);
-        $this->tempPaths[] = $path;
+        $processManager = new TestableProcessManager();
+        (new \ReflectionProperty(VoltTest::class, 'processManager'))->setValue($test, $processManager);
+        $test->run();
 
-        return $path;
+        $payload = json_decode($processManager->getWrittenInput(), true);
+        $this->assertIsArray($payload);
+
+        return $payload;
     }
 
     private function tempDir(): string

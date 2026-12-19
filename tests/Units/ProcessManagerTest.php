@@ -4,195 +4,596 @@ namespace Tests\Units;
 
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
-use VoltTest\TestableProcessManager;
+use Symfony\Component\Process\Process;
+use Tests\Support\TestableProcessManager;
+use VoltTest\Exceptions\EngineException;
+use VoltTest\Exceptions\RunStoppedException;
+use VoltTest\Exceptions\VoltTestException;
+use VoltTest\Progress;
+use VoltTest\Result;
 
+/**
+ * How run() reads the engine: the exit code and result document, and the progress stream on
+ * stderr, with tests/fixtures/fake-engine.php as the engine.
+ */
 class ProcessManagerTest extends TestCase
 {
-    private TestableProcessManager $processManager;
+    private const FAILED_DOCUMENT = '{"schema_version":"2.0","passed":false,"status":"failed"}';
 
-    private string $binaryPath;
+    private TestableProcessManager $processManager;
 
     protected function setUp(): void
     {
-        $this->binaryPath = 'tmp/mock-binary';
-        $this->processManager = new TestableProcessManager($this->binaryPath);
+        $this->processManager = new TestableProcessManager();
     }
 
-    public function testSuccessfulExecution(): void
+    // --- the result document and the exit code ---
+
+    public function testPassingRunReturnsTheDocument(): void
     {
-        $config = ['name' => 'test', 'duration' => '1s'];
-        $expectedOutput = "Test execution completed successfully\n";
+        $result = $this->processManager->execute(['name' => 'T']);
 
-        $this->processManager->setMockOutput($expectedOutput);
-
-        $output = $this->processManager->execute($config, false);
-
-        $this->assertEquals($expectedOutput, $output);
-        $this->assertTrue($this->processManager->wasProcessStarted());
-        $this->assertTrue($this->processManager->wasProcessClosed());
-
-        // Verify config was properly encoded
-        $expectedJson = json_encode($config, JSON_PRETTY_PRINT);
-        $this->assertEquals($expectedJson, $this->processManager->getWrittenInput());
+        $this->assertTrue($result->passed());
+        $this->assertSame('completed', $result->status);
+        $this->assertNull($result->abortReason);
+        $this->assertSame(TestableProcessManager::PASSED_DOCUMENT, $result->toJson());
+        $this->assertSame('2.0.0-preview.1', $result->toArray()['engine_version']);
     }
 
-    #[DataProvider('outputProvider')]
-    public function testStreamedOutput(string $output, string $error, bool $expectError): void
+    public function testRunThatDoesNotPassIsAResultWhateverIsOnStderr(): void
     {
-        $this->processManager->setMockOutput($output);
-        $this->processManager->setMockStderr($error);
+        $document = '{"passed":false,"status":"completed","thresholds":[{"expr":"p95 < 1ms","passed":false}]}';
+        $this->processManager->setMockOutput($document . "\n");
+        $this->processManager->setMockStderr("warning: something odd\n\e[31mnot json\e[0m\n");
+        $this->processManager->setMockExitCode(1);
 
-        ob_start();
-        $result = $this->processManager->execute(['test' => true], true);
-        $stdout = ob_get_clean();
-        if ($expectError) {
-            $this->assertStringContainsString($error, $stdout);
-        } else {
-            $this->assertEquals($output, $stdout);
-            $this->assertEquals($output, $result);
+        $result = $this->processManager->execute([]);
+
+        $this->assertFalse($result->passed());
+        $this->assertSame('completed', $result->status);
+        $this->assertSame($document, $result->toJson());
+    }
+
+    public function testAbortedRunHasItsReason(): void
+    {
+        $this->processManager->setMockOutput(
+            '{"passed":false,"status":"aborted","abort_reason":{"reason":"threshold","time":"2026-12-16T14:47:26.169844Z","thresholds":[]}}' . "\n"
+        );
+        $this->processManager->setMockExitCode(1);
+
+        $result = $this->processManager->execute([]);
+
+        $this->assertSame('aborted', $result->status);
+        $this->assertSame('threshold', $result->abortReason);
+    }
+
+    public function testExit2WithAFailedDocumentThrowsWithTheResult(): void
+    {
+        $this->processManager->setMockOutput(self::FAILED_DOCUMENT . "\n");
+        $this->processManager->setMockStderr('{"event":"log","time":"2026-12-19T14:29:33Z","message":"Error starting test: boom"}' . "\n");
+        $this->processManager->setMockExitCode(2);
+
+        $e = $this->engineException();
+
+        $this->assertSame('The engine could not run the test: Error starting test: boom', $e->getMessage());
+        $this->assertSame(2, $e->exitCode());
+        $this->assertNotNull($e->result());
+        $this->assertSame('failed', $e->result()->status);
+        $this->assertFalse($e->result()->passed());
+    }
+
+    public function testExit2WithAPlainTextUsageErrorHasItInTheMessage(): void
+    {
+        $this->processManager->setMockOutput('');
+        $this->processManager->setMockStderr("flag provided but not defined: -bogus\nUsage of volt-test:\n  -json\n    \tWith -version, print version information as JSON\n");
+        $this->processManager->setMockExitCode(2);
+
+        $e = $this->engineException();
+
+        $this->assertStringStartsWith('The engine could not run the test: flag provided but not defined: -bogus', $e->getMessage());
+        $this->assertStringContainsString('Usage of volt-test:', $e->getMessage());
+        $this->assertNull($e->result());
+    }
+
+    public function testExit2WithoutAnyErrorTextSaysSo(): void
+    {
+        $this->processManager->setMockOutput('');
+        $this->processManager->setMockExitCode(2);
+
+        $this->assertSame(
+            'The engine could not run the test: it exited with code 2 and wrote no error',
+            $this->engineException()->getMessage()
+        );
+    }
+
+    public function testExit130WithADocumentThrowsRunStoppedWithTheResult(): void
+    {
+        $this->processManager->setMockOutput('{"passed":false,"status":"stopped"}' . "\n");
+        $this->processManager->setMockExitCode(130);
+
+        try {
+            $this->processManager->execute([]);
+            $this->fail('A stopped run returned a result');
+        } catch (RunStoppedException $e) {
+            $this->assertSame(130, $e->exitCode());
+            $this->assertNotNull($e->result());
+            $this->assertSame('stopped', $e->result()->status);
+            $this->assertStringContainsString('result() holds the results up to the stop', $e->getMessage());
         }
     }
 
-    public static function outputProvider(): array
+    public function testExit130WithoutADocumentThrowsRunStoppedWithoutAResult(): void
+    {
+        $this->processManager->setMockOutput('{"passed":false,"sta');
+        $this->processManager->setMockExitCode(130);
+
+        try {
+            $this->processManager->execute([]);
+            $this->fail('A stopped run returned a result');
+        } catch (RunStoppedException $e) {
+            $this->assertSame(130, $e->exitCode());
+            $this->assertNull($e->result());
+            $this->assertStringContainsString('before the engine wrote a result', $e->getMessage());
+        }
+    }
+
+    public function testExit0WithStdoutCutShortThrows(): void
+    {
+        $this->processManager->setMockOutput('{"passed":true,"status":"compl');
+
+        $e = $this->engineException();
+
+        $this->assertSame(0, $e->exitCode());
+        $this->assertSame('The engine exited with code 0 without a complete result.', $e->getMessage());
+    }
+
+    public function testDocumentWithoutItsNewlineIsNotADocument(): void
+    {
+        $this->processManager->setMockOutput(TestableProcessManager::PASSED_DOCUMENT);
+
+        $this->assertSame(0, $this->engineException()->exitCode());
+    }
+
+    public function testKeysAreCaseSensitive(): void
+    {
+        $this->processManager->setMockOutput('{"Passed":true,"status":"completed"}' . "\n");
+
+        $this->assertSame(0, $this->engineException()->exitCode());
+    }
+
+    public function testDuplicatePassedKeyKeepsTheLastValue(): void
+    {
+        $this->processManager->setMockOutput('{"passed":false,"status":"completed","passed":true}' . "\n");
+
+        $this->assertTrue($this->processManager->execute([])->passed());
+    }
+
+    #[DataProvider('notDocuments')]
+    public function testStdoutThatIsNotADocument(string $stdout): void
+    {
+        $this->processManager->setMockOutput($stdout);
+        $this->processManager->setMockExitCode(1);
+
+        $this->assertSame(1, $this->engineException()->exitCode());
+    }
+
+    /**
+     * @return array<string, array{string}>
+     */
+    public static function notDocuments(): array
     {
         return [
-            'standard output only' => ['Normal output', '', false],
-            'with error output' => ['Output', 'Error occurred', false],
-            'multiline output' => ["Line 1\nLine 2\nLine 3", '', false],
-            'special characters' => ['Output with спеціальні символи', '', false],
+            'empty' => [''],
+            'a list' => ["[true]\n"],
+            'passed as a string' => ['{"passed":"true","status":"completed"}' . "\n"],
+            'no status' => ['{"passed":false}' . "\n"],
+            'text first' => ["Test Metrics Summary\n" . '{"passed":false,"status":"completed"}' . "\n"],
         ];
     }
 
-    public function testLongRunningProcess(): void
+    public function testOtherExitCodeIsNamedWithTheEngineText(): void
     {
-        $longOutput = str_repeat("Output line\n", 100);
-        $this->processManager->setMockOutput($longOutput);
+        $this->processManager->setMockOutput('');
+        $this->processManager->setMockStderr("panic: runtime error\n");
+        $this->processManager->setMockExitCode(3);
 
-        $output = $this->processManager->execute(['test' => true], false);
+        $e = $this->engineException();
 
-        $this->assertEquals($longOutput, $output);
-        $this->assertTrue($this->processManager->wasProcessCompleted());
+        $this->assertSame(3, $e->exitCode());
+        $this->assertSame('The engine exited with code 3 without a complete result: panic: runtime error', $e->getMessage());
     }
 
-    public function testProcessCompletionDetection(): void
+    public function testExceptionsAreVoltTestExceptions(): void
     {
-        $this->processManager->setMockOutput("Process running\nProcess complete");
-
-        $output = $this->processManager->execute(['test' => true], false);
-
-        $this->assertTrue($this->processManager->wasProcessStarted());
-        $this->assertTrue($this->processManager->wasProcessCompleted());
-        $this->assertTrue($this->processManager->wasProcessClosed());
+        $this->assertInstanceOf(VoltTestException::class, new EngineException('x', 2));
+        $this->assertInstanceOf(VoltTestException::class, new RunStoppedException('x', 130));
     }
 
-    #[DataProvider('configProvider')]
-    public function testConfigEncoding(array $config, string $expectedJson): void
-    {
-        $this->processManager->execute($config, false);
+    // --- engine text in error messages ---
 
-        $this->assertEquals(
-            $expectedJson,
+    public function testFinalLineWithoutNewlineIsRead(): void
+    {
+        $this->processManager->setMockOutput('');
+        $this->processManager->setMockStderr("first\nError: last words");
+        $this->processManager->setMockExitCode(2);
+
+        $this->assertSame("The engine could not run the test: first\nError: last words", $this->engineException()->getMessage());
+    }
+
+    public function testMessageKeepsTheLast20LinesWithoutControlCharacters(): void
+    {
+        $lines = '';
+        for ($i = 1; $i <= 30; $i++) {
+            $lines .= "\e[2Kline {$i}\x07\n";
+        }
+        $this->processManager->setMockOutput('');
+        $this->processManager->setMockStderr($lines);
+        $this->processManager->setMockExitCode(2);
+
+        $message = $this->engineException()->getMessage();
+
+        $this->assertStringStartsWith("The engine could not run the test: line 11\nline 12\n", $message);
+        $this->assertStringEndsWith("line 30", $message);
+        $this->assertDoesNotMatchRegularExpression('/[\x00-\x09\x0B-\x1F\x7F]/', $message);
+    }
+
+    public function testMessageIsCappedAt4000BytesKeepingTheEnd(): void
+    {
+        $lines = '';
+        for ($i = 1; $i <= 20; $i++) {
+            $lines .= '{"event":"log","time":"2026-12-19T14:29:33Z","message":"' . str_repeat('é', 300) . " {$i}\"}\n";
+        }
+        $this->processManager->setMockOutput('');
+        $this->processManager->setMockStderr($lines);
+        $this->processManager->setMockExitCode(2);
+
+        $message = $this->engineException()->getMessage();
+        $text = substr($message, strlen('The engine could not run the test: '));
+
+        $this->assertLessThanOrEqual(4003, strlen($text));
+        $this->assertStringStartsWith('...', $text);
+        $this->assertStringEndsWith(' 20', $text);
+        $this->assertTrue(mb_check_encoding($message, 'UTF-8'));
+    }
+
+    // --- the progress stream ---
+
+    public function testWindowsReachOnProgressInOrder(): void
+    {
+        $this->processManager->setMockStderr(
+            self::event('started', ['time' => '2026-12-19T14:29:18.290418Z'])
+            . self::window(['window_start' => '2026-12-19T14:29:18.290418Z', 'window_end' => '2026-12-19T14:29:19Z'])
+            . self::event('log', ['message' => 'Load duration reached'])
+            . self::window([
+                'window_start' => '2026-12-19T14:29:19Z',
+                'window_end' => '2026-12-19T14:29:20Z',
+                'phase' => 'grace',
+                'active_virtual_users' => 0,
+                'total_requests' => 0,
+                'failed_requests' => 0,
+                'requests_per_second' => 0,
+                'error_rate' => 0,
+                'percentiles' => null,
+            ], unset: ['percentiles'])
+            . self::event('completed', ['status' => 'completed'])
+        );
+
+        $windows = $this->runWithProgress();
+
+        $this->assertCount(2, $windows);
+        [$first, $second] = $windows;
+        $this->assertSame(710, $first->elapsed->toMilliseconds());
+        $this->assertSame(2, $first->activeVirtualUsers);
+        $this->assertSame(30, $first->requests);
+        $this->assertSame(3, $first->failedRequests);
+        $this->assertSame(36.5, $first->rps);
+        $this->assertSame(10.0, $first->errorRate);
+        $this->assertSame([51.487, 53.215, 60.0], [$first->p50, $first->p95, $first->p99]);
+        $this->assertSame('load', $first->phase);
+        $this->assertSame(1710, $second->elapsed->toMilliseconds());
+        $this->assertSame('grace', $second->phase);
+        $this->assertSame(0.0, $second->rps);
+        $this->assertNull($second->p95);
+    }
+
+    public function testTimestampsWithAnyFractionParse(): void
+    {
+        $this->processManager->setMockStderr(
+            self::window(['window_start' => '2026-12-19T14:29:18.290418123Z', 'window_end' => '2026-12-19T14:29:19Z'])
+            . self::window(['window_start' => '2026-12-19T14:29:19Z', 'window_end' => '2026-12-19T14:29:20.1893Z'])
+            . self::window(['window_start' => '2026-12-19T14:29:20.1893Z', 'window_end' => '2026-12-19T16:29:20.5+02:00'])
+        );
+
+        $elapsed = array_map(fn (Progress $p) => $p->elapsed->toMilliseconds(), $this->runWithProgress());
+
+        $this->assertSame([710, 1899, 2210], $elapsed);
+    }
+
+    public function testElapsedIsNeverNegative(): void
+    {
+        $this->processManager->setMockStderr(
+            self::window(['window_start' => '2026-12-19T14:29:19Z', 'window_end' => '2026-12-19T14:29:18Z'])
+        );
+
+        $windows = $this->runWithProgress();
+
+        $this->assertCount(1, $windows);
+        $this->assertSame(0, $windows[0]->elapsed->toMilliseconds());
+    }
+
+    public function testElapsedFallsBackToTheStartedTimeWhenTheFirstWindowStartIsUnreadable(): void
+    {
+        $this->processManager->setMockStderr(
+            self::event('started', ['time' => '2026-12-19T14:29:18Z'])
+            . self::window(['window_start' => 'not a time', 'window_end' => '2026-12-19T14:29:19Z'])
+            . self::window(['window_start' => '2026-12-19T14:29:19Z', 'window_end' => '2026-12-19T14:29:20Z'])
+        );
+
+        $windows = $this->runWithProgress();
+
+        $this->assertCount(1, $windows);
+        $this->assertSame(2000, $windows[0]->elapsed->toMilliseconds());
+    }
+
+    /**
+     * @param array<string, mixed> $fields
+     * @param list<string> $unset
+     */
+    #[DataProvider('malformedWindows')]
+    public function testMalformedWindowIsSkipped(array $fields, array $unset = []): void
+    {
+        $this->processManager->setMockStderr(
+            self::window($fields, $unset)
+            . self::window(['window_start' => '2026-12-19T14:29:19Z', 'window_end' => '2026-12-19T14:29:20Z', 'total_requests' => 7])
+        );
+
+        $windows = $this->runWithProgress();
+
+        $this->assertCount(1, $windows);
+        $this->assertSame(7, $windows[0]->requests);
+    }
+
+    /**
+     * @return array<string, array{0: array<string, mixed>, 1?: list<string>}>
+     */
+    public static function malformedWindows(): array
+    {
+        return [
+            'no active_virtual_users' => [[], ['active_virtual_users']],
+            'error_rate as a string' => [['error_rate' => '0']],
+            'users as a float' => [['active_virtual_users' => 2.0]],
+            'total_requests beyond 64 bits' => [['total_requests' => 1e20]],
+            'rps as null' => [['requests_per_second' => null]],
+            'phase as a number' => [['phase' => 1]],
+            'phase as null' => [['phase' => null]],
+            'percentiles as a list' => [['percentiles' => [1, 2]]],
+            'percentile as a string' => [['percentiles' => ['p50' => '1', 'p95' => 2]]],
+            'no window_end' => [[], ['window_end']],
+            'window_end not a time' => [['window_end' => 'tomorrow']],
+            'window_end as a number' => [['window_end' => 1734618559]],
+            'impossible date' => [['window_end' => '2026-13-45T99:99:99Z']],
+        ];
+    }
+
+    public function testUnknownEventsPropertiesAndJsonValuesAreIgnored(): void
+    {
+        $this->processManager->setMockStderr(
+            self::event('stage_changed', ['stage' => 1])
+            . self::event('something_new', ['data' => [1, 2]])
+            . self::window(['window_start' => '2026-12-19T14:29:18Z', 'window_end' => '2026-12-19T14:29:19Z', 'new_property' => ['x' => 1]])
+            . '{"no_event":true}' . "\n"
+            . "\n"
+            . self::event('aborting', ['reason' => 'threshold'])
+        );
+
+        $windows = $this->runWithProgress();
+
+        $this->assertCount(1, $windows);
+        $this->assertSame(1000, $windows[0]->elapsed->toMilliseconds());
+    }
+
+    public function testLastWindowWithoutNewlineIsDispatched(): void
+    {
+        $this->processManager->setMockStderr(rtrim(self::window([]), "\n"));
+
+        $this->assertCount(1, $this->runWithProgress());
+    }
+
+    public function testRunWithoutOnProgressStillReadsTheStream(): void
+    {
+        $this->processManager->setMockStderr(str_repeat(self::window([]), 200));
+
+        $this->assertTrue($this->processManager->execute([])->passed());
+    }
+
+    public function testContractSampleWindowsBecomeProgress(): void
+    {
+        // samples/aborted/progress.jsonl from volt-test/contract v0.10.0, unchanged.
+        $sample = (string) file_get_contents(__DIR__ . '/../fixtures/contract/aborted-progress.jsonl');
+        $this->processManager->setMockStderr($sample);
+        $this->processManager->setMockExitCode(1);
+        $this->processManager->setMockOutput('{"passed":false,"status":"aborted","abort_reason":{"reason":"threshold"}}' . "\n");
+
+        $windows = $this->runWithProgress();
+
+        $this->assertCount(2, $windows);
+        $this->assertSame(832, $windows[0]->elapsed->toMilliseconds());
+        $this->assertSame(2, $windows[0]->activeVirtualUsers);
+        $this->assertSame(53.215, $windows[0]->p95);
+        $this->assertSame(1021, $windows[1]->elapsed->toMilliseconds());
+        $this->assertSame(8, $windows[1]->requests);
+    }
+
+    public function testReadmeExampleRunsWithoutWarnings(): void
+    {
+        $sample = (string) file_get_contents(__DIR__ . '/../fixtures/contract/aborted-progress.jsonl');
+        $this->processManager->setMockStderr(
+            $sample . self::window(['window_start' => '2026-12-16T14:47:26Z', 'window_end' => '2026-12-16T14:47:27Z'], ['percentiles'])
+        );
+        $windows = $this->runWithProgress();
+        $this->assertCount(3, $windows);
+        $this->assertNull($windows[2]->p95);
+
+        set_error_handler(static function (int $errno, string $errstr): never {
+            throw new \ErrorException($errstr, 0, $errno);
+        });
+
+        try {
+            ob_start();
+            foreach ($windows as $p) {
+                printf("%s  users: %d  p95: %s\n", $p->elapsed, $p->activeVirtualUsers, $p->p95);
+            }
+            $printed = (string) ob_get_clean();
+        } finally {
+            restore_error_handler();
+        }
+
+        $this->assertSame("832ms  users: 2  p95: 53.215\n1s21ms  users: 0  p95: 51.583\n1s832ms  users: 2  p95: \n", $printed);
+    }
+
+    public function testOnProgressExceptionStopsTheEngineAndIsRethrown(): void
+    {
+        $this->processManager->setMockSteps([
+            ['stderr' => self::window([])],
+            ['sleep_ms' => 10000],
+            ['stdout' => TestableProcessManager::PASSED_DOCUMENT . "\n"],
+        ]);
+        $thrown = new \LogicException('stop here');
+        $started = microtime(true);
+
+        $caught = null;
+
+        try {
+            $this->processManager->execute([], function () use ($thrown): void {
+                throw $thrown;
+            });
+        } catch (\Throwable $e) {
+            $caught = $e;
+        }
+
+        $this->assertSame($thrown, $caught);
+
+        $this->assertLessThan(5.0, microtime(true) - $started);
+        $process = $this->processManager->lastProcess();
+        $this->assertNotNull($process);
+        $this->assertFalse($process->isRunning(), 'The engine kept running after onProgress threw');
+    }
+
+    // --- the process ---
+
+    public function testDefinitionGoesToStdin(): void
+    {
+        $config = ['name' => 'test', 'options' => ['timeout' => 30, 'empty' => new \stdClass()]];
+
+        $this->processManager->execute($config);
+
+        $this->assertSame(
+            json_encode($config, JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE),
             $this->processManager->getWrittenInput()
         );
     }
 
-    public static function configProvider(): array
+    public function testLargeDefinitionIsWrittenInFullAndQuickly(): void
     {
-        return [
-            'simple config' => [
-                ['test' => true],
-                json_encode(['test' => true], JSON_PRETTY_PRINT),
-            ],
-            'nested config' => [
-                ['outer' => ['inner' => 'value']],
-                json_encode(['outer' => ['inner' => 'value']], JSON_PRETTY_PRINT),
-            ],
-            'complex config' => [
-                [
-                    'name' => 'test',
-                    'duration' => '1s',
-                    'options' => [
-                        'retry' => true,
-                        'timeout' => 30,
-                    ],
-                ],
-                json_encode([
-                    'name' => 'test',
-                    'duration' => '1s',
-                    'options' => [
-                        'retry' => true,
-                        'timeout' => 30,
-                    ],
-                ], JSON_PRETTY_PRINT),
-            ],
+        // Symfony writes stdin only while run() polls: at 20 ms per poll this takes about 4 s.
+        $config = ['name' => 'big', 'blob' => str_repeat('x', 20_000_000)];
+        $started = microtime(true);
+
+        $this->processManager->execute($config);
+
+        $this->assertSame(strlen((string) json_encode($config, JSON_PRETTY_PRINT)), strlen($this->processManager->getWrittenInput()));
+        $this->assertLessThan(3.0, microtime(true) - $started);
+    }
+
+    public function testEngineGetsTheJsonOutputAndProgressFlags(): void
+    {
+        $processManager = new class () extends TestableProcessManager {
+            /** @var list<list<string>> */
+            public array $arguments = [];
+
+            protected function createProcess(array $arguments): Process
+            {
+                $this->arguments[] = $arguments;
+
+                return parent::createProcess($arguments);
+            }
+        };
+
+        $processManager->execute([]);
+
+        $this->assertSame([['--output', 'json', '--progress', 'jsonl']], $processManager->arguments);
+    }
+
+    public function testRunPrintsNothing(): void
+    {
+        $this->processManager->setMockStderr("Error: something\n" . self::window([]));
+        $this->processManager->setMockExitCode(1);
+        $this->processManager->setMockOutput('{"passed":false,"status":"completed"}' . "\n");
+
+        $this->expectOutputString('');
+
+        $this->processManager->execute([]);
+    }
+
+    // --- helpers ---
+
+    private function engineException(): EngineException
+    {
+        try {
+            $this->processManager->execute([]);
+        } catch (EngineException $e) {
+            return $e;
+        }
+
+        $this->fail('execute() returned a result');
+    }
+
+    /**
+     * @return list<Progress>
+     */
+    private function runWithProgress(): array
+    {
+        $windows = [];
+        $this->processManager->execute([], function (Progress $p) use (&$windows): void {
+            $windows[] = $p;
+        });
+
+        return $windows;
+    }
+
+    /**
+     * A window event line; $fields replace the defaults and $unset removes properties.
+     *
+     * @param array<string, mixed> $fields
+     * @param list<string> $unset
+     */
+    private static function window(array $fields, array $unset = []): string
+    {
+        $window = $fields + [
+            'event' => 'window',
+            'time' => '2026-12-19T14:29:19Z',
+            'window_start' => '2026-12-19T14:29:18.290418Z',
+            'window_end' => '2026-12-19T14:29:19Z',
+            'phase' => 'load',
+            'active_virtual_users' => 2,
+            'total_requests' => 30,
+            'failed_requests' => 3,
+            'requests_per_second' => 36.5,
+            'error_rate' => 10,
+            'percentiles' => ['p50' => 51.487, 'p95' => 53.215, 'p99' => 60],
         ];
+        foreach ($unset as $name) {
+            unset($window[$name]);
+        }
+
+        return json_encode($window, JSON_PRESERVE_ZERO_FRACTION) . "\n";
     }
 
-    public function testResourceCleanup(): void
+    /**
+     * @param array<string, mixed> $fields
+     */
+    private static function event(string $event, array $fields): string
     {
-        $this->processManager->setMockOutput("Test");
-        $this->processManager->execute(['test' => true], false);
-
-        $this->assertTrue($this->processManager->wereResourcesCleaned());
-    }
-
-    public function testCleanupOnError(): void
-    {
-        $this->processManager->setMockExitCode(1);
-
-        $this->processManager->execute(['test' => true], false);
-
-        $this->assertTrue($this->processManager->wereResourcesCleaned());
-    }
-
-    public function testNonZeroExitCodePreservesOutput(): void
-    {
-        $metricsOutput = <<<EOT
-Test Metrics Summary:
-===================
-Duration:     10.5s
-Total Reqs:   500
-Success Rate: 90.00%
-Req/sec:      47.62
-Success Requests: 450
-Failed Requests: 50
-EOT;
-
-        $this->processManager->setMockOutput($metricsOutput);
-        $this->processManager->setMockStderr('some error');
-        $this->processManager->setMockExitCode(1);
-
-        ob_start();
-        $output = $this->processManager->execute(['test' => true], false);
-        ob_end_clean();
-
-        $this->assertEquals($metricsOutput, $output);
-    }
-
-    public function testNonZeroExitCodePrintsStderr(): void
-    {
-        $this->processManager->setMockOutput('some output');
-        $this->processManager->setMockStderr('connection refused');
-        $this->processManager->setMockExitCode(1);
-
-        ob_start();
-        $this->processManager->execute(['test' => true], false);
-        $printed = ob_get_clean();
-
-        $this->assertStringContainsString('connection refused', $printed);
-    }
-
-    public function testNonZeroExitCodeNoStderrSkipsErrorMessage(): void
-    {
-        $this->processManager->setMockOutput('some output');
-        $this->processManager->setMockStderr('');
-        $this->processManager->setMockExitCode(1);
-
-        ob_start();
-        $output = $this->processManager->execute(['test' => true], false);
-        $printed = ob_get_clean();
-
-        $this->assertEquals('some output', $output);
-        $this->assertStringNotContainsString('Error:', $printed);
+        return json_encode(['event' => $event, 'time' => '2026-12-19T14:29:18Z'] + $fields) . "\n";
     }
 }

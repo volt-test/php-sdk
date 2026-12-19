@@ -14,7 +14,7 @@ use VoltTest\Exceptions\RunFailedException;
 use VoltTest\Exceptions\VoltTestException;
 use VoltTest\Load\Load;
 use VoltTest\ProcessManager;
-use VoltTest\TestResult;
+use VoltTest\Result;
 use VoltTest\VoltTest;
 
 class VoltTestCloudTest extends TestCase
@@ -113,9 +113,9 @@ class VoltTestCloudTest extends TestCase
             ->get('http://example.com')
             ->checkStatus(200, name: 'success');
 
-        $result = $this->voltTest->run(false);
+        $result = $this->voltTest->run();
 
-        $this->assertInstanceOf(TestResult::class, $result);
+        $this->assertInstanceOf(Result::class, $result);
     }
 
     public function testRunCloudAddsCloudFieldsToConfig(): void
@@ -141,7 +141,7 @@ class VoltTestCloudTest extends TestCase
             ->get('http://example.com')
             ->checkStatus(200, name: 'success');
 
-        $this->voltTest->run(false);
+        $this->voltTest->run();
 
         $this->assertTrue($capturedConfig['cloud']);
         $this->assertEquals('vt_test_key_123', $capturedConfig['api_key']);
@@ -164,7 +164,7 @@ class VoltTestCloudTest extends TestCase
             ->get('http://example.com')
             ->checkStatus(200, name: 'success');
 
-        $result = $this->voltTest->run(false);
+        $result = $this->voltTest->run();
 
         $this->assertInstanceOf(CloudRun::class, $result);
         $this->assertEquals('run-abc', $result->getRunId());
@@ -192,7 +192,7 @@ class VoltTestCloudTest extends TestCase
         $this->expectException(RunFailedException::class);
         $this->expectExceptionMessage('Cloud run failed');
 
-        $this->voltTest->run(false);
+        $this->voltTest->run();
     }
 
     public function testRunCloudParsesFailedStatusWithErrorMessage(): void
@@ -219,7 +219,7 @@ class VoltTestCloudTest extends TestCase
         $this->expectException(RunFailedException::class);
         $this->expectExceptionMessage('Cloud run failed: Target unreachable');
 
-        $this->voltTest->run(false);
+        $this->voltTest->run();
     }
 
     public function testRunCloudParsesStoppedStatus(): void
@@ -241,7 +241,7 @@ class VoltTestCloudTest extends TestCase
         $this->expectException(RunFailedException::class);
         $this->expectExceptionMessage('Cloud run was stopped');
 
-        $this->voltTest->run(false);
+        $this->voltTest->run();
     }
 
     public function testRunCloudAuthenticationError(): void
@@ -263,7 +263,7 @@ class VoltTestCloudTest extends TestCase
         $this->expectException(AuthenticationException::class);
         $this->expectExceptionMessage('Invalid API key');
 
-        $this->voltTest->run(false);
+        $this->voltTest->run();
     }
 
     public function testRunCloudPlanLimitError(): void
@@ -284,7 +284,7 @@ class VoltTestCloudTest extends TestCase
 
         $this->expectException(PlanLimitException::class);
 
-        $this->voltTest->run(false);
+        $this->voltTest->run();
     }
 
     public function testRunCloudConnectionError(): void
@@ -305,7 +305,7 @@ class VoltTestCloudTest extends TestCase
 
         $this->expectException(CloudConnectionException::class);
 
-        $this->voltTest->run(false);
+        $this->voltTest->run();
     }
 
     public function testRunCloudTimeoutError(): void
@@ -326,7 +326,7 @@ class VoltTestCloudTest extends TestCase
 
         $this->expectException(CloudTimeoutException::class);
 
-        $this->voltTest->run(false);
+        $this->voltTest->run();
     }
 
     public function testRunCloudMalformedOutput(): void
@@ -348,7 +348,7 @@ class VoltTestCloudTest extends TestCase
         $this->expectException(CloudException::class);
         $this->expectExceptionMessage('Failed to parse cloud result');
 
-        $this->voltTest->run(false);
+        $this->voltTest->run();
     }
 
     public function testRunCloudConflictUpdateReInvokesWithExistingTestId(): void
@@ -391,7 +391,7 @@ class VoltTestCloudTest extends TestCase
             ->get('http://example.com')
             ->checkStatus(200, name: 'success');
 
-        $result = $this->voltTest->run(false);
+        $result = $this->voltTest->run();
 
         $this->assertInstanceOf(\VoltTest\CloudRun::class, $result);
         $this->assertArrayNotHasKey('existing_test_id', $capturedConfigs[0]);
@@ -437,7 +437,7 @@ class VoltTestCloudTest extends TestCase
             ->get('http://example.com')
             ->checkStatus(200, name: 'success');
 
-        $result = $this->voltTest->run(false);
+        $result = $this->voltTest->run();
 
         $this->assertInstanceOf(\VoltTest\CloudRun::class, $result);
         $this->assertArrayNotHasKey('existing_test_id', $capturedConfigs[1]);
@@ -462,9 +462,9 @@ class VoltTestCloudTest extends TestCase
             ->get('http://example.com')
             ->checkStatus(200, name: 'success');
 
-        $result = $this->voltTest->run(false);
+        $result = $this->voltTest->run();
 
-        $this->assertInstanceOf(\VoltTest\TestResult::class, $result);
+        $this->assertInstanceOf(\VoltTest\Result::class, $result);
     }
 
     public function testSetOnConflictPromptReturnsSelf(): void
@@ -512,7 +512,7 @@ class VoltTestCloudTest extends TestCase
             ->get('http://example.com')
             ->checkStatus(200, name: 'success');
 
-        $result = $this->voltTest->run(false);
+        $result = $this->voltTest->run();
 
         $this->assertNull($result);
     }
@@ -544,32 +544,18 @@ class VoltTestCloudTest extends TestCase
             ->get('http://example.com')
             ->checkStatus(200, name: 'success');
 
-        $result = $this->voltTest->run(false);
+        $result = $this->voltTest->run();
 
         $this->assertNull($result);
     }
 
-    private function getSampleOutput(): string
+    private function getSampleOutput(): Result
     {
-        return <<<'EOT'
-Test Metrics Summary:
-===================
-Duration:     1.5s
-Total Reqs:   10
-Success Rate: 100.00%
-Req/sec:      6.67
-Success Requests: 10
-Failed Requests: 0
+        $result = Result::fromEngineOutput('{"passed":true,"status":"completed"}' . "
+");
+        $this->assertNotNull($result);
 
-Response Time:
-------------
-Min:    50ms
-Max:    200ms
-Avg:    100ms
-Median: 95ms
-P95:    180ms
-P99:    195ms
-EOT;
+        return $result;
     }
 
     private function setPrivateProperty(object $object, string $propertyName, mixed $value): void
