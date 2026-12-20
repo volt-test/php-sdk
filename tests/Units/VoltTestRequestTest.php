@@ -173,18 +173,6 @@ class VoltTestRequestTest extends TestCase
         $this->assertSame(0, $processManager->engineVersionReads());
     }
 
-    public function testCloudPayloadUsesTheSameEncoder(): void
-    {
-        ini_set('serialize_precision', '17');
-        $test = $this->testWithPath('https://shop.example.com')->cloud('vt_test');
-        $processManager = $this->inject($test, '{"run_id":"r","test_id":"t","status":"completed"}');
-
-        $test->run();
-
-        $this->assertStringContainsString('"price": 19.9,', $processManager->getWrittenInput());
-        $this->assertStringContainsString('"whole": 10.0,', $processManager->getWrittenInput());
-    }
-
     private function testWithPath(?string $target = null): VoltTest
     {
         $test = VoltTest::create('T');

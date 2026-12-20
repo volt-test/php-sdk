@@ -5,7 +5,6 @@ namespace Tests\Units;
 use PHPUnit\Framework\TestCase;
 use Symfony\Component\Process\Process;
 use Tests\Support\TestableProcessManager;
-use VoltTest\Engine;
 use VoltTest\Exceptions\ConfigException;
 use VoltTest\Exceptions\EngineException;
 use VoltTest\Exceptions\ErrorHandler;
@@ -14,8 +13,8 @@ use VoltTest\Result\Result;
 use VoltTest\VoltTest;
 
 /**
- * How the SDK starts the engine: the version check, the process environment, a refused
- * definition and the cloud refusal.
+ * How the SDK starts the engine: the version check, the process environment and a refused
+ * definition.
  */
 class EngineProcessTest extends TestCase
 {
@@ -356,27 +355,6 @@ class EngineProcessTest extends TestCase
         );
 
         $this->assertSame('2.0', $this->runPayload($test)['schema_version']);
-    }
-
-    // --- cloud ---
-
-    public function testCloudRunIsRefusedBeforeAnyProcessStarts(): void
-    {
-        $this->expectException(ConfigException::class);
-        $this->expectExceptionMessage("Cloud runs aren't available in SDK 2.x yet");
-
-        (new ProcessManager('/nonexistent/volt-test'))->executeCloud([]);
-    }
-
-    public function testCloudRunFromTheBuilderIsRefused(): void
-    {
-        $test = VoltTest::create('T')->engine(Engine::at('/nonexistent/volt-test'))->cloud('vt_key');
-        $test->scenario('Browse')->step('Home')->get('https://example.com/');
-
-        $this->expectException(ConfigException::class);
-        $this->expectExceptionMessage("Cloud runs aren't available in SDK 2.x yet");
-
-        $test->run();
     }
 
     // --- helpers ---

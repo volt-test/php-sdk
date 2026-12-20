@@ -93,21 +93,6 @@ class ProcessManager
     }
 
     /**
-     * Cloud runs need the 2.0 cloud path, which SDK 2.x doesn't have yet.
-     *
-     * @param array<array-key, mixed> $config
-     *
-     * @throws ConfigException always, before any process starts
-     */
-    public function executeCloud(array $config): string
-    {
-        throw new ConfigException(
-            "Cloud runs aren't available in SDK 2.x yet. Remove cloud() to run the test locally, "
-            . 'or use SDK 1.x for cloud runs.'
-        );
-    }
-
-    /**
      * Runs the test on the engine and returns its result. The first call on an instance checks
      * that the engine can run 2.0 definitions. Writes nothing to stdout or stderr. SIGINT and
      * SIGTERM to PHP are handled as VoltTest::run() describes.

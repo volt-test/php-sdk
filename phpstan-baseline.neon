@@ -1,96 +1,6 @@
 parameters:
 	ignoreErrors:
 		-
-			message: '#^Method VoltTest\\VoltTest\:\:promptForConflict\(\) has parameter \$existingTests with no value type specified in iterable type array\.$#'
-			identifier: missingType.iterableValue
-			count: 1
-			path: src/VoltTest.php
-
-		-
-			message: '#^Method VoltTest\\VoltTest\:\:promptForConflict\(\) should return string\|null but returns mixed\.$#'
-			identifier: return.type
-			count: 4
-			path: src/VoltTest.php
-
-		-
-			message: '#^Parameter \#1 \$errorType of method VoltTest\\VoltTest\:\:throwCloudError\(\) expects string, mixed given\.$#'
-			identifier: argument.type
-			count: 1
-			path: src/VoltTest.php
-
-		-
-			message: '#^Parameter \#1 \$existingTests of method VoltTest\\VoltTest\:\:promptForConflict\(\) expects array\<array\>, mixed given\.$#'
-			identifier: argument.type
-			count: 1
-			path: src/VoltTest.php
-
-		-
-			message: '#^Parameter \#1 \$runId of class VoltTest\\CloudRun constructor expects string, mixed given\.$#'
-			identifier: argument.type
-			count: 1
-			path: src/VoltTest.php
-
-		-
-			message: '#^Parameter \#1 \$string of function substr expects string, mixed given\.$#'
-			identifier: argument.type
-			count: 1
-			path: src/VoltTest.php
-
-		-
-			message: '#^Parameter \#2 \$message of method VoltTest\\VoltTest\:\:throwCloudError\(\) expects string, mixed given\.$#'
-			identifier: argument.type
-			count: 1
-			path: src/VoltTest.php
-
-		-
-			message: '#^Parameter \#2 \$testId of class VoltTest\\CloudRun constructor expects string, mixed given\.$#'
-			identifier: argument.type
-			count: 1
-			path: src/VoltTest.php
-
-		-
-			message: '#^Parameter \#3 \$status of class VoltTest\\CloudRun constructor expects string, mixed given\.$#'
-			identifier: argument.type
-			count: 1
-			path: src/VoltTest.php
-
-		-
-			message: '#^Part \$errorMessage \(mixed\) of encapsed string cannot be cast to string\.$#'
-			identifier: encapsedStringPart.nonString
-			count: 1
-			path: src/VoltTest.php
-
-		-
-			message: '#^Part \$name \(mixed\) of encapsed string cannot be cast to string\.$#'
-			identifier: encapsedStringPart.nonString
-			count: 1
-			path: src/VoltTest.php
-
-		-
-			message: '#^Part \$runId \(mixed\) of encapsed string cannot be cast to string\.$#'
-			identifier: encapsedStringPart.nonString
-			count: 2
-			path: src/VoltTest.php
-
-		-
-			message: '#^Part \$updated \(mixed\) of encapsed string cannot be cast to string\.$#'
-			identifier: encapsedStringPart.nonString
-			count: 1
-			path: src/VoltTest.php
-
-		-
-			message: '#^Part \$url \(mixed\) of encapsed string cannot be cast to string\.$#'
-			identifier: encapsedStringPart.nonString
-			count: 1
-			path: src/VoltTest.php
-
-		-
-			message: '#^Part \$vus \(mixed\) of encapsed string cannot be cast to string\.$#'
-			identifier: encapsedStringPart.nonString
-			count: 1
-			path: src/VoltTest.php
-
-		-
 			message: '#^Cannot access offset ''body'' on mixed\.$#'
 			identifier: offsetAccess.nonOffsetAccessible
 			count: 1
@@ -155,18 +65,6 @@ parameters:
 			identifier: argument.type
 			count: 1
 			path: tests/Units/StepTest.php
-
-		-
-			message: '#^Cannot access offset ''id'' on mixed\.$#'
-			identifier: offsetAccess.nonOffsetAccessible
-			count: 1
-			path: tests/Units/VoltTestCloudTest.php
-
-		-
-			message: '#^Offset ''cloud'' might not exist on array\|null\.$#'
-			identifier: offsetAccess.notFound
-			count: 1
-			path: tests/Units/VoltTestCloudTest.php
 
 		-
 			message: '#^Method Tests\\Units\\VoltTestTest\:\:getPrivateProperty\(\) has no return type specified\.$#'

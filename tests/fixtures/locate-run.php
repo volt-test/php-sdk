@@ -9,7 +9,6 @@
 
 use VoltTest\Load\Load;
 use VoltTest\Platform;
-use VoltTest\Result\Result;
 use VoltTest\VoltTest;
 
 $argv = is_array($_SERVER['argv'] ?? null) ? array_map(static fn (mixed $a): string => is_string($a) ? $a : '', $_SERVER['argv']) : [];
@@ -28,6 +27,6 @@ $test->load(Load::constant(virtualUsers: 1, duration: '1s'));
 $test->scenario('Browse')->step('Home')->get($url)->thinkTime('20ms');
 
 $result = $test->run();
-if (! $result instanceof Result || ! $result->passed()) {
+if (! $result->passed()) {
     exit(3);
 }

@@ -2,16 +2,10 @@
 
 namespace VoltTest;
 
-use VoltTest\Exceptions\AuthenticationException;
-use VoltTest\Exceptions\CloudConnectionException;
-use VoltTest\Exceptions\CloudException;
-use VoltTest\Exceptions\CloudTimeoutException;
 use VoltTest\Exceptions\ConfigException;
 use VoltTest\Exceptions\EngineException;
 use VoltTest\Exceptions\EngineInstallException;
 use VoltTest\Exceptions\ErrorHandler;
-use VoltTest\Exceptions\PlanLimitException;
-use VoltTest\Exceptions\RunFailedException;
 use VoltTest\Exceptions\RunStoppedException;
 use VoltTest\Exceptions\VoltTestException;
 use VoltTest\Load\Load;
@@ -38,13 +32,6 @@ class VoltTest
     private ?ProcessManager $processManager = null;
 
     private ?Engine $engine = null;
-
-    private ?string $cloudApiKey = null;
-
-    private int $cloudTimeout = 1800;
-
-    /** @var callable|null */
-    private $onConflictPrompt = null;
 
     private function __construct(string $name, string $description)
     {
@@ -291,47 +278,6 @@ class VoltTest
     }
 
     /**
-     * Enable cloud execution mode.
-     *
-     * @param string $apiKey Your VoltTest API key (starts with "vt_")
-     * @return $this
-     * @throws VoltTestException
-     */
-    public function cloud(string $apiKey): self
-    {
-        if (empty($apiKey)) {
-            throw new VoltTestException('API key is required. Create one at https://app.volt-test.com/settings');
-        }
-
-        if (! str_starts_with($apiKey, 'vt_')) {
-            throw new VoltTestException('API key must start with "vt_"');
-        }
-
-        $this->cloudApiKey = $apiKey;
-
-        return $this;
-    }
-
-    /**
-     * Set the cloud execution timeout in seconds (default: 1800 = 30 minutes).
-     *
-     * @return $this
-     */
-    public function setCloudTimeout(int $seconds): self
-    {
-        $this->cloudTimeout = max(60, $seconds);
-
-        return $this;
-    }
-
-    public function setOnConflictPrompt(callable $callback): self
-    {
-        $this->onConflictPrompt = $callback;
-
-        return $this;
-    }
-
-    /**
      * Adds a scenario. Give every scenario a weight, or none: with no weights, each scenario
      * is equally likely. Names must be unique within the test.
      *
@@ -436,16 +382,12 @@ class VoltTest
      * another version: it downloads it, checks its SHA-256 and prints nothing. An engine from
      * VOLTTEST_BINARY or PATH that can't run 2.0 definitions fails the run, naming where it was found.
      *
-     * Cloud runs aren't available in SDK 2.x yet: after cloud(), run() throws. When the engine
-     * comes from Composer's bin directory and none is installed, it is still downloaded before that.
-     *
      * Example: $result = $test->run(fn (Progress $p) => printf("%s  users: %d\n", $p->elapsed, $p->activeVirtualUsers));
      *
      * @param (callable(Progress): void)|null $onProgress
      *
      * @throws ConfigException when the test is invalid, VOLTTEST_BINARY is not an executable file,
-     *                         the engine is missing, can't be started or can't run 2.0 definitions,
-     *                         or cloud() was called
+     *                         or the engine is missing, can't be started or can't run 2.0 definitions
      * @throws EngineException when the engine could not run the test, e.g. it refused the
      *                         definition; the message is the engine's
      * @throws RunStoppedException when a signal stopped the run, or PHP got one during it; result()
@@ -454,7 +396,7 @@ class VoltTest
      *                                 unsupported, the download or its SHA-256 check fails, or the
      *                                 binary can't be written
      */
-    public function run(?callable $onProgress = null): Result|CloudRun|null
+    public function run(?callable $onProgress = null): Result
     {
         // Built first, so an invalid test fails before the engine is looked up or started.
         $config = $this->runPayload();
@@ -462,142 +404,12 @@ class VoltTest
             [$binaryPath, $foundIn] = ($this->engine ?? Engine::locate())->resolve();
             $this->processManager = new ProcessManager($binaryPath, $foundIn);
         }
-        $processManager = $this->processManager;
 
-        if ($this->cloudApiKey !== null) {
-            $output = $processManager->executeCloud($config);
-
-            $data = json_decode($output, true);
-            if (is_array($data) && isset($data['conflict']) && $data['conflict'] === true) {
-                $existingTests = $data['existing_tests'] ?? [];
-                $decision = $this->promptForConflict($existingTests);
-
-                if ($decision === 'cancel') {
-                    return null;
-                }
-
-                if ($decision !== null) {
-                    $config['existing_test_id'] = $decision;
-                } else {
-                    $config['skip_lookup'] = true;
-                }
-
-                $output = $processManager->executeCloud($config);
-            }
-
-            return $this->parseCloudResult($output);
-        }
-
-        return $processManager->execute($config, $onProgress);
+        return $this->processManager->execute($config, $onProgress);
     }
 
     /**
-     * @param array[] $existingTests
-     * @return string|null Test ID to update, or null to create new
-     */
-    private function promptForConflict(array $existingTests): ?string
-    {
-        if (empty($existingTests)) {
-            return null;
-        }
-
-        if ($this->onConflictPrompt !== null) {
-            return ($this->onConflictPrompt)($existingTests);
-        }
-
-        if (function_exists('posix_isatty') && posix_isatty(STDIN)) {
-            $count = count($existingTests);
-            $name = $existingTests[0]['name'] ?? 'Unknown';
-            echo "\n{$count} test(s) named '{$name}' already exist:\n";
-
-            foreach ($existingTests as $i => $test) {
-                $num = $i + 1;
-                $id = substr($test['id'] ?? '', 0, 8);
-                $url = $test['target_url'] ?? 'N/A';
-                $vus = $test['virtual_users'] ?? '?';
-                $updated = $test['updated_at'] ?? '';
-                echo "  [{$num}] ID: {$id}...  Target: {$url}  VUs: {$vus}  Updated: {$updated}\n";
-            }
-
-            $createOption = $count + 1;
-            $cancelOption = $count + 2;
-            echo "  [{$createOption}] Create new test\n";
-            echo "  [{$cancelOption}] Cancel\n";
-
-            while (true) {
-                echo "Choice [1]: ";
-                $input = trim((string) fgets(STDIN));
-
-                if ($input === '') {
-                    return $existingTests[0]['id'] ?? null;
-                }
-
-                $choice = (int) $input;
-                if ($choice >= 1 && $choice <= $count) {
-                    return $existingTests[$choice - 1]['id'] ?? null;
-                }
-                if ($choice === $createOption) {
-                    return null;
-                }
-                if ($choice === $cancelOption) {
-                    return 'cancel';
-                }
-
-                echo "  Invalid choice. Please enter a number between 1 and {$cancelOption}.\n";
-            }
-        }
-
-        // Non-interactive: default to updating the most recent
-        return $existingTests[0]['id'] ?? null;
-    }
-
-    private function parseCloudResult(string $output): CloudRun
-    {
-        $data = json_decode($output, true);
-
-        if (! is_array($data)) {
-            throw new CloudException('Failed to parse cloud result: ' . $output);
-        }
-
-        if (isset($data['error']) && $data['error'] === true) {
-            $this->throwCloudError($data['error_type'] ?? 'cloud_error', $data['message'] ?? 'Unknown error');
-        }
-
-        $status = $data['status'] ?? 'unknown';
-        $runId = $data['run_id'] ?? '';
-        $testId = $data['test_id'] ?? '';
-        $errorMessage = $data['error_message'] ?? '';
-
-        if ($status === 'failed') {
-            $msg = 'Cloud run failed';
-            if ($errorMessage !== '') {
-                $msg .= ": {$errorMessage}";
-            }
-
-            throw new RunFailedException("{$msg}. Run ID: {$runId}");
-        }
-
-        if ($status === 'stopped') {
-            throw new RunFailedException("Cloud run was stopped. Run ID: {$runId}");
-        }
-
-        return new CloudRun($runId, $testId, $status);
-    }
-
-    private function throwCloudError(string $errorType, string $message): void
-    {
-        match ($errorType) {
-            'authentication' => throw new AuthenticationException($message),
-            'plan_limit' => throw new PlanLimitException($message),
-            'connection' => throw new CloudConnectionException($message),
-            'timeout' => throw new CloudTimeoutException($message),
-            default => throw new CloudException($message),
-        };
-    }
-
-    /**
-     * The stdin payload of a run: the definition with the target defaults the engine needs,
-     * plus the cloud keys of a cloud run.
+     * The stdin payload of a run: the definition with the target defaults the engine needs.
      *
      * @return array<string, mixed>
      *
@@ -606,15 +418,7 @@ class VoltTest
      */
     private function runPayload(): array
     {
-        $payload = $this->withScenarios($this->config->toRunArray(), forRun: true);
-
-        if ($this->cloudApiKey !== null) {
-            $payload['cloud'] = true;
-            $payload['api_key'] = $this->cloudApiKey;
-            $payload['cloud_timeout'] = $this->cloudTimeout;
-        }
-
-        return $payload;
+        return $this->withScenarios($this->config->toRunArray(), forRun: true);
     }
 
     /**
