@@ -28,6 +28,7 @@ class LocalServerTest extends TestCase
 
     public function testStartFailsWhenASilentProcessHoldsThePort(): void
     {
+        $this->skipWhereABoundPortCanBeBoundAgain();
         // Accepts TCP connections but never answers.
         $stranger = stream_socket_server('tcp://127.0.0.1:0');
         $this->assertNotFalse($stranger);
@@ -47,6 +48,7 @@ class LocalServerTest extends TestCase
 
     public function testStartFailsWhenAnotherFixtureServerHoldsThePort(): void
     {
+        $this->skipWhereABoundPortCanBeBoundAgain();
         // Answers exactly like our fixture, so only the start line in our own
         // log can tell the two servers apart.
         $stranger = new LocalServer();
@@ -108,6 +110,13 @@ class LocalServerTest extends TestCase
         $this->expectExceptionMessage('call start() first');
 
         (new LocalServer())->url();
+    }
+
+    private function skipWhereABoundPortCanBeBoundAgain(): void
+    {
+        if (PHP_OS_FAMILY === 'Windows') {
+            $this->markTestSkipped('Windows lets php -S bind a port another socket holds (SO_REUSEADDR), so there is no "Address already in use" to detect');
+        }
     }
 
     private function startError(LocalServer $server, int $port): ?RuntimeException
