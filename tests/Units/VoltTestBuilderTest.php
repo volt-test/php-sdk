@@ -406,26 +406,6 @@ class VoltTestBuilderTest extends TestCase
         VoltTest::create('T')->setName($name);
     }
 
-    public function testStepRefusesDuplicateNameInOneScenario(): void
-    {
-        $scenario = VoltTest::create('T')->scenario('Browse');
-        $scenario->step('Home')->get('https://example.com/');
-
-        $this->expectException(ConfigException::class);
-        $this->expectExceptionMessage("scenario 'Browse': step name 'Home' is already used");
-
-        $scenario->step('Home');
-    }
-
-    public function testSameStepNameInTwoScenariosIsFine(): void
-    {
-        $test = VoltTest::create('T');
-        $test->scenario('Browse')->step('Home')->get('https://example.com/');
-        $test->scenario('Buy')->step('Home')->get('https://example.com/');
-
-        $this->assertCount(2, $this->scenarios($test->toArray()));
-    }
-
     public function testScenarioRefusesDuplicateName(): void
     {
         $test = VoltTest::create('T');

@@ -794,7 +794,8 @@ class VoltTest
             }
             if (isset($seen[$name])) {
                 throw new ConfigException(sprintf(
-                    "fromJson(): scenario name '%s' is already used; scenario names must be unique",
+                    "fromJson(): %s.name '%s' is already used; scenario names must be unique",
+                    $path,
                     $name
                 ));
             }

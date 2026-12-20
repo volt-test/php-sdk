@@ -51,9 +51,8 @@ final class Scenario
     public function step(string $name): Step
     {
         if (isset($this->stepNames[$name])) {
-            throw new ConfigException(sprintf(
-                "scenario '%s': step name '%s' is already used; step names must be unique within a scenario",
-                $this->name,
+            throw new ConfigException($this->prefix() . sprintf(
+                "step name '%s' is already used; step names must be unique within a scenario",
                 $name
             ));
         }

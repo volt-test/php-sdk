@@ -531,6 +531,29 @@ class ScenarioTest extends TestCase
         $this->assertCount(1, $this->steps($this->scenario->toArray()));
     }
 
+    // --- step names ---
+
+    public function testStepRefusesDuplicateNameInOneScenario(): void
+    {
+        $this->scenario->step('Home')->get('https://example.com/');
+
+        $this->expectException(ConfigException::class);
+        $this->expectExceptionMessage("scenario 'Buyer': step name 'Home' is already used; step names must be unique within a scenario");
+
+        $this->scenario->step('Home');
+    }
+
+    public function testSameStepNameInTwoScenariosIsFine(): void
+    {
+        $test = VoltTest::create('T');
+        $test->scenario('Browse')->step('Home')->get('https://example.com/');
+        $test->scenario('Buy')->step('Home')->get('https://example.com/');
+
+        $scenarios = $test->toArray()['scenarios'];
+        $this->assertIsArray($scenarios);
+        $this->assertCount(2, $scenarios);
+    }
+
     // --- helpers ---
 
     /**

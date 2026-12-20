@@ -57,7 +57,7 @@ class VoltTestFromJsonTest extends TestCase
     public function testFromJsonRefusesDuplicateScenarioNames(): void
     {
         $this->expectException(ConfigException::class);
-        $this->expectExceptionMessage("scenario name 'Browse' is already used; scenario names must be unique");
+        $this->expectExceptionMessage("fromJson(): scenarios[1].name 'Browse' is already used; scenario names must be unique");
 
         VoltTest::fromJson((string) json_encode([
             'schema_version' => '2.0',
