@@ -282,7 +282,7 @@ class ProcessManagerTest extends TestCase
 
         $this->assertCount(2, $windows);
         [$first, $second] = $windows;
-        $this->assertSame(710, $first->elapsed->toMilliseconds());
+        $this->assertSame(710.0, $first->elapsed->toMilliseconds());
         $this->assertSame(2, $first->activeVirtualUsers);
         $this->assertSame(30, $first->requests);
         $this->assertSame(3, $first->failedRequests);
@@ -290,7 +290,7 @@ class ProcessManagerTest extends TestCase
         $this->assertSame(10.0, $first->errorRate);
         $this->assertSame([51.487, 53.215, 60.0], [$first->p50, $first->p95, $first->p99]);
         $this->assertSame('load', $first->phase);
-        $this->assertSame(1710, $second->elapsed->toMilliseconds());
+        $this->assertSame(1710.0, $second->elapsed->toMilliseconds());
         $this->assertSame('grace', $second->phase);
         $this->assertSame(0.0, $second->rps);
         $this->assertNull($second->p95);
@@ -306,7 +306,7 @@ class ProcessManagerTest extends TestCase
 
         $elapsed = array_map(fn (Progress $p) => $p->elapsed->toMilliseconds(), $this->runWithProgress());
 
-        $this->assertSame([710, 1899, 2210], $elapsed);
+        $this->assertSame([710.0, 1899.0, 2210.0], $elapsed);
     }
 
     public function testElapsedIsNeverNegative(): void
@@ -318,7 +318,7 @@ class ProcessManagerTest extends TestCase
         $windows = $this->runWithProgress();
 
         $this->assertCount(1, $windows);
-        $this->assertSame(0, $windows[0]->elapsed->toMilliseconds());
+        $this->assertSame(0.0, $windows[0]->elapsed->toMilliseconds());
     }
 
     public function testElapsedFallsBackToTheStartedTimeWhenTheFirstWindowStartIsUnreadable(): void
@@ -332,7 +332,7 @@ class ProcessManagerTest extends TestCase
         $windows = $this->runWithProgress();
 
         $this->assertCount(1, $windows);
-        $this->assertSame(2000, $windows[0]->elapsed->toMilliseconds());
+        $this->assertSame(2000.0, $windows[0]->elapsed->toMilliseconds());
     }
 
     /**
@@ -389,7 +389,7 @@ class ProcessManagerTest extends TestCase
         $windows = $this->runWithProgress();
 
         $this->assertCount(1, $windows);
-        $this->assertSame(1000, $windows[0]->elapsed->toMilliseconds());
+        $this->assertSame(1000.0, $windows[0]->elapsed->toMilliseconds());
     }
 
     public function testLastWindowWithoutNewlineIsDispatched(): void
@@ -417,10 +417,10 @@ class ProcessManagerTest extends TestCase
         $windows = $this->runWithProgress();
 
         $this->assertCount(2, $windows);
-        $this->assertSame(832, $windows[0]->elapsed->toMilliseconds());
+        $this->assertSame(832.0, $windows[0]->elapsed->toMilliseconds());
         $this->assertSame(2, $windows[0]->activeVirtualUsers);
         $this->assertSame(53.215, $windows[0]->p95);
-        $this->assertSame(1021, $windows[1]->elapsed->toMilliseconds());
+        $this->assertSame(1021.0, $windows[1]->elapsed->toMilliseconds());
         $this->assertSame(8, $windows[1]->requests);
     }
 

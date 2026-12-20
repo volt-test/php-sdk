@@ -39,7 +39,7 @@ class ProgressStreamTest extends TestCase
 
         $progress = $stream->takeProgress();
 
-        $this->assertSame([20, 5020, 5020], array_map(fn ($p) => $p->elapsed->toMilliseconds(), $progress));
+        $this->assertSame([20.0, 5020.0, 5020.0], array_map(fn ($p) => $p->elapsed->toMilliseconds(), $progress));
         $this->assertSame([0, 2, 0], array_map(fn ($p) => $p->activeVirtualUsers, $progress));
         $this->assertSame(['load', 'load', 'grace'], array_map(fn ($p) => $p->phase, $progress));
         $this->assertSame([0, 88, 0], array_map(fn ($p) => $p->requests, $progress));

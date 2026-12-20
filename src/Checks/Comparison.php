@@ -105,7 +105,7 @@ final class Comparison
         [$word, $value] = self::pick($method, $words);
         if ($value instanceof Duration) {
             // Duration's own text has forms like 1s500ms, which a comparison can't take.
-            $value = $value->toMilliseconds() . 'ms';
+            $value = $value->toMillisecondsText();
         } else {
             self::checkText($method, $word, $value, '500ms');
             $lower = strtolower($value);
