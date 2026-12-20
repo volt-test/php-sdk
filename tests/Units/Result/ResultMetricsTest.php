@@ -252,10 +252,93 @@ class ResultMetricsTest extends TestCase
         $plain = self::fromDocument($document);
         $extended = self::fromDocument($withUnknown);
 
-        $this->assertEquals($plain->summary, $extended->summary);
-        $this->assertEquals($plain->scenarios, $extended->scenarios);
+        // Everything but the percentile maps is unchanged.
+        $plainMaps = [];
+        $extendedMaps = [];
+        $this->assertSame(
+            self::withoutPercentileMaps([$plain->summary, $plain->scenarios], $plainMaps),
+            self::withoutPercentileMaps([$extended->summary, $extended->scenarios], $extendedMaps)
+        );
         $this->assertEquals($plain->duration, $extended->duration);
-        $this->assertSame(['p50', 'p75', 'p90', 'p95', 'p99', 'p99.9'], array_keys($extended->summary->percentiles));
+        $this->assertEquals($plain->thresholds, $extended->thresholds);
+        $this->assertEquals($plain->checks, $extended->checks);
+        $this->assertEquals($plain->errors, $extended->errors);
+
+        // Each map read from a "percentiles" object gains the unknown numbers, in JSON order.
+        $unknown = ['p99.99' => 7_000_000, 'future_number' => 1_500_000, 'iterations_due' => 9_000_000];
+        $this->assertCount(count($plainMaps), $extendedMaps);
+        $changed = 0;
+        foreach ($plainMaps as $i => $map) {
+            if ($extendedMaps[$i] !== $map) {
+                $this->assertSame($map + $unknown, $extendedMaps[$i]);
+                $changed++;
+            }
+        }
+        // The summary, both steps and the waiting phase of each: iteration_duration is not typed.
+        $this->assertSame(6, $changed);
+        $this->assertSame(
+            ['p50', 'p75', 'p90', 'p95', 'p99', 'p99.9', 'p99.99', 'future_number', 'iterations_due'],
+            array_keys($extended->summary->percentiles)
+        );
+    }
+
+    public function testUnknownKeysInAbortReasonChangeNothing(): void
+    {
+        $document = self::sampleDocument('aborted');
+        $withUnknown = self::addUnknownKeys($document);
+        $this->assertIsArray($withUnknown);
+
+        $plain = self::fromDocument($document);
+        $extended = self::fromDocument($withUnknown);
+
+        $this->assertCount(1, $extended->abortThresholds);
+        $this->assertEquals($plain->abortThresholds, $extended->abortThresholds);
+        $this->assertSame($plain->abortReason, $extended->abortReason);
+    }
+
+    /**
+     * @param array<string, mixed> $percentiles
+     * @param list<string> $keys
+     */
+    #[DataProvider('percentileObjects')]
+    public function testPercentileMapKeepsEveryDurationInJsonOrder(array $percentiles, array $keys, ?int $p95): void
+    {
+        $result = self::fromDocument(self::document(
+            summary: ['percentiles' => $percentiles, 'timings' => ['waiting' => ['percentiles' => $percentiles]]],
+            steps: [['step_name' => 'P', 'percentiles' => $percentiles]],
+        ));
+        $step = $result->scenario('S')->step('P');
+        $waiting = $result->summary->timing?->waiting;
+        $this->assertNotNull($waiting);
+
+        foreach (['summary' => $result->summary->percentiles, 'step' => $step->percentiles, 'waiting' => $waiting->percentiles] as $level => $map) {
+            $this->assertSame($keys, array_keys($map), $level);
+        }
+        $this->assertSame($p95, $result->summary->p95?->toNanoseconds());
+        $this->assertSame($p95, $step->p95?->toNanoseconds());
+    }
+
+    /**
+     * @return array<string, array{array<string, mixed>, list<string>, int|null}>
+     */
+    public static function percentileObjects(): array
+    {
+        return [
+            'p99.99 is kept' => [['p50' => 1, 'p95' => 2, 'p99.99' => 7.5], ['p50', 'p95', 'p99.99'], 2_000_000],
+            'in JSON order' => [['p99.99' => 7, 'p50' => 1], ['p99.99', 'p50'], null],
+            'max is not a percentile' => [['p50' => 1, 'max' => 9, 'p99' => 3], ['p50', 'p99'], null],
+            'a non-number is dropped' => [['p50' => 1, 'p99.99' => '7', 'p42' => true, 'p43' => null, 'p44' => [1], 'p45' => ['a' => 1]], ['p50'], null],
+            'a negative or too long value is dropped' => [['p50' => -1, 'p99.99' => 1e300, 'p95' => 2], ['p95'], 2_000_000],
+        ];
+    }
+
+    public function testAllDigitPercentileKeyIsDropped(): void
+    {
+        // json_decode() turns the key "95" into the integer 95; the maps are keyed by strings.
+        $summary = self::fromJson('{"passed":true,"status":"completed","summary":{"percentiles":{"95":2,"p50":1}}}')->summary;
+
+        $this->assertSame(['p50'], array_keys($summary->percentiles));
+        $this->assertNull($summary->p95);
     }
 
     /**
@@ -359,6 +442,32 @@ class ResultMetricsTest extends TestCase
         ];
     }
 
+    /**
+     * @param \Closure(Result): mixed $read
+     */
+    #[DataProvider('infiniteNumbers')]
+    public function testInfiniteNumberGivesTheDefault(string $json, \Closure $read, mixed $default): void
+    {
+        // 1e999 is a valid JSON number that json_decode() makes INF.
+        $this->assertSame($default, $read(self::fromJson($json)));
+    }
+
+    /**
+     * @return array<string, array{0: string, 1: \Closure(Result): mixed, 2: mixed}>
+     */
+    public static function infiniteNumbers(): array
+    {
+        $step = static fn (string $field): string => '{"passed":true,"status":"completed","scenario_stats":[{"scenario_name":"S","steps":[{"step_name":"T",' . $field . '}]}]}';
+
+        return [
+            'summary.requests_per_second 1e999' => ['{"passed":true,"status":"completed","summary":{"requests_per_second":1e999}}', fn (Result $r) => $r->summary->rps, 0.0],
+            'summary.requests_per_second -1e999' => ['{"passed":true,"status":"completed","summary":{"requests_per_second":-1e999}}', fn (Result $r) => $r->summary->rps, 0.0],
+            'summary.error_rate 1e999' => ['{"passed":true,"status":"completed","summary":{"error_rate":1e999}}', fn (Result $r) => $r->summary->errorRate, 0.0],
+            'step.requests_per_second 1e999' => [$step('"requests_per_second":1e999'), fn (Result $r) => $r->scenarios[0]->steps[0]->rps, 0.0],
+            'step.http2_rate 1e999' => [$step('"http2_rate":1e999'), fn (Result $r) => $r->scenarios[0]->steps[0]->http2Rate, null],
+        ];
+    }
+
     public function testMissingSummaryScenariosAndSteps(): void
     {
         $result = self::fromJson('{"passed":true,"status":"completed"}');
@@ -392,7 +501,8 @@ class ResultMetricsTest extends TestCase
 
         $this->assertSame(0, $result->summary->requests);
         $this->assertNull($result->summary->p95);
-        $this->assertSame(['p50'], array_keys($result->summary->percentiles));
+        // Passed through as written; only the typed p95 is read by name.
+        $this->assertSame(['P95', 'p50'], array_keys($result->summary->percentiles));
         $this->assertSame([], $result->scenarios);
     }
 
@@ -599,6 +709,37 @@ class ResultMetricsTest extends TestCase
             'future_null' => null,
             'iterations_due' => 9,
         ];
+    }
+
+    /**
+     * $value as arrays and nanoseconds, with each "percentiles" map moved to $maps in traversal
+     * order and replaced by a marker, so the rest can be compared.
+     *
+     * @param list<array<array-key, int|null>> $maps
+     */
+    private static function withoutPercentileMaps(mixed $value, array &$maps): mixed
+    {
+        if ($value instanceof \VoltTest\Duration) {
+            return $value->toNanoseconds();
+        }
+        if (is_object($value)) {
+            $value = (array) $value;
+        }
+        if (! is_array($value)) {
+            return $value;
+        }
+        $plain = [];
+        foreach ($value as $key => $item) {
+            if ($key === 'percentiles' && is_array($item)) {
+                $maps[] = array_map(static fn (mixed $d): ?int => $d instanceof \VoltTest\Duration ? $d->toNanoseconds() : null, $item);
+                $plain[$key] = 'map';
+
+                continue;
+            }
+            $plain[$key] = self::withoutPercentileMaps($item, $maps);
+        }
+
+        return $plain;
     }
 
     /**
