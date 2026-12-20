@@ -51,7 +51,8 @@ class EngineLocateTest extends TestCase
     {
         $this->previousVendorDirEnv = getenv('COMPOSER_VENDOR_DIR');
         $this->previousCwd = getcwd();
-        // Resolved, because locate() returns VOLTTEST_BINARY as a real path.
+        // Resolved, because locate() returns VOLTTEST_BINARY as a real path (native separators,
+        // so VOLTTEST_BINARY expectations go through realpath() too).
         $this->tempRoot = realpath(sys_get_temp_dir()) . '/volt-test-locate-test-' . bin2hex(random_bytes(6));
         if (! mkdir($this->tempRoot . '/vendor', 0755, true)) {
             throw new \RuntimeException("Could not create {$this->tempRoot}/vendor");
@@ -90,8 +91,8 @@ class EngineLocateTest extends TestCase
         $this->installComposerEngine();
         putenv('VOLTTEST_BINARY=' . $env);
 
-        $this->assertSame([$env, 'VOLTTEST_BINARY'], Engine::locate()->resolve());
-        $this->assertSame($env, Engine::locate()->binaryPath());
+        $this->assertSame([realpath($env), 'VOLTTEST_BINARY'], Engine::locate()->resolve());
+        $this->assertSame(realpath($env), Engine::locate()->binaryPath());
         $this->assertSame([], $this->downloads);
     }
 
@@ -136,7 +137,7 @@ class EngineLocateTest extends TestCase
 
         $env = $this->fakeEngine($this->dir('env'));
         putenv('VOLTTEST_BINARY=' . $env);
-        $this->assertSame([$env, 'VOLTTEST_BINARY'], $engine->resolve());
+        $this->assertSame([realpath($env), 'VOLTTEST_BINARY'], $engine->resolve());
     }
 
     public function testEngineAtIgnoresTheLookup(): void
@@ -215,7 +216,7 @@ class EngineLocateTest extends TestCase
         chdir($cwd);
         putenv('VOLTTEST_BINARY=' . self::binaryName());
 
-        $this->assertSame([$inCwd, 'VOLTTEST_BINARY'], Engine::locate()->resolve());
+        $this->assertSame([realpath($inCwd), 'VOLTTEST_BINARY'], Engine::locate()->resolve());
     }
 
     public function testBareNameVolttestBinaryRunsTheFileInTheWorkingDirectoryNotOneOnPath(): void
@@ -358,7 +359,7 @@ class EngineLocateTest extends TestCase
         $processManager->setMockEngineVersion(0, self::ENGINE_1);
 
         $this->assertSame(
-            "The engine at $env (version 1.2.0) supports schema versions 1, not 2.0." . self::ENV_FIX,
+            'The engine at ' . realpath($env) . ' (version 1.2.0) supports schema versions 1, not 2.0.' . self::ENV_FIX,
             $this->versionError($processManager)
         );
         $this->assertFalse($processManager->wasProcessStarted());

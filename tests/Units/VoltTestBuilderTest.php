@@ -493,6 +493,7 @@ class VoltTestBuilderTest extends TestCase
 
     public function testWeightMixThrowsFromLocalRunBeforeAnyProcess(): void
     {
+        $this->breakPlatform();
         $test = $this->mixedWeightTest();
         $this->injectNeverCalledProcessManager($test);
 
@@ -503,6 +504,7 @@ class VoltTestBuilderTest extends TestCase
 
     public function testWeightMixThrowsFromCloudRunBeforeAnyProcess(): void
     {
+        $this->breakPlatform();
         $test = $this->mixedWeightTest()->cloud('vt_x');
         $this->injectNeverCalledProcessManager($test);
 
@@ -525,6 +527,7 @@ class VoltTestBuilderTest extends TestCase
 
     public function testLocalRunPayloadResolvesTheCsvPath(): void
     {
+        $this->breakPlatform();
         $file = $this->csvFile();
         $test = VoltTest::create('T');
         $test->scenario('Browse')->data(Csv::file(dirname($file) . '/./' . basename($file)))
@@ -541,6 +544,7 @@ class VoltTestBuilderTest extends TestCase
 
     public function testCloudRunPayloadResolvesARelativeCsvPath(): void
     {
+        $this->breakPlatform();
         $file = $this->csvFile();
         $cwd = getcwd();
         $this->assertIsString($cwd);
@@ -565,6 +569,7 @@ class VoltTestBuilderTest extends TestCase
 
     public function testMissingCsvThrowsFromLocalRunBeforeAnyProcess(): void
     {
+        $this->breakPlatform();
         $test = VoltTest::create('T');
         $test->scenario('Browse')->data(Csv::file('no/such/users.csv'))->step('Home')->get('https://example.com/');
         $this->injectNeverCalledProcessManager($test);
@@ -577,6 +582,7 @@ class VoltTestBuilderTest extends TestCase
 
     public function testMissingCsvThrowsFromCloudRunBeforeAnyProcess(): void
     {
+        $this->breakPlatform();
         $test = VoltTest::create('T')->cloud('vt_x');
         $test->scenario('Browse')->data(Csv::file('no/such/users.csv'))->step('Home')->get('https://example.com/');
         $this->injectNeverCalledProcessManager($test);
@@ -612,6 +618,7 @@ class VoltTestBuilderTest extends TestCase
 
     public function testCloudRunPayloadKeepsCloudKeys(): void
     {
+        $this->breakPlatform();
         $test = VoltTest::create('T')->cloud('vt_secret_key')->setCloudTimeout(120);
         $test->scenario('Browse')->step('Home')->get('https://example.com/');
         $processManager = $this->injectTestableProcessManager($test, '{"run_id":"r","test_id":"t","status":"completed"}');
@@ -632,6 +639,7 @@ class VoltTestBuilderTest extends TestCase
 
     public function testLocalRunPayloadAddsTargetDefaults(): void
     {
+        $this->breakPlatform();
         $test = VoltTest::create('T');
         $test->scenario('Browse')->step('Home')->get('https://example.com/');
         $processManager = $this->injectTestableProcessManager($test, self::SAMPLE_OUTPUT);
@@ -649,6 +657,7 @@ class VoltTestBuilderTest extends TestCase
 
     public function testLocalRunPayloadAddsUrlNextToVariableBaseUrl(): void
     {
+        $this->breakPlatform();
         $test = VoltTest::create('T')->target('${BASE}');
         $test->scenario('Browse')->step('Home')->get('https://example.com/');
         $processManager = $this->injectTestableProcessManager($test, self::SAMPLE_OUTPUT);
@@ -665,6 +674,7 @@ class VoltTestBuilderTest extends TestCase
 
     public function testLocalRunPayloadKeepsUserTarget(): void
     {
+        $this->breakPlatform();
         $test = VoltTest::create('T')->target('http://127.0.0.1:8099')->http(idleTimeout: '5s');
         $test->scenario('Browse')->step('Home')->get('https://example.com/');
         $processManager = $this->injectTestableProcessManager($test, self::SAMPLE_OUTPUT);
@@ -753,46 +763,34 @@ class VoltTestBuilderTest extends TestCase
     public function testRunStartsTheEngineAtPath(): void
     {
         $this->breakPlatform();
-        ['path' => $script, 'stdin' => $stdinFile] = $this->fakeEngine();
+        $engine = $this->fakeEngine();
 
-        $test = VoltTest::create('T')->engine(Engine::at('/never/used'))->engine(Engine::at($script));
+        $test = VoltTest::create('T')->engine(Engine::at('/never/used'))->engine(Engine::at($engine['path']));
         $test->scenario('Browse')->step('Home')->get('https://example.com/');
 
-        $result = $test->run();
-
-        $this->assertFileExists($stdinFile);
-        $payload = json_decode((string) file_get_contents($stdinFile), true);
-        $this->assertIsArray($payload);
-        $this->assertSame('2.0', $payload['schema_version']);
-        $this->assertNotNull($result);
+        $this->assertRunStartsFakeEngine($test, $engine);
     }
 
     public function testRunStartsAnEnginePathWithSpacesAndShellCharacters(): void
     {
         $this->breakPlatform();
-        ['path' => $script, 'stdin' => $stdinFile] = $this->fakeEngine(" Application Support;\$(x)");
+        $engine = $this->fakeEngine(" Application Support;\$(x)");
 
-        $test = VoltTest::create('T')->engine(Engine::at($script));
+        $test = VoltTest::create('T')->engine(Engine::at($engine['path']));
         $test->scenario('Browse')->step('Home')->get('https://example.com/');
 
-        $test->run();
-
-        $this->assertFileExists($stdinFile);
-        $payload = json_decode((string) file_get_contents($stdinFile), true);
-        $this->assertIsArray($payload);
-        $this->assertSame('2.0', $payload['schema_version']);
+        $this->assertRunStartsFakeEngine($test, $engine);
     }
 
     public function testEngineReplacesAnEarlierProcessManager(): void
     {
-        $script = $this->fakeEngine();
+        $this->breakPlatform();
+        $engine = $this->fakeEngine();
         $test = VoltTest::create('T');
         $test->scenario('Browse')->step('Home')->get('https://example.com/');
         $this->injectNeverCalledProcessManager($test);
 
-        $test->engine(Engine::at($script['path']))->run();
-
-        $this->assertFileExists($script['stdin']);
+        $this->assertRunStartsFakeEngine($test->engine(Engine::at($engine['path'])), $engine);
     }
 
     public function testEngineIsNotInTheDefinition(): void
@@ -906,7 +904,8 @@ class VoltTestBuilderTest extends TestCase
 
     /**
      * An executable that answers --version --json like a 2.0 engine, and otherwise saves its
-     * stdin and prints a minimal summary.
+     * stdin and prints a minimal summary. On Windows, where is_executable() accepts only real
+     * executables, it is a copy of PHP instead, which answers --version with its own version.
      *
      * @return array{path: string, stdin: string}
      */
@@ -914,20 +913,58 @@ class VoltTestBuilderTest extends TestCase
     {
         $dir = $this->tempDir($dirSuffix);
         $stdinFile = $dir . '/stdin.json';
-        $script = $dir . '/fake-engine';
-        file_put_contents(
-            $script,
-            "#!/bin/sh\n"
-            . "if [ \"\$1\" = '--version' ]; then echo '{\"supported_schema_versions\":[\"1\",\"2.0\"]}'; exit 0; fi\n"
-            // Builtins only: setUp() points PATH at an empty dir.
-            . 'while IFS= read -r line || [ -n "$line" ]; do printf \'%s\n\' "$line"; done > ' . escapeshellarg($stdinFile)
-            . "\nprintf '%s\\n' '{\"passed\":true,\"status\":\"completed\"}'\n"
-        );
+        if (PHP_OS_FAMILY === 'Windows') {
+            $script = $dir . '/fake-engine.exe';
+            $this->assertTrue(copy(PHP_BINARY, $script), 'Could not copy ' . PHP_BINARY . ' to ' . $script);
+            // The copy loads PHP's DLLs from PATH, since it is not in PHP's directory.
+            putenv('PATH=' . $this->emptyPathDir() . ';' . dirname(PHP_BINARY));
+        } else {
+            $script = $dir . '/fake-engine';
+            file_put_contents(
+                $script,
+                "#!/bin/sh\n"
+                . "if [ \"\$1\" = '--version' ]; then echo '{\"supported_schema_versions\":[\"1\",\"2.0\"]}'; exit 0; fi\n"
+                // Builtins only: setUp() points PATH at an empty dir.
+                . 'while IFS= read -r line || [ -n "$line" ]; do printf \'%s\n\' "$line"; done > ' . escapeshellarg($stdinFile)
+                . "\nprintf '%s\\n' '{\"passed\":true,\"status\":\"completed\"}'\n"
+            );
+        }
         chmod($script, 0755);
         $this->tempPaths[] = $script;
         $this->tempPaths[] = $stdinFile;
 
         return ['path' => $script, 'stdin' => $stdinFile];
+    }
+
+    /**
+     * Runs $test and checks it ran the fake engine: the engine got the definition, or on Windows,
+     * the version check ran the copy of PHP at that path and refused its answer.
+     *
+     * @param array{path: string, stdin: string} $engine
+     */
+    private function assertRunStartsFakeEngine(VoltTest $test, array $engine): void
+    {
+        if (PHP_OS_FAMILY === 'Windows') {
+            try {
+                $test->run();
+            } catch (ConfigException $e) {
+                $this->assertStringStartsWith(
+                    'The engine at ' . $engine['path'] . ' answered --version --json with "PHP ',
+                    $e->getMessage()
+                );
+
+                return;
+            }
+            $this->fail('run() passed the version check with a copy of PHP as the engine');
+        }
+
+        $result = $test->run();
+
+        $this->assertFileExists($engine['stdin']);
+        $payload = json_decode((string) file_get_contents($engine['stdin']), true);
+        $this->assertIsArray($payload);
+        $this->assertSame('2.0', $payload['schema_version']);
+        $this->assertNotNull($result);
     }
 
     private function tempDir(string $suffix = ''): string
