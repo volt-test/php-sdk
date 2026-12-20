@@ -128,6 +128,47 @@ class EngineSmokeTest extends TestCase
         $this->assertSame(0, $process->getExitCode());
     }
 
+    public function testRunWithoutEngineInstallsTheEngineFirstAndPrintsNothing(): void
+    {
+        $root = sys_get_temp_dir() . '/volt-test-locate-run-' . bin2hex(random_bytes(6));
+        mkdir($root . '/vendor', 0755, true);
+        $engine = self::engine()->binaryPath();
+        $engineHash = hash_file('sha256', $engine);
+        $installed = $root . '/vendor/bin/' . basename($engine);
+
+        try {
+            $process = new Process(
+                [
+                    PHP_BINARY,
+                    __DIR__ . '/fixtures/locate-run.php',
+                    dirname(__DIR__) . '/vendor/autoload.php',
+                    $engine,
+                    $root . '/downloads.log',
+                    $this->server->url() . '/',
+                ],
+                null,
+                ['COMPOSER_VENDOR_DIR' => $root . '/vendor']
+            );
+            $process->setTimeout(60);
+
+            $process->run();
+
+            $this->assertSame('', $process->getErrorOutput());
+            $this->assertSame('', $process->getOutput());
+            $this->assertSame(0, $process->getExitCode());
+            $this->assertSame(1, count(file($root . '/downloads.log') ?: []), 'run() did not download the engine exactly once');
+            $this->assertSame($engineHash, hash_file('sha256', $installed));
+            $this->assertSame($engineHash, hash_file('sha256', $engine), 'The installed engine was replaced');
+        } finally {
+            foreach ([$installed, $root . '/vendor/bin/.volt-test-version', $root . '/vendor/bin/.volt-test.lock', $root . '/downloads.log'] as $file) {
+                @unlink($file);
+            }
+            @rmdir($root . '/vendor/bin');
+            @rmdir($root . '/vendor');
+            @rmdir($root);
+        }
+    }
+
     private function test(string $duration): VoltTest
     {
         $test = VoltTest::create('Smoke')->engine(self::engine());

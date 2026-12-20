@@ -416,6 +416,10 @@ class VoltTest
      * by itself, without a result to read; a SIGTERM to PHP alone ends PHP and leaves the engine
      * running until the test's end. On Windows no handler is installed.
      *
+     * Without engine(), or with Engine::locate(), run() first installs the engine in Composer's
+     * bin directory when it is missing or another version: it downloads it, checks its SHA-256
+     * and prints nothing.
+     *
      * Cloud runs aren't available in SDK 2.x yet: after cloud(), run() throws. With
      * Engine::locate() and no engine installed, the engine is still downloaded before that.
      *
@@ -429,6 +433,8 @@ class VoltTest
      *                         definition; the message is the engine's
      * @throws RunStoppedException when a signal stopped the run, or PHP got one during it; result()
      *                             holds what the engine wrote, null when it was killed
+     * @throws \RuntimeException when the engine has to be installed and the download or its
+     *                           SHA-256 check fails
      */
     public function run(?callable $onProgress = null): Result|CloudRun|null
     {

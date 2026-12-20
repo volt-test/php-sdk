@@ -1,30 +1,6 @@
 parameters:
 	ignoreErrors:
 		-
-			message: '#^Method VoltTest\\Platform\:\:detectPlatform\(\) has parameter \$testing with no type specified\.$#'
-			identifier: missingType.parameter
-			count: 1
-			path: src/Platform.php
-
-		-
-			message: '#^Method VoltTest\\Platform\:\:installBinary\(\) has parameter \$testing with no type specified\.$#'
-			identifier: missingType.parameter
-			count: 1
-			path: src/Platform.php
-
-		-
-			message: '#^Parameter \#1 \$string of function rtrim expects string, string\|false given\.$#'
-			identifier: argument.type
-			count: 2
-			path: src/Platform.php
-
-		-
-			message: '#^Parameter \#1 \$string of function trim expects string, string\|false given\.$#'
-			identifier: argument.type
-			count: 1
-			path: src/Platform.php
-
-		-
 			message: '#^Method VoltTest\\VoltTest\:\:promptForConflict\(\) has parameter \$existingTests with no value type specified in iterable type array\.$#'
 			identifier: missingType.iterableValue
 			count: 1
@@ -113,72 +89,6 @@ parameters:
 			identifier: encapsedStringPart.nonString
 			count: 1
 			path: src/VoltTest.php
-
-		-
-			message: '#^Argument of an invalid type list\<string\>\|false supplied for foreach, only iterables are supported\.$#'
-			identifier: foreach.nonIterable
-			count: 1
-			path: tests/Units/PlatformTest.php
-
-		-
-			message: '#^Binary operation "\." between mixed and ''/bin'' results in an error\.$#'
-			identifier: binaryOp.invalid
-			count: 2
-			path: tests/Units/PlatformTest.php
-
-		-
-			message: '#^Method Tests\\Units\\PlatformTest\:\:cleanupTestEnvironment\(\) has no return type specified\.$#'
-			identifier: missingType.return
-			count: 1
-			path: tests/Units/PlatformTest.php
-
-		-
-			message: '#^Method Tests\\Units\\PlatformTest\:\:testDetectPlatform\(\) has no return type specified\.$#'
-			identifier: missingType.return
-			count: 1
-			path: tests/Units/PlatformTest.php
-
-		-
-			message: '#^Method Tests\\Units\\PlatformTest\:\:testGetBinaryPath\(\) has no return type specified\.$#'
-			identifier: missingType.return
-			count: 1
-			path: tests/Units/PlatformTest.php
-
-		-
-			message: '#^Method Tests\\Units\\PlatformTest\:\:testInstallBinary\(\) has no return type specified\.$#'
-			identifier: missingType.return
-			count: 1
-			path: tests/Units/PlatformTest.php
-
-		-
-			message: '#^Method Tests\\Units\\PlatformTest\:\:testUnsupportedPlatform\(\) has no return type specified\.$#'
-			identifier: missingType.return
-			count: 1
-			path: tests/Units/PlatformTest.php
-
-		-
-			message: '#^Method Tests\\Units\\PlatformTest\:\:testVendorDirectoryLocation\(\) has no return type specified\.$#'
-			identifier: missingType.return
-			count: 1
-			path: tests/Units/PlatformTest.php
-
-		-
-			message: '#^Parameter \#1 \$directory of method PHPUnit\\Framework\\Assert\:\:assertDirectoryExists\(\) expects string, mixed given\.$#'
-			identifier: argument.type
-			count: 1
-			path: tests/Units/PlatformTest.php
-
-		-
-			message: '#^Parameter \#2 \$string of method PHPUnit\\Framework\\Assert\:\:assertStringEndsWith\(\) expects string, mixed given\.$#'
-			identifier: argument.type
-			count: 1
-			path: tests/Units/PlatformTest.php
-
-		-
-			message: '#^Part \$result \(mixed\) of encapsed string cannot be cast to string\.$#'
-			identifier: encapsedStringPart.nonString
-			count: 1
-			path: tests/Units/PlatformTest.php
 
 		-
 			message: '#^Cannot access offset ''body'' on mixed\.$#'
