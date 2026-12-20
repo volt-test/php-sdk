@@ -10,6 +10,7 @@ jobs:
   test:
     name: PHP Tests - ${{ matrix.os }} - PHP ${{ matrix.php }}
     runs-on: ${{ matrix.os }}
+    timeout-minutes: 20
     permissions:
       contents: read
 
@@ -84,12 +85,14 @@ jobs:
   process-lowest:
     name: symfony/process lowest - ${{ matrix.floor }} - PHP ${{ matrix.php }}
     runs-on: ubuntu-latest
+    timeout-minutes: 20
     permissions:
       contents: read
 
     strategy:
       fail-fast: false
       matrix:
+        # One row per alternative in composer.json require.symfony/process.
         include:
           - php: '8.3'
             floor: '6.4.33'
@@ -109,6 +112,18 @@ jobs:
           extensions: mbstring, curl, xml, openssl
           tools: composer:v2
           coverage: none
+
+      - name: Check the floor is in composer.json
+        run: |
+          php <<'PHP'
+          <?php
+          $constraint = json_decode(file_get_contents('composer.json'), true)['require']['symfony/process'] ?? '';
+          $floor = getenv('FLOOR');
+          if (!in_array('^' . $floor, array_map('trim', explode('||', $constraint)), true)) {
+              echo "::error::composer.json require.symfony/process is '{$constraint}', which has no ^{$floor} alternative; update the process-lowest matrix", PHP_EOL;
+              exit(1);
+          }
+          PHP
 
       - name: Remove php-cs-fixer
         run: composer remove --dev friendsofphp/php-cs-fixer --no-update
@@ -135,6 +150,7 @@ jobs:
   network:
     name: Network
     runs-on: ubuntu-latest
+    timeout-minutes: 20
     permissions:
       contents: read
 
