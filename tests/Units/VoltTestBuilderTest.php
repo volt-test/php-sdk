@@ -27,6 +27,9 @@ class VoltTestBuilderTest extends TestCase
 
     private const SAMPLE_OUTPUT = TestableProcessManager::PASSED_DOCUMENT . "\n";
 
+    // The run payload keys of SDK 1.x's cloud path.
+    private const V1_CLOUD_KEYS = ['cloud', 'api_key', 'cloud_timeout', 'existing_test_id', 'skip_lookup'];
+
     private string|false $vendorDirEnv = false;
 
     /** @var list<string> */
@@ -511,17 +514,6 @@ class VoltTestBuilderTest extends TestCase
         $test->run();
     }
 
-    public function testWeightMixThrowsFromCloudRunBeforeAnyProcess(): void
-    {
-        $this->breakPlatform();
-        $test = $this->mixedWeightTest()->cloud('vt_x');
-        $this->injectNeverCalledProcessManager($test);
-
-        $this->expectException(ConfigException::class);
-
-        $test->run();
-    }
-
     public function testWeightMixThrowsBeforeTheEngineIsLookedUp(): void
     {
         $this->breakPlatform();
@@ -551,7 +543,7 @@ class VoltTestBuilderTest extends TestCase
         );
     }
 
-    public function testCloudRunPayloadResolvesARelativeCsvPath(): void
+    public function testLocalRunPayloadResolvesARelativeCsvPath(): void
     {
         $this->breakPlatform();
         $file = $this->csvFile();
@@ -560,10 +552,10 @@ class VoltTestBuilderTest extends TestCase
         chdir(dirname($file));
 
         try {
-            $test = VoltTest::create('T')->cloud('vt_x');
+            $test = VoltTest::create('T');
             $test->scenario('Browse')->data(Csv::file(basename($file)))
                 ->step('Home')->get('https://example.com/');
-            $processManager = $this->injectTestableProcessManager($test, '{"run_id":"r","test_id":"t","status":"completed"}');
+            $processManager = $this->injectTestableProcessManager($test, self::SAMPLE_OUTPUT);
 
             $this->assertStringContainsString('"data_source": "' . basename($file) . '"', $test->toJson());
             $test->run();
@@ -589,18 +581,6 @@ class VoltTestBuilderTest extends TestCase
         $test->run();
     }
 
-    public function testMissingCsvThrowsFromCloudRunBeforeAnyProcess(): void
-    {
-        $this->breakPlatform();
-        $test = VoltTest::create('T')->cloud('vt_x');
-        $test->scenario('Browse')->data(Csv::file('no/such/users.csv'))->step('Home')->get('https://example.com/');
-        $this->injectNeverCalledProcessManager($test);
-
-        $this->expectException(ConfigException::class);
-
-        $test->run();
-    }
-
     public function testMissingCsvDoesNotStopToJson(): void
     {
         $test = VoltTest::create('T');
@@ -609,41 +589,34 @@ class VoltTestBuilderTest extends TestCase
         $this->assertStringContainsString('"data_source": "no/such/users.csv"', $test->toJson());
     }
 
-    // --- cloud keys and run payload ---
+    // --- v1 cloud keys and run payload ---
 
-    public function testDefinitionCarriesNoCloudKeys(): void
+    public function testDefinitionCarriesNoV1CloudKeys(): void
     {
-        $test = VoltTest::create('T')->cloud('vt_secret_key')->setCloudTimeout(120);
+        $test = VoltTest::create('T');
         $test->scenario('Browse', weight: 1)->step('Home')->get('https://example.com/');
 
         $array = $test->toArray();
-        foreach (['weights', 'cloud', 'api_key', 'cloud_timeout', 'existing_test_id', 'skip_lookup', 'region_config'] as $key) {
+        foreach (['weights', ...self::V1_CLOUD_KEYS, 'region_config'] as $key) {
             $this->assertArrayNotHasKey($key, $array);
         }
-        $json = $test->toJson();
-        $this->assertStringNotContainsString('vt_secret_key', $json);
-        $this->assertStringNotContainsString('"cloud', $json);
+        $this->assertStringNotContainsString('"cloud', $test->toJson());
     }
 
-    public function testCloudRunPayloadKeepsCloudKeys(): void
+    public function testLocalRunPayloadCarriesNoV1CloudKeys(): void
     {
         $this->breakPlatform();
-        $test = VoltTest::create('T')->cloud('vt_secret_key')->setCloudTimeout(120);
+        $test = VoltTest::create('T');
         $test->scenario('Browse')->step('Home')->get('https://example.com/');
-        $processManager = $this->injectTestableProcessManager($test, '{"run_id":"r","test_id":"t","status":"completed"}');
+        $processManager = $this->injectTestableProcessManager($test, self::SAMPLE_OUTPUT);
 
         $test->run();
 
-        $this->assertSame([
-            'schema_version' => '2.0',
-            'name' => 'T',
-            'virtual_users' => 1,
-            'target' => ['url' => 'https://example.com', 'idle_timeout' => '30s'],
-            'scenarios' => [$this->browseScenario('https://example.com/')],
-            'cloud' => true,
-            'api_key' => 'vt_secret_key',
-            'cloud_timeout' => 120,
-        ], json_decode($processManager->getWrittenInput(), true));
+        $payload = json_decode($processManager->getWrittenInput(), true);
+        $this->assertIsArray($payload);
+        foreach (self::V1_CLOUD_KEYS as $key) {
+            $this->assertArrayNotHasKey($key, $payload);
+        }
     }
 
     public function testLocalRunPayloadAddsTargetDefaults(): void
@@ -884,7 +857,6 @@ class VoltTestBuilderTest extends TestCase
     {
         $processManager = $this->createMock(ProcessManager::class);
         $processManager->expects($this->never())->method('execute');
-        $processManager->expects($this->never())->method('executeCloud');
 
         (new \ReflectionProperty(VoltTest::class, 'processManager'))->setValue($test, $processManager);
     }
@@ -967,13 +939,12 @@ class VoltTestBuilderTest extends TestCase
             $this->fail('run() passed the version check with a copy of PHP as the engine');
         }
 
-        $result = $test->run();
+        $test->run();
 
         $this->assertFileExists($engine['stdin']);
         $payload = json_decode((string) file_get_contents($engine['stdin']), true);
         $this->assertIsArray($payload);
         $this->assertSame('2.0', $payload['schema_version']);
-        $this->assertNotNull($result);
     }
 
     private function tempDir(string $suffix = ''): string

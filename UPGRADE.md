@@ -83,3 +83,7 @@ if (! $result->passed()) {
     exit(1);
 }
 ```
+
+## Cloud runs
+
+`run()` runs the test locally and always returns a `Result`, so `$result->summary->p95` needs no null or type check. In 1.x, `run()` after `cloud($apiKey)` returned a `CloudRun` or null. In 2.0, `cloud()` returns a client; the 2.0 cloud API is documented when it lands. `setCloudTimeout()` and `setOnConflictPrompt()` are gone.

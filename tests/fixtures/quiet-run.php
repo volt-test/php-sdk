@@ -6,7 +6,6 @@
 
 use VoltTest\Engine;
 use VoltTest\Load\Load;
-use VoltTest\Result\Result;
 use VoltTest\VoltTest;
 
 $argv = is_array($_SERVER['argv'] ?? null) ? array_map(static fn (mixed $a): string => is_string($a) ? $a : '', $_SERVER['argv']) : [];
@@ -19,7 +18,7 @@ foreach ([[], ['p95 < 1us']] as $i => $thresholds) {
     $test->scenario('Browse')->step('Home')->get($url)->thinkTime('20ms');
 
     $result = $test->run();
-    if (! $result instanceof Result || $result->passed() !== ($i === 0)) {
+    if ($result->passed() !== ($i === 0)) {
         exit(3);
     }
 }

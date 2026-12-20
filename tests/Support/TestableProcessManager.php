@@ -34,8 +34,6 @@ class TestableProcessManager extends ProcessManager
     /** @var list<string> */
     private array $scriptFiles = [];
 
-    private ?string $writtenInput = null;
-
     private bool $processStarted = false;
 
     private ?Process $lastProcess = null;
@@ -188,26 +186,15 @@ class TestableProcessManager extends ProcessManager
     }
 
     /**
-     * What the engine read on stdin in the last run (or cloud call); '' when nothing ran.
+     * What the engine read on stdin in the last run; '' when nothing ran.
      */
     public function getWrittenInput(): string
     {
-        if ($this->writtenInput !== null) {
-            return $this->writtenInput;
-        }
         if ($this->stdinFile !== null && is_file($this->stdinFile)) {
             return (string) file_get_contents($this->stdinFile);
         }
 
         return '';
-    }
-
-    public function executeCloud(array $config): string
-    {
-        $this->writtenInput = self::encodeDefinition($config);
-        $this->processStarted = true;
-
-        return $this->mockOutput;
     }
 
     protected function readEngineVersion(): array
@@ -230,7 +217,6 @@ class TestableProcessManager extends ProcessManager
 
         if (! in_array('--version', $arguments, true)) {
             $this->processStarted = true;
-            $this->writtenInput = null;
             $this->stdinFile ??= $this->tempFile();
             $script['stdin_file'] = $this->stdinFile;
             if ($this->envNames !== []) {

@@ -133,23 +133,10 @@ class VoltTestLoadTest extends TestCase
         $this->voltTest->run();
     }
 
-    public function testEmptyStagesFailsBeforeCloudProcess(): void
-    {
-        $this->injectNeverCalledProcessManager();
-        $this->forceEmptyStages();
-        $this->voltTest->cloud('vt_test_key');
-
-        $this->expectException(VoltTestException::class);
-        $this->expectExceptionMessage(self::EMPTY_MESSAGE);
-
-        $this->voltTest->run();
-    }
-
     private function injectNeverCalledProcessManager(): void
     {
         $processManager = $this->createMock(ProcessManager::class);
         $processManager->expects($this->never())->method('execute');
-        $processManager->expects($this->never())->method('executeCloud');
 
         (new \ReflectionProperty(VoltTest::class, 'processManager'))->setValue($this->voltTest, $processManager);
     }
