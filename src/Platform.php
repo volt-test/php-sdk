@@ -2,6 +2,8 @@
 
 namespace VoltTest;
 
+use VoltTest\Exceptions\EngineInstallException;
+
 /**
  * Installs the engine binary in Composer's bin directory.
  */
@@ -60,6 +62,16 @@ class Platform
         self::$platformOverride = $osFamily === null ? null : [$osFamily, $machine ?? php_uname('m')];
     }
 
+    /**
+     * PHP_OS_FAMILY, or the one usePlatform() set.
+     *
+     * @internal
+     */
+    public static function osFamily(): string
+    {
+        return self::$platformOverride[0] ?? PHP_OS_FAMILY;
+    }
+
     private static function getVendorDir(): string
     {
         // First try using Composer's environment variable
@@ -100,7 +112,7 @@ class Platform
             }
         }
 
-        throw new \RuntimeException(
+        throw new EngineInstallException(
             'Could not locate Composer vendor directory. ' .
             'Please ensure you are installing through Composer.'
         );
@@ -153,7 +165,7 @@ class Platform
      *
      * @param object|null $event the Composer\Script\Event Composer passes, or null
      *
-     * @throws \RuntimeException when the platform is unsupported or the download or install fails
+     * @throws EngineInstallException when the platform is unsupported or the download or install fails
      */
     public static function installBinary(?object $event = null): void
     {
@@ -177,8 +189,8 @@ class Platform
      *
      * Example: $path = Platform::ensureInstalled();
      *
-     * @throws \RuntimeException when the platform is unsupported, the download fails or its
-     *                           SHA-256 is not the pinned one, or the binary can't be written
+     * @throws EngineInstallException when the platform is unsupported, the download fails or its
+     *                                 SHA-256 is not the pinned one, or the binary can't be written
      */
     public static function ensureInstalled(): string
     {
@@ -203,7 +215,7 @@ class Platform
     {
         $platform = self::detectPlatform();
         if (! array_key_exists($platform, self::SUPPORTED_PLATFORMS)) {
-            throw new \RuntimeException(sprintf(
+            throw new EngineInstallException(sprintf(
                 'Platform %s is not supported: VoltTest ships engine binaries for %s only.',
                 $platform,
                 implode(', ', array_keys(self::SUPPORTED_PLATFORMS))
@@ -222,19 +234,19 @@ class Platform
 
         error_clear_last();
         if (! is_dir($binDir) && ! @mkdir($binDir, 0755, true) && ! is_dir($binDir)) {
-            throw new \RuntimeException("Failed to create directory: $binDir" . self::lastError());
+            throw new EngineInstallException("Failed to create directory: $binDir" . self::lastError());
         }
 
         $lockFile = $binDir . '/' . self::LOCK_FILE;
         error_clear_last();
         $lock = @fopen($lockFile, 'c');
         if ($lock === false) {
-            throw new \RuntimeException("Could not open the install lock file $lockFile" . self::lastError());
+            throw new EngineInstallException("Could not open the install lock file $lockFile" . self::lastError());
         }
 
         try {
             if (! flock($lock, LOCK_EX)) {
-                throw new \RuntimeException("Could not lock $lockFile");
+                throw new EngineInstallException("Could not lock $lockFile");
             }
 
             // Another process may have installed it while this one waited for the lock.
@@ -251,7 +263,7 @@ class Platform
 
             error_clear_last();
             if (@file_put_contents($versionFile, $version) === false) {
-                throw new \RuntimeException("Could not write $versionFile" . self::lastError());
+                throw new EngineInstallException("Could not write $versionFile" . self::lastError());
             }
 
             if ($write !== null) {
@@ -287,15 +299,21 @@ class Platform
         $tempFile = $binDir . '/.volt-test-download-' . bin2hex(random_bytes(8));
 
         try {
-            (self::$downloader ?? self::curlDownload(...))($url, $tempFile);
+            try {
+                (self::$downloader ?? self::curlDownload(...))($url, $tempFile);
+            } catch (EngineInstallException $e) {
+                throw $e;
+            } catch (\RuntimeException $e) {
+                throw new EngineInstallException($e->getMessage(), 0, $e);
+            }
 
             if (! is_file($tempFile) || filesize($tempFile) === 0) {
-                throw new \RuntimeException("The engine downloaded from $url is empty");
+                throw new EngineInstallException("The engine downloaded from $url is empty");
             }
 
             $actualSha256 = hash_file('sha256', $tempFile);
             if (! is_string($actualSha256) || ! hash_equals($expectedSha256, $actualSha256)) {
-                throw new \RuntimeException(sprintf(
+                throw new EngineInstallException(sprintf(
                     'The engine downloaded from %s has SHA-256 %s, but %s was expected. Nothing was installed.',
                     $url,
                     is_string($actualSha256) ? $actualSha256 : '(unreadable)',
@@ -305,7 +323,7 @@ class Platform
 
             error_clear_last();
             if (PHP_OS_FAMILY !== 'Windows' && ! @chmod($tempFile, 0755)) {
-                throw new \RuntimeException("Could not make the downloaded engine executable" . self::lastError());
+                throw new EngineInstallException("Could not make the downloaded engine executable" . self::lastError());
             }
 
             error_clear_last();
@@ -314,7 +332,7 @@ class Platform
                     ? ' Windows refuses to replace an engine that is running; stop it and try again.'
                     : '';
 
-                throw new \RuntimeException("Could not move the downloaded engine to $target" . self::lastError() . '.' . $hint);
+                throw new EngineInstallException("Could not move the downloaded engine to $target" . self::lastError() . '.' . $hint);
             }
         } finally {
             if (is_file($tempFile)) {
@@ -328,13 +346,13 @@ class Platform
         error_clear_last();
         $fp = @fopen($file, 'x');
         if ($fp === false) {
-            throw new \RuntimeException("Could not create $file" . self::lastError());
+            throw new EngineInstallException("Could not create $file" . self::lastError());
         }
 
         try {
             $ch = curl_init($url);
             if ($ch === false) {
-                throw new \RuntimeException('Failed to initialize cURL');
+                throw new EngineInstallException('Failed to initialize cURL');
             }
 
             curl_setopt_array($ch, [
@@ -350,12 +368,12 @@ class Platform
             // curl_close() is a no-op since PHP 8.0 and deprecated in 8.5; the
             // handle is released when $ch goes out of scope.
             if (curl_exec($ch) === false) {
-                throw new \RuntimeException("Could not download the engine from $url: " . curl_error($ch));
+                throw new EngineInstallException("Could not download the engine from $url: " . curl_error($ch));
             }
 
             $httpCode = curl_getinfo($ch, CURLINFO_HTTP_CODE);
             if ($httpCode !== 200) {
-                throw new \RuntimeException("Could not download the engine from $url: HTTP status $httpCode");
+                throw new EngineInstallException("Could not download the engine from $url: HTTP status $httpCode");
             }
         } finally {
             fclose($fp);

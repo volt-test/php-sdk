@@ -4,6 +4,7 @@ namespace Tests\Units;
 
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
+use Tests\Support\EngineLookupEnvironment;
 use Tests\Support\TestableProcessManager;
 use VoltTest\Configuration;
 use VoltTest\Data\Csv;
@@ -19,6 +20,8 @@ use VoltTest\VoltTest;
 
 class VoltTestBuilderTest extends TestCase
 {
+    use EngineLookupEnvironment;
+
     // Platform::ensureInstalled() fails at mkdir, before any download.
     private const PLATFORM_FAILURE = '/mkdir\\(\\)|Failed to create directory/';
 
@@ -32,11 +35,14 @@ class VoltTestBuilderTest extends TestCase
     protected function setUp(): void
     {
         $this->vendorDirEnv = getenv('COMPOSER_VENDOR_DIR');
+        // Otherwise a run without engine() could find the real engine on PATH and reach the network.
+        $this->isolateEngineLookup();
     }
 
     protected function tearDown(): void
     {
         putenv($this->vendorDirEnv === false ? 'COMPOSER_VENDOR_DIR' : 'COMPOSER_VENDOR_DIR=' . $this->vendorDirEnv);
+        $this->restoreEngineLookup();
         foreach (array_reverse($this->tempPaths) as $path) {
             is_dir($path) ? @rmdir($path) : @unlink($path);
         }
@@ -913,7 +919,9 @@ class VoltTestBuilderTest extends TestCase
             $script,
             "#!/bin/sh\n"
             . "if [ \"\$1\" = '--version' ]; then echo '{\"supported_schema_versions\":[\"1\",\"2.0\"]}'; exit 0; fi\n"
-            . 'cat > ' . escapeshellarg($stdinFile) . "\nprintf '%s\\n' '{\"passed\":true,\"status\":\"completed\"}'\n"
+            // Builtins only: setUp() points PATH at an empty dir.
+            . 'while IFS= read -r line || [ -n "$line" ]; do printf \'%s\n\' "$line"; done > ' . escapeshellarg($stdinFile)
+            . "\nprintf '%s\\n' '{\"passed\":true,\"status\":\"completed\"}'\n"
         );
         chmod($script, 0755);
         $this->tempPaths[] = $script;
