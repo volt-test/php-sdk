@@ -196,6 +196,12 @@ class DurationTest extends TestCase
         $this->assertSame(1.469, Duration::fromNanoseconds(1_469_000)?->toMilliseconds());
     }
 
+    public function testToMillisecondsKeepsTheDigitsAbove2To53Nanoseconds(): void
+    {
+        // 2^53 + 1 ns: as a float it becomes 2^53, so dividing it by 1e6 ends in ...992.
+        $this->assertSame(9007199254.740993, Duration::fromNanoseconds(9_007_199_254_740_993)?->toMilliseconds());
+    }
+
     public function testResultMillisecondsRoundTripThroughToMilliseconds(): void
     {
         $offBy = [];

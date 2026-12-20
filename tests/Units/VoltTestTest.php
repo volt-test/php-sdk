@@ -7,7 +7,7 @@ use VoltTest\Exceptions\ConfigException;
 use VoltTest\Exceptions\ErrorHandler;
 use VoltTest\Load\Load;
 use VoltTest\ProcessManager;
-use VoltTest\Result;
+use VoltTest\Result\Result;
 use VoltTest\VoltTest;
 
 class VoltTestTest extends TestCase

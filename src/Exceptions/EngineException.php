@@ -2,7 +2,7 @@
 
 namespace VoltTest\Exceptions;
 
-use VoltTest\Result;
+use VoltTest\Result\Result;
 
 /**
  * Thrown by run() when the engine could not run the test: it refused the definition, failed,

@@ -2,6 +2,8 @@
 
 namespace VoltTest;
 
+use VoltTest\Result\Progress;
+
 /**
  * Reads the engine's stderr during a run: progress events, one JSON object per line, and any
  * plain text such as a usage error. Never throws on what the engine writes.
@@ -189,7 +191,8 @@ final class ProgressStream
     }
 
     /**
-     * The window as a Progress, or null when a field it needs is missing or has the wrong type.
+     * The window as a Progress, or null when a field it needs is missing or has the wrong type, or
+     * the window ends more than about 292 years after the first.
      */
     private function window(\stdClass $event): ?Progress
     {
@@ -227,32 +230,42 @@ final class ProgressStream
                 if (! is_int($value) && ! is_float($value)) {
                     return null;
                 }
-                $percentiles[$name] = (float) $value;
+                $percentiles[$name] = $value;
             }
         }
 
         // Whole microseconds first: a float of seconds since 1970 loses precision.
-        $micros = ((int) $end->format('U') - (int) $this->origin->format('U')) * 1_000_000
-            + (int) $end->format('u') - (int) $this->origin->format('u');
-
-        try {
-            $elapsed = Duration::milliseconds(max(0, (int) round($micros / 1000)));
-
-            return new Progress(
-                elapsed: $elapsed,
-                activeVirtualUsers: $users,
-                rps: (float) $rps,
-                errorRate: (float) $errorRate,
-                p50: $percentiles['p50'] ?? null,
-                p95: $percentiles['p95'] ?? null,
-                p99: $percentiles['p99'] ?? null,
-                requests: $requests,
-                failedRequests: $failed,
-                phase: $phase,
-            );
-        } catch (\Throwable) {
+        $micros = max(0, ((int) $end->format('U') - (int) $this->origin->format('U')) * 1_000_000
+            + (int) $end->format('u') - (int) $this->origin->format('u'));
+        // Checked before the multiply, which would overflow to a float.
+        if ($micros > intdiv(PHP_INT_MAX, 1000)) {
             return null;
         }
+        $elapsed = Duration::fromNanoseconds($micros * 1000);
+        if ($elapsed === null) {
+            return null;
+        }
+
+        return new Progress(
+            elapsed: $elapsed,
+            activeVirtualUsers: $users,
+            rps: (float) $rps,
+            errorRate: (float) $errorRate,
+            p50: self::percentile($percentiles, 'p50'),
+            p95: self::percentile($percentiles, 'p95'),
+            p99: self::percentile($percentiles, 'p99'),
+            requests: $requests,
+            failedRequests: $failed,
+            phase: $phase,
+        );
+    }
+
+    /**
+     * @param array<array-key, int|float> $percentiles Milliseconds by name, e.g. "p95".
+     */
+    private static function percentile(array $percentiles, string $name): ?Duration
+    {
+        return isset($percentiles[$name]) ? Duration::fromResultMilliseconds($percentiles[$name]) : null;
     }
 
     private static function time(mixed $value): ?\DateTimeImmutable

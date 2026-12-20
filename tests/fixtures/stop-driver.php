@@ -27,8 +27,8 @@ use Tests\Support\TestableProcessManager;
 use VoltTest\Exceptions\EngineException;
 use VoltTest\Exceptions\RunStoppedException;
 use VoltTest\ProcessManager;
-use VoltTest\Progress;
-use VoltTest\Result;
+use VoltTest\Result\Progress;
+use VoltTest\Result\Result;
 
 final class HostHandlerException extends \RuntimeException
 {

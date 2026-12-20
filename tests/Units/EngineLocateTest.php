@@ -12,7 +12,7 @@ use VoltTest\Exceptions\ConfigException;
 use VoltTest\Exceptions\ErrorHandler;
 use VoltTest\Platform;
 use VoltTest\ProcessManager;
-use VoltTest\Result;
+use VoltTest\Result\Result;
 use VoltTest\VoltTest;
 
 /**

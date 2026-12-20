@@ -14,7 +14,7 @@ use VoltTest\Exceptions\RunFailedException;
 use VoltTest\Exceptions\VoltTestException;
 use VoltTest\Load\Load;
 use VoltTest\ProcessManager;
-use VoltTest\Result;
+use VoltTest\Result\Result;
 use VoltTest\VoltTest;
 
 class VoltTestCloudTest extends TestCase
@@ -464,7 +464,7 @@ class VoltTestCloudTest extends TestCase
 
         $result = $this->voltTest->run();
 
-        $this->assertInstanceOf(\VoltTest\Result::class, $result);
+        $this->assertInstanceOf(\VoltTest\Result\Result::class, $result);
     }
 
     public function testSetOnConflictPromptReturnsSelf(): void

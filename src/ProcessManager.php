@@ -10,6 +10,8 @@ use Symfony\Component\Process\Process;
 use VoltTest\Exceptions\ConfigException;
 use VoltTest\Exceptions\EngineException;
 use VoltTest\Exceptions\RunStoppedException;
+use VoltTest\Result\Progress;
+use VoltTest\Result\Result;
 
 class ProcessManager
 {

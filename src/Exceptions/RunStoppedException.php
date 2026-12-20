@@ -2,7 +2,7 @@
 
 namespace VoltTest\Exceptions;
 
-use VoltTest\Result;
+use VoltTest\Result\Result;
 
 /**
  * Thrown by run() when a signal stopped the run before its end (the engine exited with code 130),

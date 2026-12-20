@@ -6,7 +6,7 @@
 
 use VoltTest\Engine;
 use VoltTest\Load\Load;
-use VoltTest\Result;
+use VoltTest\Result\Result;
 use VoltTest\VoltTest;
 
 $argv = is_array($_SERVER['argv'] ?? null) ? array_map(static fn (mixed $a): string => is_string($a) ? $a : '', $_SERVER['argv']) : [];
