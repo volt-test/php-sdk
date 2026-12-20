@@ -27,6 +27,36 @@ final class Result
     public readonly ?string $abortReason;
 
     /**
+     * The abort_on_fail thresholds that failed when the engine aborted the run, evaluated from
+     * the start to the moment it aborted. Empty unless the status is "aborted".
+     *
+     * @var list<ThresholdResult>
+     */
+    public readonly array $abortThresholds;
+
+    /**
+     * Every threshold of the definition, evaluated over the whole run, in definition order: the
+     * test's, then each scenario's followed by its steps'.
+     *
+     * @var list<ThresholdResult>
+     */
+    public readonly array $thresholds;
+
+    /**
+     * Every check of every step, in definition order.
+     *
+     * @var list<CheckResult>
+     */
+    public readonly array $checks;
+
+    /**
+     * Failed requests grouped by their error text, most frequent first.
+     *
+     * @var list<ErrorDetail>
+     */
+    public readonly array $errors;
+
+    /**
      * Every request of the run together. Never null: a document without a summary gives zeros
      * and null durations.
      */
@@ -66,8 +96,12 @@ final class Result
         private readonly string $json,
     ) {
         $this->status = $status;
-        $abort = $document['abort_reason'] ?? null;
-        $this->abortReason = is_array($abort) && is_string($abort['reason'] ?? null) ? $abort['reason'] : null;
+        $abort = Fields::object($document, 'abort_reason') ?? [];
+        $this->abortReason = Fields::string($abort, 'reason');
+        $this->abortThresholds = array_map(ThresholdResult::fromArray(...), Fields::entries($abort, 'thresholds'));
+        $this->thresholds = array_map(ThresholdResult::fromArray(...), Fields::entries($document, 'thresholds'));
+        $this->checks = array_map(CheckResult::fromArray(...), Fields::entries($document, 'checks'));
+        $this->errors = array_map(ErrorDetail::fromArray(...), Fields::entries($document, 'errors'));
         $this->summary = Summary::fromArray(Fields::object($document, 'summary') ?? []);
         $this->scenarios = array_map(ScenarioResult::fromArray(...), Fields::entries($document, 'scenario_stats'));
         $this->startedAt = ProgressStream::time($document['started_at'] ?? null);
@@ -99,11 +133,32 @@ final class Result
     }
 
     /**
-     * True when the run passed: it completed, no check failed and every threshold passed.
+     * The engine's verdict: true when the run completed, no check failed and every threshold
+     * passed.
      */
     public function passed(): bool
     {
         return $this->passed;
+    }
+
+    /**
+     * What failed the run: the thresholds that did not pass, "no data" ones included, in
+     * definition order, then the checks that failed(). A failed "record" check is in $checks but
+     * not here.
+     *
+     * An empty list does not mean the run passed: a stopped run is not passed() and has no
+     * failures. Check passed() for the verdict.
+     *
+     * Example: foreach ($result->failures() as $failure) { echo $failure->describe(), "\n"; }
+     *
+     * @return list<Failure>
+     */
+    public function failures(): array
+    {
+        return [
+            ...array_filter($this->thresholds, static fn (ThresholdResult $threshold): bool => ! $threshold->passed),
+            ...array_filter($this->checks, static fn (CheckResult $check): bool => $check->failed()),
+        ];
     }
 
     /**

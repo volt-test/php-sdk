@@ -13,8 +13,9 @@ use VoltTest\Duration;
 final readonly class PhaseTiming
 {
     /**
-     * @param array<string, Duration> $percentiles Keyed "p50", "p75", "p90", "p95", "p99" and
-     *                                             "p99.9". The engine writes them only for waiting.
+     * @param array<string, Duration> $percentiles Every percentile the engine wrote, keyed as in
+     *                                             the JSON ("p50" ... "p99.9") and in its order.
+     *                                             The engine writes them only for waiting.
      */
     private function __construct(
         public ?Duration $avg,

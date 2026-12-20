@@ -12,9 +12,6 @@ use VoltTest\Duration;
  */
 final class Fields
 {
-    // The percentile keys of the result document, in order.
-    private const PERCENTILES = ['p50', 'p75', 'p90', 'p95', 'p99', 'p99.9'];
-
     /**
      * @param array<array-key, mixed> $data
      */
@@ -43,6 +40,7 @@ final class Fields
 
     /**
      * A JSON number as a float. Go writes a whole float as a JSON integer, e.g. "error_rate": 0.
+     * Null for a number too large for a float, e.g. 1e999, which json_decode() makes INF.
      *
      * @param array<array-key, mixed> $data
      */
@@ -50,7 +48,7 @@ final class Fields
     {
         $value = $data[$key] ?? null;
 
-        return is_int($value) || is_float($value) ? (float) $value : null;
+        return is_int($value) || (is_float($value) && is_finite($value)) ? (float) $value : null;
     }
 
     /**
@@ -116,8 +114,9 @@ final class Fields
     }
 
     /**
-     * The known percentiles of a "percentiles" object, keyed as in the JSON (e.g. "p99.9").
-     * Missing or unreadable ones are left out; "max" is not a percentile.
+     * Every duration of a "percentiles" object, keyed as in the JSON (e.g. "p99.9") and in its
+     * order, so a percentile a newer engine adds is kept. "max" is not a percentile, and a value
+     * that is not a duration is left out, as is an all-digit key, which PHP makes an integer.
      *
      * @param array<array-key, mixed>|null $percentiles
      *
@@ -126,8 +125,8 @@ final class Fields
     public static function percentiles(?array $percentiles): array
     {
         $durations = [];
-        foreach (self::PERCENTILES as $name) {
-            $duration = self::duration($percentiles ?? [], $name);
+        foreach ($percentiles ?? [] as $name => $value) {
+            $duration = is_string($name) && $name !== 'max' ? self::duration([$name => $value], $name) : null;
             if ($duration !== null) {
                 $durations[$name] = $duration;
             }

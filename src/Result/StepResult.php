@@ -28,9 +28,10 @@ final readonly class StepResult
      * @param Duration|null $p95 95th percentile response time.
      * @param Duration|null $p99 99th percentile response time.
      * @param Duration|null $p999 99.9th percentile response time; can be slightly above max.
-     * @param array<string, Duration> $percentiles Response time percentiles keyed "p50", "p75",
-     *                                             "p90", "p95", "p99" and "p99.9", from a histogram:
-     *                                             a high one can be slightly above max.
+     * @param array<string, Duration> $percentiles Every response time percentile the engine wrote,
+     *                                             keyed as in the JSON ("p50" ... "p99.9") and in
+     *                                             its order, from a histogram: a high one can be
+     *                                             slightly above max.
      * @param Timing|null $timing Time per request phase; null when the engine left it out.
      * @param int $skipped Times a skip condition skipped the step. A skipped step sends nothing.
      * @param int $redirects Redirects followed, summed over the step's requests.

@@ -1,0 +1,18 @@
+<?php
+
+namespace VoltTest\Result;
+
+/**
+ * A threshold or check result that can say what it measured in one line. Result::failures()
+ * lists the ones that failed the run.
+ *
+ * Example: foreach ($result->failures() as $failure) { echo $failure->describe(), "\n"; }
+ */
+interface Failure
+{
+    /**
+     * One line for a CI log, e.g. "Checkout/Pay: p95 < 500ms (actual 612.4ms)". Names are
+     * printed with control characters and line breaks replaced by spaces.
+     */
+    public function describe(): string;
+}
