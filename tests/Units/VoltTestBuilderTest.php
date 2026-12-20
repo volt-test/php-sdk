@@ -403,6 +403,15 @@ class VoltTestBuilderTest extends TestCase
         VoltTest::create('T')->scenario($name);
     }
 
+    #[DataProvider('blankNames')]
+    public function testSetNameRefusesBlankName(string $name): void
+    {
+        $this->expectException(ConfigException::class);
+        $this->expectExceptionMessage('name must not be blank: pass the test name to setName()');
+
+        VoltTest::create('T')->setName($name);
+    }
+
     public function testScenarioRefusesDuplicateName(): void
     {
         $test = VoltTest::create('T');

@@ -71,7 +71,8 @@ class VoltTest
     /**
      * Reads a test definition written by toJson() or another schema_version "2.0" tool.
      *
-     * Scenarios are kept exactly as written and are not checked here: extractors, and object or
+     * Scenarios are kept exactly as written; only their names are checked here, and two
+     * scenarios with the same name are refused. Extractors, and object or
      * string thresholds on a scenario or step, come back unchanged. A body_json object or array
      * is kept as its JSON text with only the white space outside strings removed, so numbers such
      * as 19.90 and 12345678901234567890, {} and [], and string escapes are written back as read.
@@ -267,8 +268,16 @@ class VoltTest
         return $this;
     }
 
+    /**
+     * Renames the test; a later call replaces an earlier one.
+     *
+     * @throws ConfigException when the name is blank
+     */
     public function setName(string $name): self
     {
+        if (trim($name) === '') {
+            throw new ConfigException('name must not be blank: pass the test name to setName()');
+        }
         $this->config->setName($name);
 
         return $this;
@@ -817,6 +826,7 @@ class VoltTest
             BodyJsonScanner::restore($scenarios, is_array($tree) ? $tree : [], 'scenarios');
         }
         $imported = [];
+        $seen = [];
         foreach ($scenarios as $i => $scenario) {
             $path = sprintf('scenarios[%d]', $i);
             if (! $scenario instanceof \stdClass) {
@@ -826,6 +836,14 @@ class VoltTest
             if (! is_string($name) || trim($name) === '') {
                 throw new ConfigException(sprintf('fromJson(): %s.name must be a non-blank string, got %s', $path, self::describe($name)));
             }
+            if (isset($seen[$name])) {
+                throw new ConfigException(sprintf(
+                    "fromJson(): %s.name '%s' is already used; scenario names must be unique",
+                    $path,
+                    $name
+                ));
+            }
+            $seen[$name] = true;
             self::checkKeepable($scenario, $path);
             $imported[] = new ImportedScenario($name, $scenario);
         }

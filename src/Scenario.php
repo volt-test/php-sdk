@@ -23,6 +23,9 @@ final class Scenario
     /** @var list<Step> */
     private array $steps = [];
 
+    /** @var array<string, true> Step names already used in this scenario. */
+    private array $stepNames = [];
+
     private ?Csv $data = null;
 
     /** @var list<string|array{expr: string, abort_on_fail: true, delay_abort?: string}> */
@@ -42,10 +45,19 @@ final class Scenario
      * Adds a step after the earlier steps.
      *
      * Example: $scenario->step('Home')->get('https://example.com/')
+     *
+     * @throws ConfigException when a step with the same name already exists in this scenario
      */
     public function step(string $name): Step
     {
+        if (isset($this->stepNames[$name])) {
+            throw new ConfigException($this->prefix() . sprintf(
+                "step name '%s' is already used; step names must be unique within a scenario",
+                $name
+            ));
+        }
         $step = new Step($name);
+        $this->stepNames[$name] = true;
         $this->steps[] = $step;
 
         return $step;
