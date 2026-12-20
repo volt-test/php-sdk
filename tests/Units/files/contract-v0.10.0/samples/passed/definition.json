@@ -1,0 +1,30 @@
+{
+  "schema_version": "2.0",
+  "name": "Example",
+  "virtual_users": 2,
+  "duration": "5s",
+  "target": {
+    "base_url": "http://localhost:18080"
+  },
+  "thresholds": [
+    "p95 < 2s",
+    "error_rate < 1%"
+  ],
+  "scenarios": [
+    {
+      "name": "Browse",
+      "steps": [
+        {
+          "name": "Slow page",
+          "request": {
+            "method": "GET",
+            "url": "/slow"
+          },
+          "checks": [
+            { "type": "status", "in": [200] }
+          ]
+        }
+      ]
+    }
+  ]
+}

@@ -268,7 +268,12 @@ final class ProgressStream
         return isset($percentiles[$name]) ? Duration::fromResultMilliseconds($percentiles[$name]) : null;
     }
 
-    private static function time(mixed $value): ?\DateTimeImmutable
+    /**
+     * An RFC 3339 time as the engine writes it, or null for anything else, e.g. "now".
+     *
+     * @internal
+     */
+    public static function time(mixed $value): ?\DateTimeImmutable
     {
         if (! is_string($value) || preg_match(self::TIME, $value) !== 1) {
             return null;
