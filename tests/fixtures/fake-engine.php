@@ -1,7 +1,7 @@
 <?php
 
-// A stand-in for the engine binary, run as `php fake-engine.php <script> <engine arguments>`.
-// <script> is base64 JSON:
+// A stand-in for the engine binary, run as `php fake-engine.php <script file> <engine arguments>`.
+// <script file> holds JSON:
 //   version:     {"exit": int, "stdout": string} answered to --version (default: a 2.0 engine)
 //   steps:       list of {"stdout": string} | {"stderr": string} | {"sleep_ms": int}
 //                | {"touch": path} | {"wait_signal_ms": int}, run in order
@@ -16,7 +16,8 @@
 // Sleeps run to their end even when a signal arrives.
 
 $argv = is_array($_SERVER['argv'] ?? null) ? array_values(array_map(static fn (mixed $a): string => is_string($a) ? $a : '', $_SERVER['argv'])) : [];
-$script = json_decode((string) base64_decode($argv[1] ?? '', true), true);
+$scriptFile = $argv[1] ?? '';
+$script = $scriptFile !== '' && is_file($scriptFile) ? json_decode((string) file_get_contents($scriptFile), true) : null;
 if (! is_array($script)) {
     fwrite(STDERR, "fake-engine: bad script\n");
     exit(99);

@@ -31,6 +31,9 @@ class TestableProcessManager extends ProcessManager
 
     private ?string $stdinFile = null;
 
+    /** @var list<string> */
+    private array $scriptFiles = [];
+
     private ?string $writtenInput = null;
 
     private bool $processStarted = false;
@@ -58,7 +61,7 @@ class TestableProcessManager extends ProcessManager
 
     public function __destruct()
     {
-        foreach ([$this->envFile, $this->stdinFile] as $file) {
+        foreach ([$this->envFile, $this->stdinFile, ...$this->scriptFiles] as $file) {
             if ($file !== null && is_file($file)) {
                 unlink($file);
             }
@@ -237,10 +240,15 @@ class TestableProcessManager extends ProcessManager
             }
         }
 
+        // A file, not an argument: scripts can pass Windows' 32K command-line limit.
+        $scriptFile = $this->tempFile();
+        $this->scriptFiles[] = $scriptFile;
+        file_put_contents($scriptFile, (string) json_encode($script));
+
         $process = $this->newProcess([
             PHP_BINARY,
             self::FAKE_ENGINE,
-            base64_encode((string) json_encode($script)),
+            $scriptFile,
             ...$arguments,
         ]);
         if (! in_array('--version', $arguments, true)) {
