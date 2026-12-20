@@ -10,21 +10,19 @@ jobs:
   test:
     name: PHP Tests - ${{ matrix.os }} - PHP ${{ matrix.php }}
     runs-on: ${{ matrix.os }}
+    timeout-minutes: 20
     permissions:
       contents: read
 
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-latest, macos-latest]
+        os: [ubuntu-latest, macos-latest, windows-latest]
         php: ['8.3', '8.4', '8.5']
     steps:
       - uses: actions/checkout@v7
 
-      # PHP from the matrix (the previous hand-rolled apt/brew steps always installed 8.2,
-      # so the matrix versions were never actually exercised).
       - name: Setup PHP ${{ matrix.php }}
-        if: matrix.os != 'windows-latest'
         uses: shivammathur/setup-php@v2
         with:
           php-version: ${{ matrix.php }}
@@ -32,33 +30,16 @@ jobs:
           tools: composer:v2
           coverage: none
 
-      - name: Setup PHP (Windows)
-        if: matrix.os == 'windows-latest'
+      # Composer's install script picks the engine asset from this; AMD64 means the 64-bit build.
+      - name: Show machine type (Windows)
+        if: runner.os == 'Windows'
         run: |
-          choco install php --version=8.2 --params '"/ExtensionList:mbstring,curl,openssl,xml"'
-          refreshenv
-          # Download CA bundle
-          Invoke-WebRequest -Uri https://curl.se/ca/cacert.pem -OutFile C:\tools\cacert.pem
-          # Configure PHP to use the CA bundle
-          $phpIni = php --ini | Select-String "Loaded Configuration File" | ForEach-Object { $_.Line.Split()[-1] }
-          Add-Content $phpIni "`nopenssl.cafile = C:\tools\cacert.pem"
-          php -v
-        shell: pwsh
-
-      - name: Install Composer (Windows)
-        if: matrix.os == 'windows-latest'
-        run: |
-          php -r "copy('https://getcomposer.org/installer', 'composer-setup.php');"
-          php composer-setup.php
-          php -r "unlink('composer-setup.php');"
-          mkdir -p C:\tools\composer
-          move composer.phar C:\tools\composer\composer
-          echo "C:\tools\composer" | Out-File -FilePath $env:GITHUB_PATH -Encoding utf8 -Append
-        shell: pwsh
+          php -r 'echo "php_uname(m): ", php_uname("m"), PHP_EOL;'
+        shell: bash
 
       - name: Get Composer Cache Directory
         id: composer-cache
-        run: echo "dir=$(composer config cache-files-dir)" >> $GITHUB_OUTPUT
+        run: echo "dir=$(composer config cache-files-dir)" >> "$GITHUB_OUTPUT"
         shell: bash
 
       - name: Cache Composer packages
@@ -69,18 +50,24 @@ jobs:
           restore-keys: |
             ${{ runner.os }}-composer-
 
-      - name: Install dependencies (Windows)
-        if: matrix.os == 'windows-latest'
-        run: composer install --prefer-dist --no-progress --ignore-platform-req=ext-pcntl
-        shell: bash
-
-      - name: Install dependencies (Unix)
-        if: matrix.os != 'windows-latest'
+      # The post-install script downloads the engine and checks its SHA-256.
+      - name: Install dependencies
         run: composer install --prefer-dist --no-progress
         shell: bash
 
       - name: Run test suite
         run: vendor/bin/phpunit
+        shell: bash
+
+      # Real runs of the downloaded engine against a local php -S. A skip fails the job.
+      - name: Engine smoke tests
+        run: vendor/bin/phpunit --group engine-smoke --fail-on-skipped --fail-on-empty-test-suite
+        shell: bash
+
+      # Ctrl+C handling; a missing pcntl or posix skips these tests, which fails the job.
+      - name: POSIX signal tests
+        if: runner.os != 'Windows'
+        run: vendor/bin/phpunit --group posix-signals --fail-on-skipped --fail-on-empty-test-suite
         shell: bash
 
       - name: Upload test artifacts
@@ -92,6 +79,97 @@ jobs:
             ./build/logs
             ./phpunit.xml
             ./coverage.xml
+
+  # Installs exactly each symfony/process floor. php-cs-fixer's own symfony/process
+  # constraint is above the floors, so it is removed first.
+  process-lowest:
+    name: symfony/process lowest - ${{ matrix.floor }} - PHP ${{ matrix.php }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    permissions:
+      contents: read
+
+    strategy:
+      fail-fast: false
+      matrix:
+        # One row per alternative in composer.json require.symfony/process.
+        include:
+          - php: '8.3'
+            floor: '6.4.33'
+          - php: '8.3'
+            floor: '7.4.5'
+          - php: '8.4'
+            floor: '8.0.5'
+    env:
+      FLOOR: ${{ matrix.floor }}
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Setup PHP ${{ matrix.php }}
+        uses: shivammathur/setup-php@v2
+        with:
+          php-version: ${{ matrix.php }}
+          extensions: mbstring, curl, xml, openssl
+          tools: composer:v2
+          coverage: none
+
+      - name: Check the floor is in composer.json
+        run: |
+          php <<'PHP'
+          <?php
+          $constraint = json_decode(file_get_contents('composer.json'), true)['require']['symfony/process'] ?? '';
+          $floor = getenv('FLOOR');
+          if (!in_array('^' . $floor, array_map('trim', explode('||', $constraint)), true)) {
+              echo "::error::composer.json require.symfony/process is '{$constraint}', which has no ^{$floor} alternative; update the process-lowest matrix", PHP_EOL;
+              exit(1);
+          }
+          PHP
+
+      - name: Remove php-cs-fixer
+        run: composer remove --dev friendsofphp/php-cs-fixer --no-update
+
+      - name: Install symfony/process ${{ matrix.floor }}
+        run: composer require "symfony/process:${FLOOR}" -W --prefer-dist --no-progress
+
+      - name: Check the resolved version is the floor
+        run: |
+          resolved="$(composer show symfony/process --format=json | php -r 'echo json_decode(stream_get_contents(STDIN), true)["versions"][0] ?? "";')"
+          echo "symfony/process resolved to ${resolved}"
+          if [ "${resolved}" != "v${FLOOR}" ]; then
+            echo "::error::symfony/process resolved to '${resolved}', expected v${FLOOR}"
+            exit 1
+          fi
+
+      - name: Run test suite
+        run: vendor/bin/phpunit
+
+      - name: Composer audit
+        run: composer audit
+
+  # One real engine download from the GitHub release, checked against its SHA-256 pin.
+  network:
+    name: Network
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    permissions:
+      contents: read
+
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Setup PHP
+        uses: shivammathur/setup-php@v2
+        with:
+          php-version: '8.3'
+          extensions: mbstring, curl, xml, openssl
+          tools: composer:v2
+          coverage: none
+
+      - name: Install dependencies
+        run: composer install --prefer-dist --no-progress
+
+      - name: Run network tests
+        run: vendor/bin/phpunit --group network --fail-on-empty-test-suite
 
   static-analysis:
     name: Static Analysis
@@ -114,7 +192,7 @@ jobs:
 
       - name: Get Composer Cache Directory
         id: composer-cache
-        run: echo "dir=$(composer config cache-files-dir)" >> $GITHUB_OUTPUT
+        run: echo "dir=$(composer config cache-files-dir)" >> "$GITHUB_OUTPUT"
 
       - name: Cache Composer packages
         uses: actions/cache@v6
@@ -154,7 +232,7 @@ jobs:
 
       - name: Get Composer Cache Directory
         id: composer-cache
-        run: echo "dir=$(composer config cache-files-dir)" >> $GITHUB_OUTPUT
+        run: echo "dir=$(composer config cache-files-dir)" >> "$GITHUB_OUTPUT"
 
       - name: Cache Composer packages
         uses: actions/cache@v6
@@ -204,3 +282,8 @@ jobs:
 
       - name: Install without dev dependencies
         run: composer install --no-dev --no-scripts --prefer-dist --no-progress
+
+      # A runtime require that is missing from composer.json fails here.
+      - name: Autoload Process and ProcessManager
+        run: |
+          php -r 'require "vendor/autoload.php"; exit(class_exists(Symfony\Component\Process\Process::class) && class_exists(VoltTest\ProcessManager::class) ? 0 : 1);'
