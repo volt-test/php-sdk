@@ -9,8 +9,8 @@ use Tests\Support\TestableProcessManager;
 use VoltTest\Exceptions\EngineException;
 use VoltTest\Exceptions\RunStoppedException;
 use VoltTest\Exceptions\VoltTestException;
-use VoltTest\Progress;
-use VoltTest\Result;
+use VoltTest\Result\Progress;
+use VoltTest\Result\Result;
 
 /**
  * How run() reads the engine: the exit code and result document, and the progress stream on
@@ -282,15 +282,18 @@ class ProcessManagerTest extends TestCase
 
         $this->assertCount(2, $windows);
         [$first, $second] = $windows;
-        $this->assertSame(710.0, $first->elapsed->toMilliseconds());
+        $this->assertSame(709.582, $first->elapsed->toMilliseconds());
         $this->assertSame(2, $first->activeVirtualUsers);
         $this->assertSame(30, $first->requests);
         $this->assertSame(3, $first->failedRequests);
         $this->assertSame(36.5, $first->rps);
         $this->assertSame(10.0, $first->errorRate);
-        $this->assertSame([51.487, 53.215, 60.0], [$first->p50, $first->p95, $first->p99]);
+        $this->assertSame(
+            [51_487_000, 53_215_000, 60_000_000],
+            [$first->p50?->toNanoseconds(), $first->p95?->toNanoseconds(), $first->p99?->toNanoseconds()]
+        );
         $this->assertSame('load', $first->phase);
-        $this->assertSame(1710.0, $second->elapsed->toMilliseconds());
+        $this->assertSame(1709.582, $second->elapsed->toMilliseconds());
         $this->assertSame('grace', $second->phase);
         $this->assertSame(0.0, $second->rps);
         $this->assertNull($second->p95);
@@ -306,7 +309,7 @@ class ProcessManagerTest extends TestCase
 
         $elapsed = array_map(fn (Progress $p) => $p->elapsed->toMilliseconds(), $this->runWithProgress());
 
-        $this->assertSame([710.0, 1899.0, 2210.0], $elapsed);
+        $this->assertSame([709.582, 1898.882, 2209.582], $elapsed);
     }
 
     public function testElapsedIsNeverNegative(): void
@@ -372,6 +375,7 @@ class ProcessManagerTest extends TestCase
             'window_end not a time' => [['window_end' => 'tomorrow']],
             'window_end as a number' => [['window_end' => 1734618559]],
             'impossible date' => [['window_end' => '2026-13-45T99:99:99Z']],
+            'window_end 300 years on' => [['window_end' => '2326-12-19T14:29:19Z']],
         ];
     }
 
@@ -417,11 +421,37 @@ class ProcessManagerTest extends TestCase
         $windows = $this->runWithProgress();
 
         $this->assertCount(2, $windows);
-        $this->assertSame(832.0, $windows[0]->elapsed->toMilliseconds());
+        $this->assertSame(832.039, $windows[0]->elapsed->toMilliseconds());
         $this->assertSame(2, $windows[0]->activeVirtualUsers);
-        $this->assertSame(53.215, $windows[0]->p95);
-        $this->assertSame(1021.0, $windows[1]->elapsed->toMilliseconds());
+        $this->assertSame(53_215_000, $windows[0]->p95?->toNanoseconds());
+        $this->assertSame('53.215ms', (string) $windows[0]->p95);
+        $this->assertSame(1021.413, $windows[1]->elapsed->toMilliseconds());
         $this->assertSame(8, $windows[1]->requests);
+    }
+
+    public function testWindowWithoutPercentilesHasNullPercentiles(): void
+    {
+        $this->processManager->setMockStderr(self::window([], ['percentiles']));
+
+        $windows = $this->runWithProgress();
+
+        $this->assertCount(1, $windows);
+        $this->assertSame([null, null, null], [$windows[0]->p50, $windows[0]->p95, $windows[0]->p99]);
+    }
+
+    public function testPercentileThatIsNotADurationIsNullAndTheWindowStays(): void
+    {
+        $this->processManager->setMockStderr(
+            self::window(['percentiles' => ['p50' => -1, 'p75' => 52, 'p95' => 1e300, 'p99' => 60]])
+        );
+
+        $windows = $this->runWithProgress();
+
+        $this->assertCount(1, $windows);
+        $this->assertNull($windows[0]->p50);
+        $this->assertNull($windows[0]->p95);
+        $this->assertSame(60_000_000, $windows[0]->p99?->toNanoseconds());
+        $this->assertSame(30, $windows[0]->requests);
     }
 
     public function testReadmeExampleRunsWithoutWarnings(): void
@@ -448,7 +478,7 @@ class ProcessManagerTest extends TestCase
             restore_error_handler();
         }
 
-        $this->assertSame("832ms  users: 2  p95: 53.215\n1s21ms  users: 0  p95: 51.583\n1s832ms  users: 2  p95: \n", $printed);
+        $this->assertSame("832.039ms  users: 2  p95: 53.215ms\n1s21.413ms  users: 0  p95: 51.583ms\n1s832.039ms  users: 2  p95: \n", $printed);
     }
 
     public function testOnProgressExceptionStopsTheEngineAndIsRethrown(): void

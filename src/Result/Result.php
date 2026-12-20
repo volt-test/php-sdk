@@ -1,6 +1,6 @@
 <?php
 
-namespace VoltTest;
+namespace VoltTest\Result;
 
 /**
  * The engine's result document of a local run. The verdict is the engine's: the SDK does not

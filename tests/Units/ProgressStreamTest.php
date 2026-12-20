@@ -33,13 +33,13 @@ class ProgressStreamTest extends TestCase
             // 20 ms, closed before any virtual user started.
             self::window('2026-12-20T08:12:07.98Z', '2026-12-20T08:12:08Z', 'load', 0, 0)
             . self::window('2026-12-20T08:12:12Z', '2026-12-20T08:12:13Z', 'load', 2, 88)
-            // 0.3 ms: its elapsed rounds to the previous window's.
+            // 0.3 ms: its elapsed is only 0.3 ms past the previous window's.
             . self::window('2026-12-20T08:12:13Z', '2026-12-20T08:12:13.0003Z', 'grace', 0, 0)
         );
 
         $progress = $stream->takeProgress();
 
-        $this->assertSame([20.0, 5020.0, 5020.0], array_map(fn ($p) => $p->elapsed->toMilliseconds(), $progress));
+        $this->assertSame([20.0, 5020.0, 5020.3], array_map(fn ($p) => $p->elapsed->toMilliseconds(), $progress));
         $this->assertSame([0, 2, 0], array_map(fn ($p) => $p->activeVirtualUsers, $progress));
         $this->assertSame(['load', 'load', 'grace'], array_map(fn ($p) => $p->phase, $progress));
         $this->assertSame([0, 88, 0], array_map(fn ($p) => $p->requests, $progress));

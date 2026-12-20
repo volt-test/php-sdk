@@ -15,6 +15,8 @@ use VoltTest\Exceptions\RunFailedException;
 use VoltTest\Exceptions\RunStoppedException;
 use VoltTest\Exceptions\VoltTestException;
 use VoltTest\Load\Load;
+use VoltTest\Result\Progress;
+use VoltTest\Result\Result;
 
 class VoltTest
 {

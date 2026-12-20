@@ -1,6 +1,8 @@
 <?php
 
-namespace VoltTest;
+namespace VoltTest\Result;
+
+use VoltTest\Duration;
 
 /**
  * One window of a running test, about a second long, as passed to run()'s onProgress callback.
@@ -15,9 +17,12 @@ final readonly class Progress
      * @param int $activeVirtualUsers Virtual users running at the end of the window.
      * @param float $rps Requests completed per second in this window.
      * @param float $errorRate Failed requests in this window, in percent (0 to 100).
-     * @param float|null $p50 Median response time in ms; null when the window has no requests.
-     * @param float|null $p95 95th percentile response time in ms; null when the window has no requests.
-     * @param float|null $p99 99th percentile response time in ms; null when the window has no requests.
+     * @param Duration|null $p50 Median response time; null when the window has no
+     *                            requests, or the engine's value is negative or too long.
+     * @param Duration|null $p95 95th percentile response time; null when the window has no
+     *                            requests, or the engine's value is negative or too long.
+     * @param Duration|null $p99 99th percentile response time; null when the window has no
+     *                            requests, or the engine's value is negative or too long.
      * @param int $requests Requests completed in this window.
      * @param int $failedRequests Requests that failed in this window.
      * @param string|null $phase "load", or "grace" once the duration has ended and virtual users
@@ -30,9 +35,9 @@ final readonly class Progress
         public int $activeVirtualUsers,
         public float $rps,
         public float $errorRate,
-        public ?float $p50,
-        public ?float $p95,
-        public ?float $p99,
+        public ?Duration $p50,
+        public ?Duration $p95,
+        public ?Duration $p99,
         public int $requests,
         public int $failedRequests,
         public ?string $phase,
