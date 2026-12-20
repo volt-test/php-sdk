@@ -8,6 +8,7 @@ use VoltTest\Exceptions\CloudException;
 use VoltTest\Exceptions\CloudTimeoutException;
 use VoltTest\Exceptions\ConfigException;
 use VoltTest\Exceptions\EngineException;
+use VoltTest\Exceptions\EngineInstallException;
 use VoltTest\Exceptions\ErrorHandler;
 use VoltTest\Exceptions\PlanLimitException;
 use VoltTest\Exceptions\RunFailedException;
@@ -249,8 +250,10 @@ class VoltTest
     }
 
     /**
-     * Sets the engine binary run() starts; a later call replaces it. Without it, run() uses the
-     * engine the SDK installs.
+     * Sets the engine binary run() starts; a later call replaces it. Without it, run() uses
+     * Engine::locate(), looked up when the test first runs: VOLTTEST_BINARY when set, else the first
+     * `volt-test` on PATH outside Composer's bin directory, else the engine the SDK installs there.
+     * See Engine::locate() for the details.
      *
      * Example: $test->engine(Engine::at('/usr/local/bin/volt-test'))
      */
@@ -416,32 +419,39 @@ class VoltTest
      * by itself, without a result to read; a SIGTERM to PHP alone ends PHP and leaves the engine
      * running until the test's end. On Windows no handler is installed.
      *
-     * Without engine(), or with Engine::locate(), run() first installs the engine in Composer's
-     * bin directory when it is missing or another version: it downloads it, checks its SHA-256
-     * and prints nothing.
+     * Without engine(), or with Engine::locate(), the first run() looks the engine up in this
+     * order: VOLTTEST_BINARY, then the first `volt-test` on PATH outside Composer's bin directory,
+     * then Composer's bin directory, where run() first installs the engine when it is missing or
+     * another version: it downloads it, checks its SHA-256 and prints nothing. An engine from
+     * VOLTTEST_BINARY or PATH that can't run 2.0 definitions fails the run, naming where it was found.
      *
-     * Cloud runs aren't available in SDK 2.x yet: after cloud(), run() throws. With
-     * Engine::locate() and no engine installed, the engine is still downloaded before that.
+     * Cloud runs aren't available in SDK 2.x yet: after cloud(), run() throws. When the engine
+     * comes from Composer's bin directory and none is installed, it is still downloaded before that.
      *
      * Example: $result = $test->run(fn (Progress $p) => printf("%s  users: %d\n", $p->elapsed, $p->activeVirtualUsers));
      *
      * @param (callable(Progress): void)|null $onProgress
      *
-     * @throws ConfigException when the test is invalid, the engine is missing, can't be started or
-     *                         can't run 2.0 definitions, or cloud() was called
+     * @throws ConfigException when the test is invalid, VOLTTEST_BINARY is not an executable file,
+     *                         the engine is missing, can't be started or can't run 2.0 definitions,
+     *                         or cloud() was called
      * @throws EngineException when the engine could not run the test, e.g. it refused the
      *                         definition; the message is the engine's
      * @throws RunStoppedException when a signal stopped the run, or PHP got one during it; result()
      *                             holds what the engine wrote, null when it was killed
-     * @throws \RuntimeException when the engine has to be installed and the download or its
-     *                           SHA-256 check fails
+     * @throws EngineInstallException when the engine has to be installed and the platform is
+     *                                 unsupported, the download or its SHA-256 check fails, or the
+     *                                 binary can't be written
      */
     public function run(?callable $onProgress = null): Result|CloudRun|null
     {
         // Built first, so an invalid test fails before the engine is looked up or started.
         $config = $this->runPayload();
-        $processManager = $this->processManager
-            ??= new ProcessManager(($this->engine ?? Engine::locate())->binaryPath());
+        if ($this->processManager === null) {
+            [$binaryPath, $foundIn] = ($this->engine ?? Engine::locate())->resolve();
+            $this->processManager = new ProcessManager($binaryPath, $foundIn);
+        }
+        $processManager = $this->processManager;
 
         if ($this->cloudApiKey !== null) {
             $output = $processManager->executeCloud($config);

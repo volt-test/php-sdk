@@ -61,9 +61,17 @@ class ProcessManager
 
     private string $binaryPath;
 
-    public function __construct(string $binaryPath)
+    /** @var 'VOLTTEST_BINARY'|'PATH'|null */
+    private ?string $foundIn;
+
+    /**
+     * @param 'VOLTTEST_BINARY'|'PATH'|null $foundIn where Engine::locate() found the binary, named
+     *                                              when it can't run 2.0 definitions
+     */
+    public function __construct(string $binaryPath, ?string $foundIn = null)
     {
         $this->binaryPath = $binaryPath;
+        $this->foundIn = $foundIn;
     }
 
     /**
@@ -459,7 +467,7 @@ class ProcessManager
                 }
             } while ($running);
         } catch (ProcessTimedOutException) {
-            throw new ConfigException(self::engineVersionMessage(sprintf(
+            throw new ConfigException($this->engineVersionMessage(sprintf(
                 'The engine at %s did not answer --version --json within %s s.',
                 $this->binaryPath,
                 self::seconds($this->engineVersionTimeout)
@@ -487,7 +495,7 @@ class ProcessManager
 
         [$exitCode, $output] = $this->readEngineVersion();
         if ($exitCode !== 0) {
-            throw new ConfigException(self::engineVersionMessage(sprintf(
+            throw new ConfigException($this->engineVersionMessage(sprintf(
                 'The engine at %s exited with code %d on --version --json (%s).',
                 $this->binaryPath,
                 $exitCode,
@@ -497,7 +505,7 @@ class ProcessManager
 
         $report = json_decode($output);
         if (! $report instanceof \stdClass) {
-            throw new ConfigException(self::engineVersionMessage(sprintf(
+            throw new ConfigException($this->engineVersionMessage(sprintf(
                 'The engine at %s answered --version --json with "%s", not a version report.',
                 $this->binaryPath,
                 self::firstLine($output)
@@ -508,7 +516,7 @@ class ProcessManager
         if (! is_array($supported) || ! in_array(self::SCHEMA_VERSION, $supported, true)) {
             $version = $report->engine_version ?? null;
 
-            throw new ConfigException(self::engineVersionMessage(sprintf(
+            throw new ConfigException($this->engineVersionMessage(sprintf(
                 'The engine at %s (version %s) supports schema versions %s, not %s.',
                 $this->binaryPath,
                 is_string($version) ? self::firstLine($version) : 'unknown',
@@ -520,10 +528,16 @@ class ProcessManager
         $this->engineChecked = true;
     }
 
-    private static function engineVersionMessage(string $problem): string
+    private function engineVersionMessage(string $problem): string
     {
-        return $problem . ' SDK 2.x needs the 2.0 preview engine: run `composer install` (or `composer volt-test`) '
-            . 'to download it, or point Engine::at() at a 2.0 preview binary.';
+        return $problem . match ($this->foundIn) {
+            'VOLTTEST_BINARY' => ' It is the binary VOLTTEST_BINARY names. SDK 2.x needs the 2.0 preview engine: point '
+                . 'VOLTTEST_BINARY or Engine::at() at a 2.0 preview binary, or unset VOLTTEST_BINARY.',
+            'PATH' => ' It was found on PATH. SDK 2.x needs the 2.0 preview engine: upgrade or remove the engine on '
+                . 'PATH, or point VOLTTEST_BINARY or Engine::at() at a 2.0 preview binary.',
+            null => ' SDK 2.x needs the 2.0 preview engine: run `composer install` (or `composer volt-test`) '
+                . 'to download it, or point Engine::at() at a 2.0 preview binary.',
+        };
     }
 
     /**

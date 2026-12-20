@@ -48,9 +48,12 @@ class TestableProcessManager extends ProcessManager
     /** @var array<string, mixed> */
     private array $mockScript = [];
 
-    public function __construct(string $binaryPath = '/never/used')
+    /**
+     * @param 'VOLTTEST_BINARY'|'PATH'|null $foundIn
+     */
+    public function __construct(string $binaryPath = '/never/used', ?string $foundIn = null)
     {
-        parent::__construct($binaryPath);
+        parent::__construct($binaryPath, $foundIn);
     }
 
     public function __destruct()

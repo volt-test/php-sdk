@@ -6,7 +6,10 @@ use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\Attributes\Group;
 use PHPUnit\Framework\TestCase;
 use Symfony\Component\Process\Process;
+use Tests\Support\EngineLookupEnvironment;
 use VoltTest\Engine;
+use VoltTest\Exceptions\EngineInstallException;
+use VoltTest\Exceptions\VoltTestException;
 use VoltTest\Platform;
 
 /**
@@ -15,6 +18,8 @@ use VoltTest\Platform;
  */
 class PlatformTest extends TestCase
 {
+    use EngineLookupEnvironment;
+
     private const VERSION = 'v2.0.0-preview.1';
 
     private const BASE_URL = 'https://github.com/volt-test/binaries/releases/download/v2.0.0-preview.1/';
@@ -40,6 +45,7 @@ class PlatformTest extends TestCase
         }
         $this->binDir = $this->tempRoot . '/vendor/bin';
         putenv('COMPOSER_VENDOR_DIR=' . $this->tempRoot . '/vendor');
+        $this->isolateEngineLookup();
     }
 
     protected function tearDown(): void
@@ -48,6 +54,7 @@ class PlatformTest extends TestCase
         Platform::useDownloader(null);
         Platform::usePlatform(null);
         $this->restoreVendorDirEnv();
+        $this->restoreEngineLookup();
 
         if ($this->realEngineHash === null) {
             $this->assertFileDoesNotExist(self::realEnginePath());
@@ -109,7 +116,7 @@ class PlatformTest extends TestCase
         try {
             Platform::ensureInstalled();
             $this->fail('ensureInstalled() installed bytes that are not the pinned asset');
-        } catch (\RuntimeException $e) {
+        } catch (EngineInstallException $e) {
             $this->assertSame(
                 sprintf(
                     'The engine downloaded from %s has SHA-256 %s, but %s was expected. Nothing was installed.',
@@ -147,7 +154,7 @@ class PlatformTest extends TestCase
         try {
             Platform::ensureInstalled();
             $this->fail("ensureInstalled() accepted $platform");
-        } catch (\RuntimeException $e) {
+        } catch (EngineInstallException $e) {
             $this->assertSame(
                 "Platform $platform is not supported: VoltTest ships engine binaries for "
                 . 'linux-amd64, linux-arm64, darwin-amd64, darwin-arm64, windows-amd64 only.',
@@ -171,7 +178,7 @@ class PlatformTest extends TestCase
         try {
             Platform::ensureInstalled();
             $this->fail('ensureInstalled() installed a download whose SHA-256 is not the pinned one');
-        } catch (\RuntimeException $e) {
+        } catch (EngineInstallException $e) {
             $this->assertStringContainsString(hash('sha256', 'tampered engine'), $e->getMessage());
         }
 
@@ -193,11 +200,87 @@ class PlatformTest extends TestCase
         try {
             Platform::ensureInstalled();
             $this->fail('ensureInstalled() returned after a failed download');
-        } catch (\RuntimeException $e) {
+        } catch (EngineInstallException $e) {
             $this->assertSame('connection reset', $e->getMessage());
+            $this->assertInstanceOf(\RuntimeException::class, $e->getPrevious());
         }
 
         $this->assertBinDirHolds(['.volt-test.lock']);
+    }
+
+    public function testCurlDownloadFailureIsAnInstallException(): void
+    {
+        $file = $this->tempRoot . '/download';
+
+        try {
+            (new \ReflectionMethod(Platform::class, 'curlDownload'))->invoke(null, 'file:///nonexistent/volt-test', $file);
+            $this->fail('curlDownload() returned for a URL that does not exist');
+        } catch (EngineInstallException $e) {
+            $this->assertStringStartsWith('Could not download the engine from file:///nonexistent/volt-test: ', $e->getMessage());
+        }
+    }
+
+    public function testRenameFailureIsAnInstallException(): void
+    {
+        // A non-empty directory where the binary goes: rename() refuses to replace it on every OS.
+        mkdir(Platform::getBinaryPath(), 0755, true);
+        touch(Platform::getBinaryPath() . '/keep');
+        $this->serveRealEngine();
+
+        try {
+            Platform::ensureInstalled();
+            $this->fail('ensureInstalled() returned when the binary could not be moved into place');
+        } catch (EngineInstallException $e) {
+            $this->assertStringStartsWith('Could not move the downloaded engine to ' . Platform::getBinaryPath(), $e->getMessage());
+        }
+
+        $this->assertBinDirHolds(['.volt-test.lock', basename(Platform::getBinaryPath())]);
+        $this->assertFileExists(Platform::getBinaryPath() . '/keep');
+    }
+
+    /**
+     * @return array<string, array{string}>
+     */
+    public static function installFailures(): array
+    {
+        return [
+            'unsupported platform' => ['platform'],
+            'download failure' => ['download'],
+            'SHA-256 mismatch' => ['sha'],
+            'rename failure' => ['rename'],
+        ];
+    }
+
+    #[DataProvider('installFailures')]
+    public function testEachInstallFailureIsAVoltTestException(string $failure): void
+    {
+        match ($failure) {
+            'platform' => Platform::usePlatform('FreeBSD', 'amd64'),
+            'download' => Platform::useDownloader(static function (): void {
+                throw new \RuntimeException('connection reset');
+            }),
+            'sha' => $this->serveBytes('tampered engine'),
+            'rename' => (function (): void {
+                mkdir(Platform::getBinaryPath(), 0755, true);
+                touch(Platform::getBinaryPath() . '/keep');
+                $this->serveRealEngine();
+            })(),
+            default => $this->fail("No setup for $failure"),
+        };
+
+        try {
+            Platform::ensureInstalled();
+            $this->fail("ensureInstalled() returned despite the $failure failure");
+        } catch (VoltTestException $e) {
+            $this->assertInstanceOf(EngineInstallException::class, $e);
+        }
+
+        try {
+            Engine::locate()->binaryPath();
+            $this->fail("Engine::locate() returned despite the $failure failure");
+        } catch (VoltTestException $e) {
+            $this->assertInstanceOf(EngineInstallException::class, $e);
+        }
     }
 
     public function testMatchingDownloadIsInstalledOnce(): void

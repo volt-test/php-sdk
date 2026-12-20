@@ -18,3 +18,17 @@ In `extractJson()` the `$.` in front of the path is optional, so `'data.token'` 
 A JSON path with chained indexes such as `'rows[0][1]'`, which 1.x accepted, is now refused, as the definition format requires.
 
 Extractor errors are now `ConfigException` (a `VoltTestException`), thrown when you call the method; `InvalidJsonPathException` and `InvalidRegexException` are gone.
+
+Without `engine()`, `run()` now looks for the engine in this order: the `VOLTTEST_BINARY` environment variable, then the first `volt-test` (`volt-test.exe` on Windows) on `PATH` outside Composer's bin directory, then the engine the SDK installs in Composer's bin directory. 1.x used only the last one. An engine from `VOLTTEST_BINARY` or `PATH` that can't run 2.0 definitions fails the run with a `ConfigException` that says where it was found.
+
+Engine install failures (unsupported platform, failed download, SHA-256 mismatch, a binary that can't be written) are now `EngineInstallException`, a `VoltTestException`, instead of `\RuntimeException`:
+
+```php
+// 1.x: new VoltTest() installed the engine
+try { $test = new VoltTest('Checkout'); } catch (\RuntimeException $e) { /* the engine could not be installed */ }
+
+// 2.0: the first run() installs it, when it comes from Composer's bin directory
+use VoltTest\Exceptions\EngineInstallException;
+
+try { $result = $test->run(); } catch (EngineInstallException $e) { /* the engine could not be installed */ }
+```

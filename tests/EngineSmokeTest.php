@@ -132,6 +132,7 @@ class EngineSmokeTest extends TestCase
     {
         $root = sys_get_temp_dir() . '/volt-test-locate-run-' . bin2hex(random_bytes(6));
         mkdir($root . '/vendor', 0755, true);
+        mkdir($root . '/empty');
         $engine = self::engine()->binaryPath();
         $engineHash = hash_file('sha256', $engine);
         $installed = $root . '/vendor/bin/' . basename($engine);
@@ -147,7 +148,7 @@ class EngineSmokeTest extends TestCase
                     $this->server->url() . '/',
                 ],
                 null,
-                ['COMPOSER_VENDOR_DIR' => $root . '/vendor']
+                ['COMPOSER_VENDOR_DIR' => $root . '/vendor', 'VOLTTEST_BINARY' => false] + self::pathEnv($root . '/empty')
             );
             $process->setTimeout(60);
 
@@ -165,8 +166,76 @@ class EngineSmokeTest extends TestCase
             }
             @rmdir($root . '/vendor/bin');
             @rmdir($root . '/vendor');
+            @rmdir($root . '/empty');
             @rmdir($root);
         }
+    }
+
+    public function testRunWithoutEngineUsesTheEngineOnPathAndPrintsNothing(): void
+    {
+        $root = sys_get_temp_dir() . '/volt-test-path-run-' . bin2hex(random_bytes(6));
+        mkdir($root . '/vendor', 0755, true);
+        mkdir($root . '/path');
+        $engine = self::engine()->binaryPath();
+        $onPath = $root . '/path/' . basename($engine);
+        copy($engine, $onPath);
+        chmod($onPath, 0755);
+
+        try {
+            $process = new Process(
+                [
+                    PHP_BINARY,
+                    __DIR__ . '/fixtures/locate-run.php',
+                    dirname(__DIR__) . '/vendor/autoload.php',
+                    $engine,
+                    $root . '/downloads.log',
+                    $this->server->url() . '/',
+                ],
+                null,
+                // An empty vendor dir: falling through to Composer's bin directory would log a download.
+                ['COMPOSER_VENDOR_DIR' => $root . '/vendor', 'VOLTTEST_BINARY' => false] + self::pathEnv($root . '/path')
+            );
+            $process->setTimeout(60);
+
+            $process->run();
+
+            $this->assertSame('', $process->getErrorOutput());
+            $this->assertSame('', $process->getOutput());
+            $this->assertSame(0, $process->getExitCode());
+            $this->assertFileDoesNotExist($root . '/downloads.log', 'run() installed an engine instead of using the one on PATH');
+            $this->assertFileDoesNotExist($root . '/vendor/bin');
+        } finally {
+            self::removeTree($root);
+        }
+    }
+
+    private static function removeTree(string $path): void
+    {
+        if (is_link($path) || is_file($path)) {
+            unlink($path);
+
+            return;
+        }
+        if (! is_dir($path)) {
+            return;
+        }
+        foreach (scandir($path) ?: [] as $entry) {
+            if ($entry !== '.' && $entry !== '..') {
+                self::removeTree($path . '/' . $entry);
+            }
+        }
+        rmdir($path);
+    }
+
+    /**
+     * PATH for a child process, holding only $dir.
+     *
+     * @return array<string, string>
+     */
+    private static function pathEnv(string $dir): array
+    {
+        // Windows names it Path, and the child must not inherit both.
+        return PHP_OS_FAMILY === 'Windows' ? ['PATH' => $dir, 'Path' => $dir] : ['PATH' => $dir];
     }
 
     private function test(string $duration): VoltTest
