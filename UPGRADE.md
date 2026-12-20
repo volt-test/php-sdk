@@ -32,3 +32,54 @@ use VoltTest\Exceptions\EngineInstallException;
 
 try { $result = $test->run(); } catch (EngineInstallException $e) { /* the engine could not be installed */ }
 ```
+
+## TestResult is now Result
+
+`run()` returns a `VoltTest\Result\Result`, read from the engine's JSON result document; `TestResult` is gone. Each 1.x getter maps to:
+
+| 1.x getter | 2.0 replacement |
+|---|---|
+| `getDuration()` | `$result->duration` |
+| `getTotalRequests()` | `->summary->requests` |
+| `getSuccessRate()` | `100 - ->summary->errorRate` |
+| `getRequestsPerSecond()` | `->summary->rps` |
+| `getSuccessRequests()` | `->summary->successfulRequests` |
+| `getFailedRequests()` | `->summary->failedRequests` |
+| `getMinResponseTime()` | `->summary->min` (whole ms) |
+| `getAvgResponseTime()` | `->summary->avg` (whole ms) |
+| `getMaxResponseTime()` | `->summary->max` |
+| `getMedianResponseTime()` | `->summary->p50` |
+| `getP95ResponseTime()` | `->summary->p95` |
+| `getP99ResponseTime()` | `->summary->p99` |
+| `getRawOutput()` | `->toJson()` (the document, not text) |
+| `getAllMetrics()` | `->toArray()` |
+
+`getDuration()` returned a `string` and the six response-time getters a `?string`. Their replacements are `VoltTest\Duration` values, or null when the engine left the value out: cast one with `(string)` for text such as `51.679ms`, or call `toMilliseconds()` for a number. `min` and `avg` are whole milliseconds, truncated by the engine.
+
+`toArray()` is the engine's result document, so its keys are the engine's (`summary.total_requests`, `summary.p95_latency_ms`), not 1.x's `totalRequests` or `responseTime.p95`. Prefer the typed properties.
+
+`$result->duration` is worked out from the run's start and end timestamps in the result, so it includes any stop grace. 1.x returned the duration text the engine printed.
+
+Durations print their part under a millisecond too, e.g. `0.416ms`.
+
+`run(true)` is now `run(fn (Progress $p) => ...)`: the callback gets each progress window as a `VoltTest\Result\Progress`, and the SDK prints nothing.
+
+A run whose thresholds or checks fail returns a `Result` with `passed()` false; `run()` does not throw for it, so check `passed()` and list `failures()`:
+
+```php
+// 1.x
+$result = $test->run(true);
+echo $result->getP95ResponseTime();
+
+// 2.0
+use VoltTest\Result\Progress;
+
+$result = $test->run(fn (Progress $p) => printf("%s  users: %d\n", $p->elapsed, $p->activeVirtualUsers));
+echo $result->summary->p95, "\n";
+if (! $result->passed()) {
+    foreach ($result->failures() as $failure) {
+        echo $failure->describe(), "\n";
+    }
+    exit(1);
+}
+```

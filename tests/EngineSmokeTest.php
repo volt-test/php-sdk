@@ -89,6 +89,82 @@ class EngineSmokeTest extends TestCase
         $this->assertNotSame([], array_filter($calls, fn (array $call) => $call[0]->activeVirtualUsers > 0), 'No window had an active virtual user');
     }
 
+    public function testStopGraceCountsInterruptedIterationsAndNoErrors(): void
+    {
+        // php -S answers one request at a time, so at 2s + 100ms both users still wait on a
+        // 1.5 s request and the grace runs out.
+        $test = VoltTest::create('Interrupted')->engine(self::engine());
+        $test->load(Load::constant(virtualUsers: 2, duration: '2s', stopGrace: '100ms'));
+        $test->scenario('Slow')->step('Slow page')->get($this->server->url() . '/slow?ms=1500');
+
+        $result = $test->run();
+
+        $this->assertInstanceOf(Result::class, $result);
+        $this->assertGreaterThanOrEqual(1, $result->summary->interruptedIterations);
+        $this->assertGreaterThanOrEqual(1, $result->scenario('Slow')->interruptedIterations);
+        $this->assertGreaterThanOrEqual(1, $result->summary->requests, 'No request finished, so the error checks below prove nothing');
+        $this->assertSame(0, $result->summary->failedRequests);
+        $this->assertSame(0.0, $result->summary->errorRate);
+        $this->assertSame([], $result->errors);
+        $this->assertTrue($result->passed(), 'Interrupted iterations failed the run');
+    }
+
+    public function testImportedRunReportsSkippedStepNoDataThresholdAndChecks(): void
+    {
+        // Steps go through fromJson() because no builder method writes only_if. The skipped step
+        // comes first, so a failing check later in the iteration can't keep it from being reached.
+        $url = $this->server->url();
+        $test = VoltTest::fromJson(json_encode([
+            'schema_version' => '2.0',
+            'name' => 'Verdicts',
+            'virtual_users' => 1,
+            'duration' => '1s',
+            'scenarios' => [[
+                'name' => 'Shop',
+                'steps' => [
+                    ['name' => 'Never', 'only_if' => '1 == 2', 'request' => ['method' => 'GET', 'url' => $url . '/'], 'thresholds' => ['p95 < 1s']],
+                    ['name' => 'Recorded', 'request' => ['method' => 'GET', 'url' => $url . '/'], 'think_time' => '50ms', 'checks' => [['name' => 'is 404', 'type' => 'status', 'in' => [404], 'on_fail' => 'record']]],
+                    ['name' => 'Created', 'request' => ['method' => 'GET', 'url' => $url . '/'], 'think_time' => '50ms', 'checks' => [['name' => 'is 201', 'type' => 'status', 'in' => [201], 'on_fail' => 'fail']]],
+                ],
+            ]],
+        ], JSON_THROW_ON_ERROR))->engine(self::engine());
+
+        $result = $test->run();
+
+        $this->assertInstanceOf(Result::class, $result);
+        $this->assertFalse($result->passed());
+        $this->assertSame('completed', $result->status);
+
+        $never = $result->scenario('Shop')->step('Never');
+        $this->assertGreaterThanOrEqual(1, $never->skipped);
+        $this->assertSame(0, $never->requests);
+        $this->assertNull($never->p95);
+
+        $this->assertCount(1, $result->thresholds);
+        $threshold = $result->thresholds[0];
+        $this->assertSame(['step', 'Shop', 'Never'], [$threshold->scope, $threshold->scenario, $threshold->step]);
+        $this->assertTrue($threshold->noData());
+        $this->assertFalse($threshold->passed);
+        $this->assertStringContainsString('no data', $threshold->describe());
+
+        $checks = [];
+        foreach ($result->checks as $check) {
+            $checks[$check->name] = $check;
+        }
+        $this->assertSame(['is 404', 'is 201'], array_keys($checks));
+        $recorded = $checks['is 404'];
+        $this->assertSame(['record', 'Recorded'], [$recorded->onFail, $recorded->step]);
+        $this->assertGreaterThanOrEqual(1, $recorded->fails);
+        $this->assertFalse($recorded->failed());
+        $created = $checks['is 201'];
+        $this->assertSame(['fail', 'Created'], [$created->onFail, $created->step]);
+        $this->assertGreaterThanOrEqual(1, $created->fails);
+        $this->assertTrue($created->failed());
+
+        // The record check is not among them.
+        $this->assertSame([$threshold, $created], $result->failures());
+    }
+
     public function testInvalidImportedStepThrowsTheEngineError(): void
     {
         $test = VoltTest::fromJson(json_encode([
