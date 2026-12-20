@@ -28,7 +28,6 @@ class LocalServerTest extends TestCase
 
     public function testStartFailsWhenASilentProcessHoldsThePort(): void
     {
-        $this->skipWhereABoundPortCanBeBoundAgain();
         // Accepts TCP connections but never answers.
         $stranger = stream_socket_server('tcp://127.0.0.1:0');
         $this->assertNotFalse($stranger);
@@ -41,14 +40,12 @@ class LocalServerTest extends TestCase
         }
 
         $this->assertNotNull($error, 'start() returned while another process holds the port');
-        $this->assertStringStartsWith('Local server stopped: ', $error->getMessage());
-        $this->assertStringContainsString('Address already in use', $error->getMessage());
+        $this->assertStartRejected($error, $port);
         $this->assertSame([], $this->serverProcesses($port));
     }
 
     public function testStartFailsWhenAnotherFixtureServerHoldsThePort(): void
     {
-        $this->skipWhereABoundPortCanBeBoundAgain();
         // Answers exactly like our fixture, so only the start line in our own
         // log can tell the two servers apart.
         $stranger = new LocalServer();
@@ -59,8 +56,7 @@ class LocalServerTest extends TestCase
             $error = $this->startError(new LocalServer(), $port);
 
             $this->assertNotNull($error, 'start() returned while another fixture server holds the port');
-            $this->assertStringStartsWith('Local server stopped: ', $error->getMessage());
-            $this->assertStringContainsString('Address already in use', $error->getMessage());
+            $this->assertStartRejected($error, $port);
             $this->assertSame(self::FIXTURE_BODY, @file_get_contents($stranger->url()), 'The other server was disturbed');
             $this->assertCount(1, $this->serverProcesses($port), 'Only the other server should hold the port');
         } finally {
@@ -112,11 +108,16 @@ class LocalServerTest extends TestCase
         (new LocalServer())->url();
     }
 
-    private function skipWhereABoundPortCanBeBoundAgain(): void
+    private function assertStartRejected(RuntimeException $error, int $port): void
     {
         if (PHP_OS_FAMILY === 'Windows') {
-            $this->markTestSkipped('Windows lets php -S bind a port another socket holds (SO_REUSEADDR), so there is no "Address already in use" to detect');
+            $this->assertSame('Local server port ' . $port . ' is already in use', $error->getMessage());
+
+            return;
         }
+
+        $this->assertStringStartsWith('Local server stopped: ', $error->getMessage());
+        $this->assertStringContainsString('Address already in use', $error->getMessage());
     }
 
     private function startError(LocalServer $server, int $port): ?RuntimeException
@@ -155,24 +156,40 @@ class LocalServerTest extends TestCase
     }
 
     /**
-     * Lists the `php -S` processes bound to the port. Call it last in a test:
-     * it skips the test when `ps` is missing, as in the php:*-cli Docker images.
+     * Lists the `php -S` processes bound to the port. Call it last in a test.
+     * On POSIX it skips the test when `ps` is missing, as in the php:*-cli
+     * Docker images.
      *
      * @return list<string>
      */
     private function serverProcesses(int $port): array
     {
+        $needle = '127.0.0.1:' . $port;
+
+        if (PHP_OS_FAMILY === 'Windows') {
+            $script = '$ProgressPreference = "SilentlyContinue"; '
+                . 'Get-CimInstance Win32_Process | '
+                . 'Where-Object { $_.CommandLine -and $_.CommandLine.Contains(\'-S\') -and $_.CommandLine.Contains(\'' . $needle . '\') } | '
+                . 'ForEach-Object { "$($_.ProcessId) $($_.CommandLine)" }';
+            $encoded = base64_encode(implode("\0", str_split($script)) . "\0");
+            $lines = [];
+            exec('powershell -NoProfile -NonInteractive -EncodedCommand ' . $encoded . ' 2>&1', $lines);
+
+            return array_values(array_filter(
+                array_map('trim', $lines),
+                static fn (string $line): bool => str_contains($line, '-S') && str_contains($line, $needle),
+            ));
+        }
+
         $ps = shell_exec('ps -axww -o pid= -o command= 2>/dev/null');
 
         if (! is_string($ps) || trim($ps) === '') {
             $this->markTestSkipped('The process check needs `ps`, which is not installed');
         }
 
-        $needle = '-S 127.0.0.1:' . $port . ' ';
-
         return array_values(array_filter(
             explode("\n", $ps),
-            static fn (string $line): bool => str_contains($line, $needle),
+            static fn (string $line): bool => str_contains($line, '-S') && str_contains($line, $needle),
         ));
     }
 }
