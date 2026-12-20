@@ -80,11 +80,13 @@ class EngineSmokeTest extends TestCase
         $this->assertGreaterThanOrEqual(2, count($calls));
         // Windows read only after the engine exited would all arrive at the end.
         $this->assertGreaterThanOrEqual(1.0, $returned - $calls[0][1], 'The first window arrived less than 1 s before run() returned');
+        // Windows end on whole seconds, so the first and last can be a few ms long: the first may
+        // close before a VU starts, and a last one under 0.5 ms rounds to the elapsed before it.
         $elapsed = array_map(fn (array $call) => $call[0]->elapsed->toMilliseconds(), $calls);
         for ($i = 1; $i < count($elapsed); $i++) {
-            $this->assertGreaterThan($elapsed[$i - 1], $elapsed[$i]);
+            $this->assertGreaterThanOrEqual($elapsed[$i - 1], $elapsed[$i]);
         }
-        $this->assertGreaterThan(0, $calls[0][0]->activeVirtualUsers);
+        $this->assertNotSame([], array_filter($calls, fn (array $call) => $call[0]->activeVirtualUsers > 0), 'No window had an active virtual user');
     }
 
     public function testInvalidImportedStepThrowsTheEngineError(): void
