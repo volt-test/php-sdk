@@ -376,6 +376,39 @@ class EngineLocateTest extends TestCase
         );
     }
 
+    public function testVersionErrorTruncatesOnUtf8CharacterBoundaries(): void
+    {
+        // 'x' (1 byte) + repeated 'é' (2 bytes each) puts byte 200 inside the 100th 'é'.
+        $output = 'x' . str_repeat('é', 120);
+        $processManager = new TestableProcessManager('/usr/local/bin/volt-test', 'PATH');
+        $processManager->setMockEngineVersion(2, $output);
+
+        $message = $this->versionError($processManager);
+        $expectedPrefix = 'x' . str_repeat('é', 99);
+
+        $this->assertTrue(mb_check_encoding($message, 'UTF-8'));
+        $this->assertSame(
+            'The engine at /usr/local/bin/volt-test exited with code 2 on --version --json (' . $expectedPrefix . '...).' . self::PATH_FIX,
+            $message
+        );
+        $this->assertLessThanOrEqual(200, strlen($expectedPrefix));
+
+        // 3-byte ('€') and 4-byte ('🚀') characters spanning byte 200 also stay intact.
+        $threeByte = 'x' . str_repeat('€', 80);
+        $pm3 = new TestableProcessManager('/usr/local/bin/volt-test', 'PATH');
+        $pm3->setMockEngineVersion(2, $threeByte);
+        $msg3 = $this->versionError($pm3);
+        $this->assertTrue(mb_check_encoding($msg3, 'UTF-8'));
+        $this->assertStringContainsString('(' . 'x' . str_repeat('€', 66) . '...).', $msg3);
+
+        $fourByte = 'x' . str_repeat('🚀', 60);
+        $pm4 = new TestableProcessManager('/usr/local/bin/volt-test', 'PATH');
+        $pm4->setMockEngineVersion(2, $fourByte);
+        $msg4 = $this->versionError($pm4);
+        $this->assertTrue(mb_check_encoding($msg4, 'UTF-8'));
+        $this->assertStringContainsString('(' . 'x' . str_repeat('🚀', 49) . '...).', $msg4);
+    }
+
     /**
      * @return array<string, array{string}>
      */

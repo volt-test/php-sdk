@@ -11,7 +11,9 @@ class Configuration
 {
     public const SCHEMA_VERSION = '2.0';
 
-    // The v1.2.2 engine exits without target.idle_timeout, and cloud runs need target.url.
+    // Kept as legacy defaults for toRunArray() (originally needed by v1.2.2 and cloud runs).
+    // Verified against engine v2.0.0-preview.1: neither target.url nor target.idle_timeout is
+    // required when steps use absolute URLs; removing these defaults is tracked separately.
     private const RUN_DEFAULT_URL = 'https://example.com';
 
     private const RUN_DEFAULT_IDLE_TIMEOUT = '30s';

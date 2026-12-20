@@ -541,14 +541,24 @@ class ProcessManager
     }
 
     /**
-     * The first non-blank line of $text, without control characters, cut to 200 bytes.
+     * The first non-blank line of $text, without control characters, cut to at most 200 bytes
+     * on a UTF-8 character boundary.
      */
     private static function firstLine(string $text): string
     {
         foreach (preg_split('/[\r\n]+/', $text) ?: [] as $line) {
             $line = trim(ProgressStream::printable($line));
             if ($line !== '') {
-                return strlen($line) > 200 ? substr($line, 0, 200) . '...' : $line;
+                if (strlen($line) <= 200) {
+                    return $line;
+                }
+
+                $cut = 200;
+                while ($cut > 0 && (ord($line[$cut]) & 0xC0) === 0x80) {
+                    $cut--;
+                }
+
+                return substr($line, 0, $cut) . '...';
             }
         }
 
