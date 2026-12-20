@@ -1,0 +1,202 @@
+{
+  "schema_version": "2.0",
+  "protocol_version": 2,
+  "engine_version": "1.2.2",
+  "passed": false,
+  "status": "stopped",
+  "started_at": "2026-12-16T14:47:26.249144Z",
+  "ended_at": "2026-12-16T14:47:29.238925Z",
+  "summary": {
+    "total_requests": 116,
+    "successful_requests": 116,
+    "failed_requests": 0,
+    "avg_latency_ms": 51,
+    "min_latency_ms": 50,
+    "max_latency_ms": 53,
+    "p50_latency_ms": 51,
+    "p90_latency_ms": 51,
+    "p95_latency_ms": 51,
+    "p99_latency_ms": 53,
+    "requests_per_second": 38.583482825508746,
+    "error_rate": 0,
+    "checks": 116,
+    "checks_passed": 116,
+    "check_failures": 0,
+    "check_rate": 100,
+    "percentiles": {
+      "p50": 51.487,
+      "p75": 51.551,
+      "p90": 51.615,
+      "p95": 51.711,
+      "p99": 53.023,
+      "p99.9": 53.023,
+      "max": 53.021
+    },
+    "timings": {
+      "count": 116,
+      "connecting": {
+        "avg": 0.004,
+        "min": 0,
+        "max": 0.262
+      },
+      "tls_handshaking": {
+        "avg": 0,
+        "min": 0,
+        "max": 0
+      },
+      "sending": {
+        "avg": 0.02,
+        "min": 0.004,
+        "max": 0.046
+      },
+      "waiting": {
+        "avg": 51.274,
+        "min": 50.321,
+        "max": 51.702,
+        "percentiles": {
+          "p50": 51.391,
+          "p75": 51.455,
+          "p90": 51.519,
+          "p95": 51.551,
+          "p99": 51.647,
+          "p99.9": 51.711,
+          "max": 51.702
+        }
+      },
+      "receiving": {
+        "avg": 0.063,
+        "min": 0.012,
+        "max": 0.24
+      }
+    },
+    "iterations": 116,
+    "iteration_duration": {
+      "avg": 51.436,
+      "min": 50.433,
+      "max": 53.052,
+      "percentiles": {
+        "p50": 51.519,
+        "p75": 51.583,
+        "p90": 51.679,
+        "p95": 51.775,
+        "p99": 53.055,
+        "p99.9": 53.055,
+        "max": 53.052
+      }
+    },
+    "dropped_iterations": 0,
+    "interrupted_iterations": 0
+  },
+  "scenario_stats": [
+    {
+      "scenario_name": "Browse",
+      "steps": [
+        {
+          "step_name": "Slow page",
+          "total_requests": 116,
+          "successful_requests": 116,
+          "failed_requests": 0,
+          "avg_latency_ms": 51,
+          "min_latency_ms": 50,
+          "max_latency_ms": 53,
+          "p50_latency_ms": 51,
+          "p90_latency_ms": 51,
+          "p95_latency_ms": 51,
+          "p99_latency_ms": 53,
+          "requests_per_second": 39.31754570050351,
+          "error_rate": 0,
+          "percentiles": {
+            "p50": 51.487,
+            "p75": 51.551,
+            "p90": 51.615,
+            "p95": 51.711,
+            "p99": 53.023,
+            "p99.9": 53.023,
+            "max": 53.021
+          },
+          "timings": {
+            "count": 116,
+            "connecting": {
+              "avg": 0.004,
+              "min": 0,
+              "max": 0.262
+            },
+            "tls_handshaking": {
+              "avg": 0,
+              "min": 0,
+              "max": 0
+            },
+            "sending": {
+              "avg": 0.02,
+              "min": 0.004,
+              "max": 0.046
+            },
+            "waiting": {
+              "avg": 51.274,
+              "min": 50.321,
+              "max": 51.702,
+              "percentiles": {
+                "p50": 51.391,
+                "p75": 51.455,
+                "p90": 51.519,
+                "p95": 51.551,
+                "p99": 51.647,
+                "p99.9": 51.711,
+                "max": 51.702
+              }
+            },
+            "receiving": {
+              "avg": 0.063,
+              "min": 0.012,
+              "max": 0.24
+            }
+          },
+          "http2_requests": 0,
+          "http2_rate": 0
+        }
+      ],
+      "iterations": 116,
+      "iteration_duration": {
+        "avg": 51.436,
+        "min": 50.433,
+        "max": 53.052,
+        "percentiles": {
+          "p50": 51.519,
+          "p75": 51.583,
+          "p90": 51.679,
+          "p95": 51.775,
+          "p99": 53.055,
+          "p99.9": 53.055,
+          "max": 53.052
+        }
+      },
+      "dropped_iterations": 0,
+      "interrupted_iterations": 0
+    }
+  ],
+  "errors": [],
+  "checks": [
+    {
+      "name": "status in [200]",
+      "scope": {
+        "scenario": "Browse",
+        "step": "Slow page"
+      },
+      "type": "status",
+      "on_fail": "fail",
+      "passes": 116,
+      "fails": 0,
+      "rate": 100
+    }
+  ],
+  "thresholds": [
+    {
+      "scope": "test",
+      "expr": "p95 < 2s",
+      "actual": 51.711,
+      "unit": "ms",
+      "status": "passed",
+      "passed": true
+    }
+  ]
+}

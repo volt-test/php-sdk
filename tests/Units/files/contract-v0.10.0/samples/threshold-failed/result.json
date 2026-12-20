@@ -1,0 +1,301 @@
+{
+  "schema_version": "2.0",
+  "protocol_version": 2,
+  "engine_version": "1.2.2",
+  "passed": false,
+  "status": "completed",
+  "started_at": "2026-12-16T14:47:20.075682Z",
+  "ended_at": "2026-12-16T14:47:25.085029Z",
+  "summary": {
+    "total_requests": 236,
+    "successful_requests": 194,
+    "failed_requests": 42,
+    "avg_latency_ms": 42,
+    "min_latency_ms": 0,
+    "max_latency_ms": 52,
+    "p50_latency_ms": 51,
+    "p90_latency_ms": 51,
+    "p95_latency_ms": 51,
+    "p99_latency_ms": 51,
+    "requests_per_second": 47.044597580811306,
+    "error_rate": 17.796610169491526,
+    "checks": 194,
+    "checks_passed": 194,
+    "check_failures": 0,
+    "check_rate": 100,
+    "percentiles": {
+      "p50": 51.327,
+      "p75": 51.519,
+      "p90": 51.615,
+      "p95": 51.679,
+      "p99": 51.743,
+      "p99.9": 52.703,
+      "max": 52.672
+    },
+    "timings": {
+      "count": 236,
+      "connecting": {
+        "avg": 0.001,
+        "min": 0,
+        "max": 0.116
+      },
+      "tls_handshaking": {
+        "avg": 0,
+        "min": 0,
+        "max": 0
+      },
+      "sending": {
+        "avg": 0.018,
+        "min": 0.002,
+        "max": 0.054
+      },
+      "waiting": {
+        "avg": 42.168,
+        "min": 0.062,
+        "max": 51.634,
+        "percentiles": {
+          "p50": 51.263,
+          "p75": 51.423,
+          "p90": 51.487,
+          "p95": 51.551,
+          "p99": 51.647,
+          "p99.9": 51.647,
+          "max": 51.634
+        }
+      },
+      "receiving": {
+        "avg": 0.058,
+        "min": 0.006,
+        "max": 0.165
+      }
+    },
+    "iterations": 236,
+    "iteration_duration": {
+      "avg": 42.303,
+      "min": 0.077,
+      "max": 52.71,
+      "percentiles": {
+        "p50": 51.391,
+        "p75": 51.583,
+        "p90": 51.679,
+        "p95": 51.711,
+        "p99": 51.775,
+        "p99.9": 52.735,
+        "max": 52.71
+      }
+    },
+    "dropped_iterations": 0,
+    "interrupted_iterations": 0
+  },
+  "scenario_stats": [
+    {
+      "scenario_name": "Browse",
+      "steps": [
+        {
+          "step_name": "Slow page",
+          "total_requests": 194,
+          "successful_requests": 194,
+          "failed_requests": 0,
+          "avg_latency_ms": 51,
+          "min_latency_ms": 50,
+          "max_latency_ms": 52,
+          "p50_latency_ms": 51,
+          "p90_latency_ms": 51,
+          "p95_latency_ms": 51,
+          "p99_latency_ms": 51,
+          "requests_per_second": 39.11552801180136,
+          "error_rate": 0,
+          "percentiles": {
+            "p50": 51.455,
+            "p75": 51.551,
+            "p90": 51.615,
+            "p95": 51.679,
+            "p99": 51.743,
+            "p99.9": 52.703,
+            "max": 52.672
+          },
+          "timings": {
+            "count": 194,
+            "connecting": {
+              "avg": 0.001,
+              "min": 0,
+              "max": 0.116
+            },
+            "tls_handshaking": {
+              "avg": 0,
+              "min": 0,
+              "max": 0
+            },
+            "sending": {
+              "avg": 0.018,
+              "min": 0.002,
+              "max": 0.054
+            },
+            "waiting": {
+              "avg": 51.261,
+              "min": 50.361,
+              "max": 51.634,
+              "percentiles": {
+                "p50": 51.359,
+                "p75": 51.455,
+                "p90": 51.519,
+                "p95": 51.583,
+                "p99": 51.647,
+                "p99.9": 51.647,
+                "max": 51.634
+              }
+            },
+            "receiving": {
+              "avg": 0.064,
+              "min": 0.009,
+              "max": 0.165
+            }
+          },
+          "http2_requests": 0,
+          "http2_rate": 0
+        }
+      ],
+      "iterations": 194,
+      "iteration_duration": {
+        "avg": 51.405,
+        "min": 50.417,
+        "max": 52.71,
+        "percentiles": {
+          "p50": 51.487,
+          "p75": 51.615,
+          "p90": 51.679,
+          "p95": 51.743,
+          "p99": 51.775,
+          "p99.9": 52.735,
+          "max": 52.71
+        }
+      },
+      "dropped_iterations": 0,
+      "interrupted_iterations": 0
+    },
+    {
+      "scenario_name": "Checkout",
+      "steps": [
+        {
+          "step_name": "Broken page",
+          "total_requests": 42,
+          "successful_requests": 0,
+          "failed_requests": 42,
+          "avg_latency_ms": 0,
+          "min_latency_ms": 0,
+          "max_latency_ms": 0,
+          "p50_latency_ms": 0,
+          "p90_latency_ms": 0,
+          "p95_latency_ms": 0,
+          "p99_latency_ms": 0,
+          "requests_per_second": 9.028786189441727,
+          "error_rate": 100,
+          "percentiles": {
+            "p50": 0.218,
+            "p75": 0.268,
+            "p90": 0.332,
+            "p95": 0.345,
+            "p99": 0.416,
+            "p99.9": 0.416,
+            "max": 0.416
+          },
+          "timings": {
+            "count": 42,
+            "connecting": {
+              "avg": 0,
+              "min": 0,
+              "max": 0
+            },
+            "tls_handshaking": {
+              "avg": 0,
+              "min": 0,
+              "max": 0
+            },
+            "sending": {
+              "avg": 0.018,
+              "min": 0.002,
+              "max": 0.037
+            },
+            "waiting": {
+              "avg": 0.17,
+              "min": 0.062,
+              "max": 0.296,
+              "percentiles": {
+                "p50": 0.163,
+                "p75": 0.208,
+                "p90": 0.247,
+                "p95": 0.277,
+                "p99": 0.296,
+                "p99.9": 0.296,
+                "max": 0.296
+              }
+            },
+            "receiving": {
+              "avg": 0.03,
+              "min": 0.006,
+              "max": 0.069
+            }
+          },
+          "http2_requests": 0,
+          "http2_rate": 0
+        }
+      ],
+      "iterations": 42,
+      "iteration_duration": {
+        "avg": 0.261,
+        "min": 0.077,
+        "max": 0.488,
+        "percentiles": {
+          "p50": 0.257,
+          "p75": 0.3,
+          "p90": 0.371,
+          "p95": 0.401,
+          "p99": 0.488,
+          "p99.9": 0.488,
+          "max": 0.488
+        }
+      },
+      "dropped_iterations": 0,
+      "interrupted_iterations": 0
+    }
+  ],
+  "errors": [
+    {
+      "type": "[Broken page] GET http://localhost:18080/fail: http_500",
+      "message": "[Broken page] GET http://localhost:18080/fail: http_500",
+      "count": 42
+    }
+  ],
+  "checks": [
+    {
+      "name": "status in [200]",
+      "scope": {
+        "scenario": "Browse",
+        "step": "Slow page"
+      },
+      "type": "status",
+      "on_fail": "fail",
+      "passes": 194,
+      "fails": 0,
+      "rate": 100
+    }
+  ],
+  "thresholds": [
+    {
+      "scope": "test",
+      "expr": "p95 < 5ms",
+      "actual": 51.679,
+      "unit": "ms",
+      "status": "failed",
+      "passed": false
+    },
+    {
+      "scope": "test",
+      "expr": "error_rate < 1%",
+      "actual": 17.796610169491526,
+      "unit": "%",
+      "status": "failed",
+      "passed": false
+    }
+  ]
+}

@@ -20,6 +20,9 @@ class ProcessManagerTest extends TestCase
 {
     private const FAILED_DOCUMENT = '{"schema_version":"2.0","passed":false,"status":"failed"}';
 
+    // samples/aborted/progress.jsonl from volt-test/contract v0.10.0, unchanged.
+    private const ABORTED_PROGRESS = __DIR__ . '/files/contract-v0.10.0/samples/aborted/progress.jsonl';
+
     private TestableProcessManager $processManager;
 
     protected function setUp(): void
@@ -412,8 +415,7 @@ class ProcessManagerTest extends TestCase
 
     public function testContractSampleWindowsBecomeProgress(): void
     {
-        // samples/aborted/progress.jsonl from volt-test/contract v0.10.0, unchanged.
-        $sample = (string) file_get_contents(__DIR__ . '/../fixtures/contract/aborted-progress.jsonl');
+        $sample = (string) file_get_contents(self::ABORTED_PROGRESS);
         $this->processManager->setMockStderr($sample);
         $this->processManager->setMockExitCode(1);
         $this->processManager->setMockOutput('{"passed":false,"status":"aborted","abort_reason":{"reason":"threshold"}}' . "\n");
@@ -454,9 +456,47 @@ class ProcessManagerTest extends TestCase
         $this->assertSame(30, $windows[0]->requests);
     }
 
+    public function testDuplicatePercentileKeepsTheLastValue(): void
+    {
+        // Written by hand: json_encode() can't write a duplicate key.
+        $line = str_replace('"percentiles":{"p95":1}', '"percentiles":{"p95":1,"p95":2}', self::window(['percentiles' => ['p95' => 1]]));
+        $this->assertStringContainsString('{"p95":1,"p95":2}', $line);
+        $this->processManager->setMockStderr($line);
+
+        $windows = $this->runWithProgress();
+
+        $this->assertCount(1, $windows);
+        $this->assertSame(2_000_000, $windows[0]->p95?->toNanoseconds());
+    }
+
+    public function testUpperCasePercentileIsNotReadAndTheWindowStays(): void
+    {
+        $this->processManager->setMockStderr(self::window(['percentiles' => ['P95' => 53]]));
+
+        $windows = $this->runWithProgress();
+
+        $this->assertCount(1, $windows);
+        $this->assertNull($windows[0]->p95);
+        $this->assertSame(30, $windows[0]->requests);
+    }
+
+    public function testElapsedUpToTheLongestDurationIsKept(): void
+    {
+        // intdiv(PHP_INT_MAX, 1000) microseconds after the origin, then one microsecond more.
+        $this->processManager->setMockStderr(
+            self::window(['window_start' => '1970-01-01T00:00:00Z', 'window_end' => '2262-04-11T23:47:16.854775Z'])
+            . self::window(['window_start' => '2262-04-11T23:47:15Z', 'window_end' => '2262-04-11T23:47:16.854776Z'])
+        );
+
+        $windows = $this->runWithProgress();
+
+        $this->assertCount(1, $windows);
+        $this->assertSame(9_223_372_036_854_775_000, $windows[0]->elapsed->toNanoseconds());
+    }
+
     public function testReadmeExampleRunsWithoutWarnings(): void
     {
-        $sample = (string) file_get_contents(__DIR__ . '/../fixtures/contract/aborted-progress.jsonl');
+        $sample = (string) file_get_contents(self::ABORTED_PROGRESS);
         $this->processManager->setMockStderr(
             $sample . self::window(['window_start' => '2026-12-16T14:47:26Z', 'window_end' => '2026-12-16T14:47:27Z'], ['percentiles'])
         );

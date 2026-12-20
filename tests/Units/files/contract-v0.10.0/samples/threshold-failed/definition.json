@@ -1,0 +1,44 @@
+{
+  "schema_version": "2.0",
+  "name": "Example",
+  "virtual_users": 2,
+  "duration": "5s",
+  "target": {
+    "base_url": "http://localhost:18080"
+  },
+  "thresholds": [
+    "p95 < 5ms",
+    "error_rate < 1%"
+  ],
+  "scenarios": [
+    {
+      "name": "Browse",
+      "weight": 4,
+      "steps": [
+        {
+          "name": "Slow page",
+          "request": {
+            "method": "GET",
+            "url": "/slow"
+          },
+          "checks": [
+            { "type": "status", "in": [200] }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "Checkout",
+      "weight": 1,
+      "steps": [
+        {
+          "name": "Broken page",
+          "request": {
+            "method": "GET",
+            "url": "/fail"
+          }
+        }
+      ]
+    }
+  ]
+}
