@@ -554,6 +554,7 @@ class ProcessManager
                 }
 
                 $cut = 200;
+                // Step back over continuation bytes (10xxxxxx) to the start of a character.
                 while ($cut > 0 && (ord($line[$cut]) & 0xC0) === 0x80) {
                     $cut--;
                 }
