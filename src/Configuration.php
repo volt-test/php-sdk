@@ -11,7 +11,7 @@ class Configuration
 {
     public const SCHEMA_VERSION = '2.0';
 
-    // The v1.2.2 engine exits without target.idle_timeout, and cloud runs need target.url.
+    // The 2.0 engine runs without either. Removing idle_timeout would switch runs to the engine's own default.
     private const RUN_DEFAULT_URL = 'https://example.com';
 
     private const RUN_DEFAULT_IDLE_TIMEOUT = '30s';
@@ -59,7 +59,7 @@ class Configuration
     }
 
     /**
-     * toArray() plus the target.url and target.idle_timeout the engine run needs.
+     * toArray() plus the target.url and target.idle_timeout defaults for an engine run.
      *
      * @internal
      *

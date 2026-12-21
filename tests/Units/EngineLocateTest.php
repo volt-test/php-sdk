@@ -377,6 +377,31 @@ class EngineLocateTest extends TestCase
     }
 
     /**
+     * @return array<string, array{string, int}>
+     */
+    public static function multiByteCharacters(): array
+    {
+        // The character, and how many fit in 200 bytes after a 1-byte 'x'.
+        return ['2 bytes' => ['é', 99], '3 bytes' => ['€', 66], '4 bytes' => ['🚀', 49]];
+    }
+
+    #[DataProvider('multiByteCharacters')]
+    public function testLongVersionErrorIsCutOnAUtf8Boundary(string $character, int $kept): void
+    {
+        $processManager = new TestableProcessManager('/usr/local/bin/volt-test', 'PATH');
+        $processManager->setMockEngineVersion(2, 'x' . str_repeat($character, 120));
+
+        $message = $this->versionError($processManager);
+
+        $this->assertTrue(mb_check_encoding($message, 'UTF-8'));
+        $this->assertSame(
+            'The engine at /usr/local/bin/volt-test exited with code 2 on --version --json (x'
+            . str_repeat($character, $kept) . '...).' . self::PATH_FIX,
+            $message
+        );
+    }
+
+    /**
      * @return array<string, array{string}>
      */
     public static function lookupSources(): array
