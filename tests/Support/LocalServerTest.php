@@ -164,12 +164,12 @@ class LocalServerTest extends TestCase
      */
     private function serverProcesses(int $port): array
     {
-        $needle = '127.0.0.1:' . $port;
-
         if (PHP_OS_FAMILY === 'Windows') {
+            // PHP quotes every argument it passes to a Windows process.
+            $needle = '"-S" "127.0.0.1:' . $port . '"';
             $script = '$ProgressPreference = "SilentlyContinue"; '
                 . 'Get-CimInstance Win32_Process | '
-                . 'Where-Object { $_.CommandLine -and $_.CommandLine.Contains(\'-S\') -and $_.CommandLine.Contains(\'' . $needle . '\') } | '
+                . 'Where-Object { $_.CommandLine -and $_.CommandLine.Contains(\'' . $needle . '\') } | '
                 . 'ForEach-Object { "$($_.ProcessId) $($_.CommandLine)" }';
             $encoded = base64_encode(implode("\0", str_split($script)) . "\0");
             $lines = [];
@@ -177,7 +177,7 @@ class LocalServerTest extends TestCase
 
             return array_values(array_filter(
                 array_map('trim', $lines),
-                static fn (string $line): bool => str_contains($line, '-S') && str_contains($line, $needle),
+                static fn (string $line): bool => str_contains($line, $needle),
             ));
         }
 
@@ -187,9 +187,11 @@ class LocalServerTest extends TestCase
             $this->markTestSkipped('The process check needs `ps`, which is not installed');
         }
 
+        $needle = '-S 127.0.0.1:' . $port . ' ';
+
         return array_values(array_filter(
             explode("\n", $ps),
-            static fn (string $line): bool => str_contains($line, '-S') && str_contains($line, $needle),
+            static fn (string $line): bool => str_contains($line, $needle),
         ));
     }
 }
