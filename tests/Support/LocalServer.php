@@ -26,6 +26,11 @@ class LocalServer
 
         $this->port = $port ?? $this->findFreePort();
 
+        // Windows lets php -S bind a port another socket already holds.
+        if (PHP_OS_FAMILY === 'Windows' && $this->portAcceptsConnections($this->port)) {
+            throw new RuntimeException('Local server port ' . $this->port . ' is already in use');
+        }
+
         $log = tempnam(sys_get_temp_dir(), 'volt-test-server-');
 
         if ($log === false) {
@@ -120,6 +125,19 @@ class LocalServer
         }
 
         return (int) substr($port, 1);
+    }
+
+    private function portAcceptsConnections(int $port): bool
+    {
+        $connection = @fsockopen('127.0.0.1', $port, $errno, $errstr, 0.5);
+
+        if ($connection === false) {
+            return false;
+        }
+
+        fclose($connection);
+
+        return true;
     }
 
     /**
