@@ -20,9 +20,9 @@ class PlatformTest extends TestCase
 {
     use EngineLookupEnvironment;
 
-    private const VERSION = 'v2.0.0-preview.1';
+    private const VERSION = 'v2.0.0-preview.2';
 
-    private const BASE_URL = 'https://github.com/volt-test/binaries/releases/download/v2.0.0-preview.1/';
+    private const BASE_URL = 'https://github.com/volt-test/binaries/releases/download/v2.0.0-preview.2/';
 
     private string $tempRoot;
 
@@ -92,18 +92,18 @@ class PlatformTest extends TestCase
     }
 
     /**
-     * Release asset digests, from `gh api repos/volt-test/binaries/releases/tags/v2.0.0-preview.1`.
+     * Release asset digests, from `gh release view v2.0.0-preview.2 --repo volt-test/binaries --json assets`.
      *
      * @return array<string, array{string, string, string, string, string}>
      */
     public static function releaseAssets(): array
     {
         return [
-            'linux-amd64' => ['Linux', 'x86_64', 'volt-test-linux-amd64', '79a6916afe0feb42ef9145c227e8521a0ba20176dfeffdd137e27f887802c142', 'volt-test'],
-            'linux-arm64' => ['Linux', 'aarch64', 'volt-test-linux-arm64', '5f90785c26da866c86ed8f77037f6d4eef5105d5d4873fa61f5710fe81b574dd', 'volt-test'],
-            'darwin-amd64' => ['Darwin', 'x86_64', 'volt-test-darwin-amd64', '8ad9025008dd1c302b0f3b149b6252d6f0512b3245fac6d4f25bc4b128e10355', 'volt-test'],
-            'darwin-arm64' => ['Darwin', 'arm64', 'volt-test-darwin-arm64', 'b28fc7942824f17ff6d2e701f4e8d12956771caf48d64198242a9f8125db8adf', 'volt-test'],
-            'windows-amd64' => ['Windows', 'AMD64', 'volt-test-windows-amd64.exe', 'c919d63a238451f771c873029100bb0c6c3fb9fadcccd4d2779bde4071cd5d32', 'volt-test.exe'],
+            'linux-amd64' => ['Linux', 'x86_64', 'volt-test-linux-amd64', 'df8c450865fb74ab54502a1364b8f9cc40ce78c36fb03b4d057f266288b520b9', 'volt-test'],
+            'linux-arm64' => ['Linux', 'aarch64', 'volt-test-linux-arm64', '0938c550f5b13823e1c3c5efc49f9e68262cbc160e9950294f5b052a4a5bc572', 'volt-test'],
+            'darwin-amd64' => ['Darwin', 'x86_64', 'volt-test-darwin-amd64', '479a2bd885af2e7e0c02ec1d7c5ecd7f69e6b17ec4b14123634ae8c6ad53bba0', 'volt-test'],
+            'darwin-arm64' => ['Darwin', 'arm64', 'volt-test-darwin-arm64', '3968cd7dc9cfaec04a39ab0c2c8f86aee78a63296b48084c98216d462b7934ea', 'volt-test'],
+            'windows-amd64' => ['Windows', 'AMD64', 'volt-test-windows-amd64.exe', '1f6c1aa6a3255b4a584d51d1f84bc8549a5306a002298484fba34265143130ee', 'volt-test.exe'],
         ];
     }
 

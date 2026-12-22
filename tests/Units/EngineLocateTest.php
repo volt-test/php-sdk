@@ -24,7 +24,7 @@ class EngineLocateTest extends TestCase
 {
     use EngineLookupEnvironment;
 
-    private const VERSION = 'v2.0.0-preview.1';
+    private const VERSION = 'v2.0.0-preview.2';
 
     private const ENGINE_20 = '{"engine_version":"2.0.0-preview.1","protocol_version":2,"supported_schema_versions":["1","2.0"]}';
 
@@ -316,7 +316,10 @@ class EngineLocateTest extends TestCase
         $this->assertSame(self::hostPin(), hash_file('sha256', Platform::getBinaryPath()));
         $this->assertSame(self::VERSION, file_get_contents($this->binDir . '/.volt-test-version'));
         // The real version check passes: no "too old" error.
-        (new \ReflectionMethod(ProcessManager::class, 'checkEngineVersion'))->invoke(new ProcessManager(...$resolved));
+        $manager = new ProcessManager(...$resolved);
+        (new \ReflectionMethod(ProcessManager::class, 'checkEngineVersion'))->invoke($manager);
+        // The installed engine has the cloud modes, so cloud() works without VOLTTEST_BINARY.
+        $manager->checkCloudSupport();
     }
 
     public function testComposerBinFirstOnPathIsSkippedForALaterPathEngine(): void
