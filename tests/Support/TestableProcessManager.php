@@ -31,6 +31,8 @@ class TestableProcessManager extends ProcessManager
 
     private ?string $stdinFile = null;
 
+    private ?string $argvFile = null;
+
     /** @var list<string> */
     private array $scriptFiles = [];
 
@@ -59,7 +61,7 @@ class TestableProcessManager extends ProcessManager
 
     public function __destruct()
     {
-        foreach ([$this->envFile, $this->stdinFile, ...$this->scriptFiles] as $file) {
+        foreach ([$this->envFile, $this->stdinFile, $this->argvFile, ...$this->scriptFiles] as $file) {
             if ($file !== null && is_file($file)) {
                 unlink($file);
             }
@@ -197,6 +199,22 @@ class TestableProcessManager extends ProcessManager
         return '';
     }
 
+    /**
+     * The engine arguments of each run, --version not included, as the engine processes saw them.
+     *
+     * @return list<list<string>>
+     */
+    public function engineArguments(): array
+    {
+        $runs = [];
+        foreach ($this->argvFile === null ? [] : (file($this->argvFile, FILE_IGNORE_NEW_LINES) ?: []) as $line) {
+            $arguments = json_decode($line, true);
+            $runs[] = is_array($arguments) ? array_values(array_filter($arguments, 'is_string')) : [];
+        }
+
+        return $runs;
+    }
+
     protected function readEngineVersion(): array
     {
         $this->engineVersionReads++;
@@ -219,6 +237,8 @@ class TestableProcessManager extends ProcessManager
             $this->processStarted = true;
             $this->stdinFile ??= $this->tempFile();
             $script['stdin_file'] = $this->stdinFile;
+            $this->argvFile ??= $this->tempFile();
+            $script['argv_file'] = $this->argvFile;
             if ($this->envNames !== []) {
                 $this->envFile ??= $this->tempFile();
                 $script['env_file'] = $this->envFile;

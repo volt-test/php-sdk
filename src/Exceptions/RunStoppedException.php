@@ -6,18 +6,26 @@ use VoltTest\Result\Result;
 
 /**
  * Thrown by run() when a signal stopped the run before its end (the engine exited with code 130),
- * or when PHP got SIGINT or SIGTERM during the run, whatever its status.
+ * or when PHP got SIGINT or SIGTERM during the run, whatever its status. dispatch() and wait()
+ * throw it for the same reasons, and wait() also when a run was stopped or aborted before it had
+ * any result; the message says whether the cloud run was stopped or is still going.
  */
 class RunStoppedException extends VoltTestException
 {
-    public function __construct(string $message, private readonly int $exitCode, private readonly ?Result $result = null)
-    {
+    public function __construct(
+        string $message,
+        private readonly int $exitCode,
+        private readonly ?Result $result = null,
+        private readonly ?string $runId = null,
+        private readonly ?string $dashboardUrl = null,
+    ) {
         parent::__construct($message, $exitCode);
     }
 
     /**
      * The engine's exit code: 130 when the signal stopped the run, 0 or 1 when it had ended or a
-     * threshold had aborted it, or the code of a killed engine.
+     * threshold had aborted it, or the code of a killed engine. For a cloud run also 0 when it was
+     * started and not stopped, and 2 when its stop was not confirmed.
      */
     public function exitCode(): int
     {
@@ -31,5 +39,21 @@ class RunStoppedException extends VoltTestException
     public function result(): ?Result
     {
         return $this->result;
+    }
+
+    /**
+     * The cloud run; null for a local run, and when no cloud run is known.
+     */
+    public function runId(): ?string
+    {
+        return $this->runId;
+    }
+
+    /**
+     * The cloud run's page on the dashboard; null when runId() is.
+     */
+    public function dashboardUrl(): ?string
+    {
+        return $this->dashboardUrl;
     }
 }

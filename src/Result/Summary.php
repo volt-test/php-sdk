@@ -30,7 +30,8 @@ final readonly class Summary
      * @param array<string, Duration> $percentiles Every response time percentile the engine wrote,
      *                                             keyed as in the JSON ("p50" ... "p99.9") and in
      *                                             its order, from a histogram: a high one can be
-     *                                             slightly above max.
+     *                                             slightly above max. A cloud run on several load
+     *                                             nodes can have only p50, p90, p95 and p99.
      * @param Timing|null $timing Time per request phase; null when the engine left it out.
      * @param int $iterations Scenario iterations that completed.
      * @param int $droppedIterations Iterations an arrival-rate load could not start because every
@@ -68,7 +69,7 @@ final readonly class Summary
      */
     public static function fromArray(array $summary): self
     {
-        $percentiles = Fields::object($summary, 'percentiles');
+        $percentiles = Fields::responseTimes($summary);
         $durations = Fields::percentiles($percentiles);
         $timings = Fields::object($summary, 'timings');
 

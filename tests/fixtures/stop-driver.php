@@ -20,15 +20,28 @@
 //   host_action:       "exit" or "throw": the host handler then calls exit(7) or throws
 //                      HostHandlerException; it first writes its call to host_call_file
 //   host_call_file:    gets the host handler's call as JSON, since exit() skips the report
+//   cloud:             "dispatch" or "wait": calls that instead of run(), on the fake engine, with
+//   kill_after:        and forward_after: that call's stop rule, in seconds; the other call's rule
+//                      kills after 60 s, so a mix-up shows
+//   through_volttest:  makes that call through VoltTest::cloud() and its own stop rules instead;
+//                      for "wait", dispatch() first reads receipt.json from an engine without fake
+//   exit_on:           a signal number whose handler calls exit(7), as a job timeout does
+//   fatal_on:          a signal number whose handler runs out of memory: a fatal error
 // Each signal the SDK sends is reported as [signal, unix time].
 
 use Symfony\Component\Process\Process;
 use Tests\Support\TestableProcessManager;
+use VoltTest\Cloud\CloudClient;
+use VoltTest\Cloud\CloudEngine;
+use VoltTest\Cloud\CloudReceipt;
+use VoltTest\Cloud\CloudRun;
+use VoltTest\Cloud\StopRule;
 use VoltTest\Exceptions\EngineException;
 use VoltTest\Exceptions\RunStoppedException;
 use VoltTest\ProcessManager;
 use VoltTest\Result\Progress;
 use VoltTest\Result\Result;
+use VoltTest\VoltTest;
 
 final class HostHandlerException extends \RuntimeException
 {
@@ -175,17 +188,63 @@ if (($config['host_handlers'] ?? false) === true) {
     pcntl_async_signals(false);
 }
 
+if (is_int($config['exit_on'] ?? null)) {
+    pcntl_signal($config['exit_on'], static function (): void {
+        exit(7);
+    });
+}
+if (is_int($config['fatal_on'] ?? null)) {
+    pcntl_signal($config['fatal_on'], static function (): void {
+        ini_set('memory_limit', (string) (memory_get_usage() + 4 * 1024 * 1024));
+        echo strlen(str_repeat('x', 64 * 1024 * 1024));
+    });
+}
+
 $report = ['outcome' => null, 'class' => null, 'message' => null, 'exit_code' => null, 'status' => null];
 
 try {
-    $result = $manager->execute($definition, $onProgress);
+    $cloud = $config['cloud'] ?? null;
+    if ($cloud !== null && $manager instanceof TestableProcessManager) {
+        $manager->setMockEngineVersion(0, '{"engine_version":"test","protocol_version":3,"supported_schema_versions":["1","2.0"]}');
+        $seconds = static fn (mixed $value): float => is_int($value) || is_float($value) ? (float) $value : 0.0;
+        $rule = new StopRule($seconds($config['kill_after'] ?? null), $seconds($config['forward_after'] ?? null));
+        $other = new StopRule(60.0);
+        $env = ['VOLTTEST_API_KEY' => 'vt_driver'];
+        if (($config['through_volttest'] ?? false) === true) {
+            $test = VoltTest::create('Stop driver');
+            $test->scenario('S')->step('a')->get('http://127.0.0.1:9/');
+            // The engine run() and cloud() start is the fake one.
+            (fn () => $this->processManager = $manager)->call($test);
+            if ($cloud === 'wait') {
+                $manager->setMockSteps([['stdout' => (string) file_get_contents(__DIR__ . '/../Units/files/cloud/receipt.json')]]);
+                $manager->setMockScript([]);
+                $run = $test->cloud('vt_driver')->dispatch();
+                $manager->setMockSteps($steps);
+                $manager->setMockScript($fake);
+                $run->wait();
+            } else {
+                $run = $test->cloud('vt_driver')->dispatch();
+                $report['run_id'] = $run->id;
+            }
+        } elseif ($cloud === 'dispatch') {
+            $run = (new CloudClient(new CloudEngine(static fn (): ProcessManager => $manager, $rule, $other), '{}', $env))->dispatch();
+            $report['run_id'] = $run->id;
+        } else {
+            $engine = new CloudEngine(static fn (): ProcessManager => $manager, $other, $rule);
+            $run = (new CloudRun($engine, new CloudReceipt('run-1', 'test-1', 'https://volt-test.com/runs/run-1'), '{}', $env))->wait();
+        }
+        $result = $cloud === 'wait' ? $run->result() : null;
+    } else {
+        $result = $manager->execute($definition, $onProgress);
+    }
     $report['outcome'] = 'result';
-    $report['status'] = $result->status;
+    $report['status'] = $result?->status;
 } catch (RunStoppedException|EngineException $e) {
     $report['outcome'] = $e instanceof RunStoppedException ? 'stopped' : 'engine';
     $report['class'] = $e::class;
     $report['message'] = $e->getMessage();
     $report['exit_code'] = $e->exitCode();
+    $report['run_id'] = $e instanceof RunStoppedException ? $e->runId() : null;
     $result = $e->result();
     $report['status'] = $result instanceof Result ? $result->status : null;
 } catch (\Throwable $e) {
