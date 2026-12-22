@@ -40,9 +40,9 @@ class VoltTestFromJsonTest extends TestCase
         'cookies_vars' => "'cookies'",
         'dynamic_steps' => "'vars'",
         'full' => "'region_config'",
-        'http_tier2' => "'http'",
-        'http_tls' => "'http'",
-        'http_tls_zero' => "'http'",
+        'http_tier2' => "'max_body_size'",
+        'http_tls' => "'tls'",
+        'http_tls_zero' => "'tls'",
         'load_rate' => "'load'",
         'load_ramping_rate' => "'load'",
         'scenario_load_only' => 'virtual_users',
@@ -290,6 +290,171 @@ class VoltTestFromJsonTest extends TestCase
         $out = VoltTest::fromJson($this->definition(['target' => ['url' => 'not checked']]))->toArray();
 
         $this->assertSame(['url' => 'not checked'], $out['target']);
+    }
+
+    // --- top-level http ---
+
+    public function testHttpObjectIsReadAndWrittenBack(): void
+    {
+        $test = VoltTest::fromJson($this->httpDefinition('{"follow_redirects":false,"max_redirects":5,"version":"1.1"}'));
+
+        $array = $test->toArray();
+        $this->assertSame('2.0', $array['schema_version']);
+        $this->assertSame(['follow_redirects' => false, 'max_redirects' => 5, 'version' => '1.1'], $array['http']);
+        $payload = json_decode($this->runPayload($test), true, 512, JSON_THROW_ON_ERROR);
+        $this->assertIsArray($payload);
+        $this->assertSame(['follow_redirects' => false, 'max_redirects' => 5, 'version' => '1.1'], $payload['http']);
+    }
+
+    public function testHttpTlsFixtureHttpObjectIsRead(): void
+    {
+        // tls is refused before the http object is read, so the fixture is read without it.
+        $fixture = json_decode($this->fixture('http_tls'), false, 512, JSON_THROW_ON_ERROR);
+        $this->assertInstanceOf(\stdClass::class, $fixture);
+        $expected = (array) $fixture->http;
+        unset($fixture->tls);
+
+        $array = VoltTest::fromJson(json_encode($fixture, JSON_THROW_ON_ERROR))->toArray();
+
+        $this->assertSame('2.0', $array['schema_version']);
+        $this->assertSame($expected, $array['http']);
+    }
+
+    /**
+     * @return array<string, array{string, array<string, mixed>|null}>
+     */
+    public static function httpObjects(): array
+    {
+        return [
+            'empty' => ['{}', null],
+            'zero values' => ['{"max_redirects":0,"version":""}', null],
+            'follow_redirects true' => ['{"follow_redirects":true}', ['follow_redirects' => true]],
+            'zero max_redirects beside a value' => ['{"follow_redirects":false,"max_redirects":0}', ['follow_redirects' => false]],
+            'key order of the contract' => ['{"version":"1.1","max_redirects":2,"follow_redirects":true}', ['follow_redirects' => true, 'max_redirects' => 2, 'version' => '1.1']],
+            'duplicate max_redirects: the last wins' => ['{"max_redirects":2,"max_redirects":7}', ['max_redirects' => 7]],
+            'duplicate version: a refused value before the last is not read' => ['{"version":"2","version":"1.1"}', ['version' => '1.1']],
+            'duplicate follow_redirects: the last wins' => ['{"follow_redirects":true,"follow_redirects":false}', ['follow_redirects' => false]],
+        ];
+    }
+
+    /**
+     * @param array<string, mixed>|null $expected
+     */
+    #[DataProvider('httpObjects')]
+    public function testHttpObjectIsRead(string $http, ?array $expected): void
+    {
+        $test = VoltTest::fromJson($this->httpDefinition($http));
+
+        $array = $test->toArray();
+        $this->assertSame('2.0', $array['schema_version']);
+        if ($expected === null) {
+            $this->assertArrayNotHasKey('http', $array);
+            $this->assertStringNotContainsString('"http"', $test->toJson());
+        } else {
+            $this->assertSame($expected, $array['http']);
+        }
+    }
+
+    public function testHttpTlsZeroFixtureHttpObjectIsRead(): void
+    {
+        $fixture = json_decode($this->fixture('http_tls_zero'), false, 512, JSON_THROW_ON_ERROR);
+        $this->assertInstanceOf(\stdClass::class, $fixture);
+        unset($fixture->tls);
+
+        $array = VoltTest::fromJson(json_encode($fixture, JSON_THROW_ON_ERROR))->toArray();
+
+        $this->assertSame('2.0', $array['schema_version']);
+        $this->assertArrayNotHasKey('http', $array);
+    }
+
+    public function testImportedHttpObjectTakesLaterBuilderArguments(): void
+    {
+        $test = VoltTest::fromJson($this->httpDefinition('{"follow_redirects":false,"version":"1.1"}'))->http(maxRedirects: 3);
+
+        $array = $test->toArray();
+        $this->assertSame('2.0', $array['schema_version']);
+        $this->assertSame(['follow_redirects' => false, 'max_redirects' => 3, 'version' => '1.1'], $array['http']);
+    }
+
+    /**
+     * @return array<string, array{string, string}>
+     */
+    public static function badHttpObjects(): array
+    {
+        $unsupported = "fromJson() does not support the http key '%s' yet; http takes follow_redirects, max_redirects and version";
+
+        return [
+            'null' => ['null', 'fromJson(): http must be an object, got null'],
+            'list' => ['[]', 'fromJson(): http must be an object, got array'],
+            'string' => ['"1.1"', 'fromJson(): http must be an object, got string'],
+            'version 2' => ['{"version":"2"}', 'fromJson(): http.version must be "1.1" or left out; leave it out to use HTTP/2 when the server offers it'],
+            'version 1.0' => ['{"version":"1.0"}', 'fromJson(): http.version must be "1.1" or left out; leave it out to use HTTP/2 when the server offers it'],
+            'version a number' => ['{"version":1.1}', 'fromJson(): http.version must be a string, got float'],
+            'max_redirects -1' => ['{"max_redirects":-1}', 'fromJson(): http.max_redirects must not be negative; to stop following redirects, set follow_redirects: false'],
+            'max_redirects a float' => ['{"max_redirects":5.0}', 'fromJson(): http.max_redirects must be an integer, got float'],
+            'max_redirects beyond int64' => ['{"max_redirects":9223372036854775808}', 'fromJson(): http.max_redirects must be an integer, got float'],
+            'max_redirects a string' => ['{"max_redirects":"5"}', 'fromJson(): http.max_redirects must be an integer, got string'],
+            'max_redirects null' => ['{"max_redirects":null}', 'fromJson(): http.max_redirects must be an integer, got null'],
+            'version null' => ['{"version":null}', 'fromJson(): http.version must be a string, got null'],
+            'follow_redirects a string' => ['{"follow_redirects":"false"}', 'fromJson(): http.follow_redirects must be true or false, got string'],
+            'follow_redirects a number' => ['{"follow_redirects":0}', 'fromJson(): http.follow_redirects must be true or false, got int'],
+            'follow_redirects null' => ['{"follow_redirects":null}', 'fromJson(): http.follow_redirects must be true or false, got null'],
+            'case variant' => ['{"Follow_Redirects":false}', sprintf($unsupported, 'Follow_Redirects')],
+            'upper-case version' => ['{"VERSION":"1.1"}', sprintf($unsupported, 'VERSION')],
+            'unknown key' => ['{"retries":3}', sprintf($unsupported, 'retries')],
+            'max_body_size' => ['{"max_body_size":"4mib"}', sprintf($unsupported, 'max_body_size')],
+            'discard_bodies' => ['{"discard_bodies":true}', sprintf($unsupported, 'discard_bodies')],
+            'connect_timeout' => ['{"connect_timeout":"5s"}', sprintf($unsupported, 'connect_timeout')],
+            'tls_handshake_timeout' => ['{"tls_handshake_timeout":"5s"}', sprintf($unsupported, 'tls_handshake_timeout')],
+            'response_header_timeout' => ['{"response_header_timeout":"5s"}', sprintf($unsupported, 'response_header_timeout')],
+            'the first unsupported key in document order' => ['{"follow_redirects":true,"discard_bodies":true,"Version":"1.1"}', sprintf($unsupported, 'discard_bodies')],
+            'an unsupported key before a bad value' => ['{"version":"2","connect_timeout":"5s"}', sprintf($unsupported, 'connect_timeout')],
+            'duplicate version: the last is refused' => ['{"version":"1.1","version":"2"}', 'fromJson(): http.version must be "1.1" or left out'],
+        ];
+    }
+
+    #[DataProvider('badHttpObjects')]
+    public function testBadHttpObjectIsRefused(string $http, string $message): void
+    {
+        $this->expectException(ConfigException::class);
+        $this->expectExceptionMessage($message);
+
+        VoltTest::fromJson($this->httpDefinition($http));
+    }
+
+    public function testUpperCaseHttpKeyIsRefusedAtTheTopLevel(): void
+    {
+        $this->expectException(ConfigException::class);
+        $this->expectExceptionMessage("fromJson() does not support the top-level key 'HTTP' yet");
+
+        VoltTest::fromJson($this->httpDefinition('{}', key: 'HTTP'));
+    }
+
+    /**
+     * @return array<string, array{string}>
+     */
+    public static function httpValuesNotEchoed(): array
+    {
+        return [
+            'version' => ['{"version":"zz-sentinel"}'],
+            'follow_redirects' => ['{"follow_redirects":"zz-sentinel"}'],
+            'max_redirects' => ['{"max_redirects":"zz-sentinel"}'],
+            'unsupported key' => ['{"connect_timeout":"zz-sentinel"}'],
+            'case variant' => ['{"Version":"zz-sentinel"}'],
+            'http itself' => ['"zz-sentinel"'],
+        ];
+    }
+
+    #[DataProvider('httpValuesNotEchoed')]
+    public function testHttpMessagesNeverRepeatAValue(string $http): void
+    {
+        try {
+            VoltTest::fromJson($this->httpDefinition($http));
+            $this->fail('the definition was read');
+        } catch (ConfigException $e) {
+            $this->assertStringContainsString('http', $e->getMessage());
+            $this->assertStringNotContainsString('zz-sentinel', $e->getMessage());
+        }
     }
 
     // --- refusals ---
@@ -1583,6 +1748,15 @@ class VoltTestFromJsonTest extends TestCase
         $test->run();
 
         return $processManager->getWrittenInput();
+    }
+
+    /**
+     * A definition text with $http, written as given, under the top-level $key.
+     */
+    private function httpDefinition(string $http, string $key = 'http'): string
+    {
+        return '{"schema_version":"2.0","name":"T","virtual_users":1,"duration":"30s","' . $key . '":' . $http
+            . ',"scenarios":[{"name":"S","steps":[{"name":"A","request":{"method":"GET","url":"https://e.example/"}}]}]}';
     }
 
     /**

@@ -42,6 +42,11 @@ class Step
 
     private bool $oncePerVu = false;
 
+    // follow_redirects and max_redirects; null means the test's http() setting applies.
+    private ?bool $followRedirects = null;
+
+    private ?int $maxRedirects = null;
+
     public function __construct(string $name)
     {
         if (empty($name)) {
@@ -1153,6 +1158,38 @@ class Step
     }
 
     /**
+     * Sets whether this step follows redirects, overriding http(followRedirects:, maxRedirects:)
+     * for it. With false, checks and extractors see the 3xx response and its Location header. A
+     * later call replaces both values.
+     *
+     * Example: $step->get('/old-link')->followRedirects(false)->checkStatus(301)
+     * Example: $step->get('/login')->followRedirects(true, max: 3)
+     *
+     * @param int|null $max Most redirects the request follows, 1 or more; a request that needs more
+     *                      fails with too_many_redirects. Null keeps the test's maxRedirects. There is
+     *                      no max 0: use followRedirects(false).
+     *
+     * @throws ConfigException when $max is below 1, or is given with $follow false
+     */
+    public function followRedirects(bool $follow = true, ?int $max = null): static
+    {
+        if ($max !== null && $max < 1) {
+            throw new ConfigException($this->prefix() . sprintf(
+                'followRedirects() max must be 1 or more, got %d; to stop following redirects, use followRedirects(false)',
+                $max
+            ));
+        }
+        if ($max !== null && ! $follow) {
+            throw new ConfigException($this->prefix()
+                . 'followRedirects() max only applies when the step follows redirects; leave max out with followRedirects(false)');
+        }
+        $this->followRedirects = $follow;
+        $this->maxRedirects = $max;
+
+        return $this;
+    }
+
+    /**
      * Runs this step only on each virtual user's first iteration of the scenario, e.g. a login.
      * A step that fails, or misses a value it extracts, runs again on the next iteration. The
      * values it extracts stay set for the later iterations, which skip it.
@@ -1188,6 +1225,12 @@ class Step
         }
         if ($this->thresholds !== []) {
             $array['thresholds'] = $this->thresholds;
+        }
+        if ($this->followRedirects !== null) {
+            $array['follow_redirects'] = $this->followRedirects;
+        }
+        if ($this->maxRedirects !== null) {
+            $array['max_redirects'] = $this->maxRedirects;
         }
         if ($this->oncePerVu) {
             $array['once_per_vu'] = true;
