@@ -40,6 +40,8 @@ class Step
     /** @var list<string|array{expr: string, abort_on_fail: true, delay_abort?: string}> */
     private array $thresholds = [];
 
+    private bool $oncePerVu = false;
+
     public function __construct(string $name)
     {
         if (empty($name)) {
@@ -1151,6 +1153,20 @@ class Step
     }
 
     /**
+     * Runs this step only on each virtual user's first iteration of the scenario, e.g. a login.
+     * A step that fails, or misses a value it extracts, runs again on the next iteration. The
+     * values it extracts stay set for the later iterations, which skip it.
+     *
+     * Example: $scenario->step('Login')->post('/login')->json(['email' => '${email}'])->extractJson('token', 'token')->oncePerVu()
+     */
+    public function oncePerVu(): static
+    {
+        $this->oncePerVu = true;
+
+        return $this;
+    }
+
+    /**
      * @return array<string, mixed>
      *
      * @throws ConfigException when no verb was called
@@ -1173,8 +1189,21 @@ class Step
         if ($this->thresholds !== []) {
             $array['thresholds'] = $this->thresholds;
         }
+        if ($this->oncePerVu) {
+            $array['once_per_vu'] = true;
+        }
 
         return $array;
+    }
+
+    /**
+     * Whether oncePerVu() was called.
+     *
+     * @internal
+     */
+    public function isOncePerVu(): bool
+    {
+        return $this->oncePerVu;
     }
 
     /**

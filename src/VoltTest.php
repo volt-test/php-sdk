@@ -285,7 +285,8 @@ class VoltTest
 
     /**
      * Adds a scenario. Give every scenario a weight, or none: with no weights, each scenario
-     * is equally likely. Names must be unique within the test.
+     * is equally likely. A runOnce() or teardown() scenario takes no weight and is not counted.
+     * Names must be unique within the test.
      *
      * Example: $test->scenario('Browse', weight: 70); $test->scenario('Buy', weight: 30);
      *
@@ -328,8 +329,9 @@ class VoltTest
      *
      * @return array<string, mixed>
      *
-     * @throws ConfigException when some scenarios have a weight and others don't, or a step URL is
-     *                         a path and target() was not called
+     * @throws ConfigException when some scenarios have a weight and others don't, a step URL is a
+     *                         path and target() was not called, or the scenarios break a runOnce(),
+     *                         teardown() or oncePerVu() rule
      * @throws VoltTestException when a scenario or the load can't be written
      */
     public function toArray(): array
@@ -341,7 +343,8 @@ class VoltTest
      * The test definition as pretty-printed JSON.
      *
      * @throws ConfigException when some scenarios have a weight and others don't, a step URL is a
-     *                         path and target() was not called, or the definition can't be encoded
+     *                         path and target() was not called, the scenarios break a runOnce(),
+     *                         teardown() or oncePerVu() rule, or the definition can't be encoded
      *                         (e.g. invalid UTF-8)
      * @throws VoltTestException when a scenario or the load can't be written
      */
@@ -494,13 +497,15 @@ class VoltTest
      *
      * @return array<string, mixed>
      *
-     * @throws ConfigException when some scenarios have a weight and others don't, or, for a run,
-     *                         a data file is missing
+     * @throws ConfigException when some scenarios have a weight and others don't, the scenarios
+     *                         break a runOnce(), teardown() or oncePerVu() rule, or, for a run, a
+     *                         data file is missing
      * @throws VoltTestException when a scenario can't be written
      */
     private function withScenarios(array $testLevel, bool $forRun): array
     {
         $this->checkWeights();
+        $this->checkLoadScenario();
         $this->checkRelativeUrls();
         $testLevel['scenarios'] = array_map(
             static fn (Scenario|ImportedScenario $scenario): array|\stdClass => match (true) {
@@ -539,13 +544,14 @@ class VoltTest
     }
 
     /**
-     * Counts only scenarios added with scenario(); fromJson() scenarios are kept as written.
+     * Counts only load scenarios added with scenario(); fromJson() scenarios are kept as written,
+     * and runOnce() and teardown() scenarios take no weight.
      *
      * @throws ConfigException when some scenarios have a weight and others don't
      */
     private function checkWeights(): void
     {
-        $built = array_filter($this->scenarios, static fn (Scenario|ImportedScenario $s): bool => $s instanceof Scenario);
+        $built = array_filter($this->scenarios, static fn (Scenario|ImportedScenario $s): bool => $s instanceof Scenario && $s->isLoad());
         $unweighted = [];
         foreach ($built as $scenario) {
             if ($scenario->getWeight() === null) {
@@ -559,6 +565,31 @@ class VoltTest
                 implode(', ', $unweighted)
             ));
         }
+    }
+
+    /**
+     * Counts fromJson() scenarios too: one is a load scenario unless its run_once or teardown is true.
+     *
+     * @throws ConfigException when there are scenarios and every one is a runOnce() or teardown() scenario
+     */
+    private function checkLoadScenario(): void
+    {
+        if ($this->scenarios === []) {
+            return;
+        }
+        foreach ($this->scenarios as $scenario) {
+            $load = $scenario instanceof Scenario
+                ? $scenario->isLoad()
+                : ($scenario->definition()->run_once ?? null) !== true && ($scenario->definition()->teardown ?? null) !== true;
+            if ($load) {
+                return;
+            }
+        }
+
+        throw new ConfigException(
+            'scenarios must have at least one load scenario, one without run_once or teardown; '
+                . 'add a scenario without runOnce() or teardown() for the virtual users to run'
+        );
     }
 
     /**
