@@ -45,6 +45,9 @@ class Configuration
 
     private ?string $httpVersion = null;
 
+    // Null means tls() set nothing.
+    private ?Tls $tls = null;
+
     // Null means load() was never called.
     private ?Load $load = null;
 
@@ -73,19 +76,22 @@ class Configuration
     }
 
     /**
-     * toArray() plus the target.url and target.idle_timeout defaults for an engine run.
+     * toArray() plus the target.url and target.idle_timeout defaults for an engine run, with
+     * each tls file path resolved to an absolute one.
      *
      * @internal
      *
      * @return array<string, mixed>
      *
+     * @throws ConfigException naming tls.<key> when a tls file path is not an existing file
      * @throws VoltTestException when a Load::stages() has no rampTo() or hold() step
      */
     public function toRunArray(): array
     {
         return $this->build(
             $this->targetUrl ?? self::RUN_DEFAULT_URL,
-            $this->idleTimeout ?? self::RUN_DEFAULT_IDLE_TIMEOUT
+            $this->idleTimeout ?? self::RUN_DEFAULT_IDLE_TIMEOUT,
+            localRun: true
         );
     }
 
@@ -222,6 +228,18 @@ class Configuration
     }
 
     /**
+     * Sets the tls object, replacing an earlier one; null leaves no tls key.
+     *
+     * @internal
+     */
+    public function setTls(#[\SensitiveParameter] ?Tls $tls): self
+    {
+        $this->tls = $tls;
+
+        return $this;
+    }
+
+    /**
      * Sets expected_statuses; an empty list clears it.
      *
      * @param array<array-key, mixed> $statuses a list of ints from 100 to 599
@@ -299,9 +317,10 @@ class Configuration
     /**
      * @return array<string, mixed>
      *
+     * @throws ConfigException naming tls.<key> when, for a local run, a tls file path is not an existing file
      * @throws VoltTestException when a Load::stages() has no rampTo() or hold() step
      */
-    private function build(?string $targetUrl, ?string $idleTimeout): array
+    private function build(?string $targetUrl, ?string $idleTimeout, bool $localRun = false): array
     {
         $array = [
             'schema_version' => self::SCHEMA_VERSION,
@@ -342,6 +361,9 @@ class Configuration
         );
         if ($http !== []) {
             $array['http'] = $http;
+        }
+        if ($this->tls !== null) {
+            $array['tls'] = $localRun ? $this->tls->toRunArray() : $this->tls->toArray();
         }
 
         return $array;

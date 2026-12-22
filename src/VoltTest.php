@@ -24,12 +24,14 @@ class VoltTest
     private const IMPORT_KEYS = [
         'schema_version', 'name', 'description', 'virtual_users', 'duration', 'ramp_up', 'stages',
         'initial_virtual_users', 'ramp_down_grace', 'stop_grace', 'http_timeout', 'http_debug', 'target',
-        'expected_statuses', 'thresholds', 'http', 'scenarios',
+        'expected_statuses', 'thresholds', 'http', 'tls', 'scenarios',
     ];
 
     private const IMPORT_TARGET_KEYS = ['url', 'idle_timeout', 'base_url'];
 
     private const IMPORT_HTTP_KEYS = ['follow_redirects', 'max_redirects', 'version'];
+
+    private const IMPORT_TLS_KEYS = ['insecure_skip_verify', 'min_version', 'client_cert', 'client_key', 'ca_cert'];
 
     /** @var list<Scenario|ImportedScenario> In the order they were added; fromJson() scenarios come first. */
     private array $scenarios = [];
@@ -38,6 +40,8 @@ class VoltTest
     private ?ProcessManager $processManager = null;
 
     private ?Engine $engine = null;
+
+    private bool $histograms = false;
 
     private function __construct(string $name, string $description)
     {
@@ -77,9 +81,11 @@ class VoltTest
      * Top-level thresholds are checked like thresholds(); each is a string or an object with
      * expr, abort_on_fail and delay_abort. An object without abort_on_fail: true is written back
      * as its expr string. The http object is read as http() takes it: follow_redirects,
-     * max_redirects and version, where max_redirects 0 and version "" mean not set.
+     * max_redirects and version, where max_redirects 0 and version "" mean not set. The tls
+     * object is read and checked as tls() takes it, where "" and insecure_skip_verify: false mean
+     * not set; its messages never repeat a value.
      *
-     * Not supported yet: the top-level load, tls, cookies, vars and region_config keys, the other
+     * Not supported yet: the top-level load, cookies, vars and region_config keys, the other
      * http keys, scenario-only load, zero http_timeout or target.idle_timeout, a body_json that is not an
      * object or array, and in scenarios any other non-integer number outside body_json. A number
      * beyond the range of a 64-bit float, such as 1e999, is refused.
@@ -88,12 +94,13 @@ class VoltTest
      *
      * @throws ConfigException naming the JSON key when the definition can't be read or isn't supported
      */
-    public static function fromJson(string $json): self
+    public static function fromJson(#[\SensitiveParameter] string $json): self
     {
         try {
             $decoded = json_decode($json, false, 512, JSON_THROW_ON_ERROR);
         } catch (\JsonException $e) {
-            throw new ConfigException('fromJson(): not valid JSON: ' . $e->getMessage(), 0, $e);
+            // Not passed on: json_decode()'s exception has the text, which may hold a tls key, in its trace.
+            throw new ConfigException('fromJson(): not valid JSON: ' . $e->getMessage(), 0, new \JsonException($e->getMessage(), $e->getCode()));
         }
         if (! $decoded instanceof \stdClass) {
             throw new ConfigException('fromJson(): the definition must be a JSON object, got ' . get_debug_type($decoded));
@@ -105,6 +112,10 @@ class VoltTest
                 throw new ConfigException(sprintf("fromJson() does not support the top-level key '%s' yet", $key));
             }
         }
+        // Taken out first, so the frames of the helpers below that get $fields never hold a tls key.
+        $hasTls = array_key_exists('tls', $fields);
+        $tls = $fields['tls'] ?? null;
+        unset($fields['tls']);
 
         $version = $fields['schema_version'] ?? null;
         if ($version !== Configuration::SCHEMA_VERSION) {
@@ -153,6 +164,10 @@ class VoltTest
 
         if (array_key_exists('http', $fields)) {
             self::importHttp($test->config, $fields['http']);
+        }
+
+        if ($hasTls) {
+            $test->config->setTls(self::importTls($tls));
         }
 
         if (array_key_exists('scenarios', $fields)) {
@@ -223,6 +238,58 @@ class VoltTest
         ?string $version = null,
     ): self {
         $this->config->setHttp($timeout, $idleTimeout, $debug, $followRedirects, $maxRedirects, $version);
+
+        return $this;
+    }
+
+    /**
+     * Sets TLS options for requests to https URLs. A later call replaces all of them, and a call
+     * that sets nothing removes them.
+     *
+     * clientCert, clientKey and caCert each take a file path or inline PEM, a value with a
+     * -----BEGIN line. For run(), a relative path is resolved against the current directory and
+     * each file must exist. cloud() needs inline PEM, e.g. file_get_contents('certs/client.pem'):
+     * the cloud refuses file paths. An inline client key is a private key stored with the test as
+     * written: toArray(), toJson() and the stored cloud test hold it, so prefer a path for local
+     * and CI runs. The engine checks the PEM itself when the test runs.
+     *
+     * Example: $test->tls(insecureSkipVerify: true) for a staging server with a self-signed certificate
+     * Example: $test->tls(clientCert: 'certs/client.pem', clientKey: 'certs/client-key.pem', caCert: 'certs/ca.pem')
+     *
+     * @param bool $insecureSkipVerify Skip verification of the server's certificate; caCert then has no effect.
+     * @param string|null $minVersion Lowest TLS version to accept: '1.0', '1.1', '1.2' or '1.3' (engine default '1.2').
+     * @param string|null $clientCert Client certificate for mutual TLS; needs clientKey.
+     * @param string|null $clientKey Unencrypted private key of clientCert; needs clientCert.
+     * @param string|null $caCert Certificates trusted for the server, besides the system ones.
+     *
+     * @throws ConfigException naming the argument, never its value, when minVersion is not one of
+     *                         the four versions, a value is blank, a value without a -----BEGIN line
+     *                         has a line break, or only one of clientCert and clientKey is given;
+     *                         nothing is changed then
+     */
+    public function tls(
+        bool $insecureSkipVerify = false,
+        ?string $minVersion = null,
+        #[\SensitiveParameter]
+        ?string $clientCert = null,
+        #[\SensitiveParameter]
+        ?string $clientKey = null,
+        ?string $caCert = null,
+    ): self {
+        $this->config->setTls(Tls::fromArguments($insecureSkipVerify, $minVersion, $clientCert, $clientKey, $caCert));
+
+        return $this;
+    }
+
+    /**
+     * Asks the engine for each step's response time histogram in run()'s result, read with
+     * StepResult::histogram(). Off by default; cloud() refuses a test with it on.
+     *
+     * Example: $result = $test->histograms()->run(); $result->scenario('Shop')->step('Home')->histogram();
+     */
+    public function histograms(bool $on = true): self
+    {
+        $this->histograms = $on;
 
         return $this;
     }
@@ -377,7 +444,7 @@ class VoltTest
      *
      * @throws ConfigException when the definition can't be encoded
      */
-    private static function encode(array $definition): string
+    private static function encode(#[\SensitiveParameter] array $definition): string
     {
         try {
             return DefinitionJson::encode($definition, pretty: true);
@@ -424,8 +491,9 @@ class VoltTest
      *
      * @param (callable(Progress): void)|null $onProgress
      *
-     * @throws ConfigException when the test is invalid, VOLTTEST_BINARY is not an executable file,
-     *                         or the engine is missing, can't be started or can't run 2.0 definitions
+     * @throws ConfigException when the test is invalid, a tls() file path is not an existing file,
+     *                         VOLTTEST_BINARY is not an executable file, or the engine is missing,
+     *                         can't be started or can't run 2.0 definitions
      * @throws EngineException when the engine could not run the test, e.g. it refused the
      *                         definition; the message is the engine's
      * @throws RunStoppedException when a signal stopped the run, or PHP got one during it; result()
@@ -439,7 +507,7 @@ class VoltTest
         // Built first, so an invalid test fails before the engine is looked up or started.
         $config = $this->runPayload();
 
-        return $this->processManager()->execute($config, $onProgress);
+        return $this->processManager()->execute($config, $onProgress, $this->histograms);
     }
 
     /**
@@ -448,8 +516,9 @@ class VoltTest
      * engine() sets, looked up as run() describes; it needs protocol_version 3 or higher.
      *
      * The API key and the env values are never part of the test: toArray(), toJson() and the
-     * stored cloud test don't hold them. The test's URLs must be public: the cloud refuses
-     * localhost and private addresses.
+     * stored cloud test don't hold them. Everything set on the test is, including an inline
+     * tls() client key. tls() values must be inline PEM: the cloud refuses file paths. The test's
+     * URLs must be public: the cloud refuses localhost and private addresses.
      *
      * Example: $result = $test->cloud(regions: ['us-east-1' => 70, 'eu-west-1' => 30])->dispatch()->wait()->result();
      *
@@ -465,8 +534,8 @@ class VoltTest
      *                                     with each run and not stored with the test. A name missing here
      *                                     is read from the VOLT_TEST_ENV_<NAME> environment variable.
      *
-     * @throws ConfigException when the key is missing or malformed, regions or env is not valid, or
-     *                         the test is invalid as run() describes
+     * @throws ConfigException when the key is missing or malformed, regions or env is not valid,
+     *                         histograms() is on, or the test is invalid as run() describes
      * @throws VoltTestException when a scenario or the load can't be written
      */
     public function cloud(
@@ -476,6 +545,9 @@ class VoltTest
         #[\SensitiveParameter]
         array $env = [],
     ): CloudClient {
+        if ($this->histograms) {
+            throw new ConfigException('cloud() runs have no histograms: call histograms(false) before cloud()');
+        }
         $variables = CloudArguments::environment($apiKey, $env);
         $regionConfig = CloudArguments::regionConfig($regions);
 
@@ -503,7 +575,7 @@ class VoltTest
      *
      * @return array<string, mixed>
      *
-     * @throws ConfigException when some scenarios have a weight and others don't, or a data file is missing
+     * @throws ConfigException when some scenarios have a weight and others don't, or a data or tls file is missing
      * @throws VoltTestException when a scenario or the load can't be written
      */
     private function runPayload(): array
@@ -521,7 +593,7 @@ class VoltTest
      *                         data file is missing
      * @throws VoltTestException when a scenario can't be written
      */
-    private function withScenarios(array $testLevel, bool $forRun): array
+    private function withScenarios(#[\SensitiveParameter] array $testLevel, bool $forRun): array
     {
         $this->checkWeights();
         $this->checkLoadScenario();
@@ -788,11 +860,52 @@ class VoltTest
     }
 
     /**
+     * Reads the top-level tls object: keys compared exactly, "" and insecure_skip_verify: false
+     * as not set, then the checks of tls(). Messages name the key and the value's type, never the
+     * value: it can be a private key.
+     *
+     * @throws ConfigException naming the first key fromJson() doesn't read, or the key whose value is not valid
+     */
+    private static function importTls(#[\SensitiveParameter] mixed $tls): ?Tls
+    {
+        if (! $tls instanceof \stdClass) {
+            throw new ConfigException('fromJson(): tls must be an object, got ' . get_debug_type($tls));
+        }
+        // json_decode() keeps the last of duplicate keys, as the definition format does.
+        $keys = get_object_vars($tls);
+        foreach (array_keys($keys) as $key) {
+            if (! in_array($key, self::IMPORT_TLS_KEYS, true)) {
+                throw new ConfigException(sprintf(
+                    "fromJson() does not support the tls key '%s'; tls takes insecure_skip_verify, min_version, client_cert, client_key and ca_cert",
+                    $key
+                ));
+            }
+        }
+
+        $skip = array_key_exists('insecure_skip_verify', $keys) ? $keys['insecure_skip_verify'] : false;
+        if (! is_bool($skip)) {
+            throw new ConfigException('fromJson(): tls.insecure_skip_verify must be true or false, got ' . get_debug_type($skip));
+        }
+        $values = [];
+        foreach (['min_version', 'client_cert', 'client_key', 'ca_cert'] as $key) {
+            if (! array_key_exists($key, $keys)) {
+                continue;
+            }
+            if (! is_string($keys[$key])) {
+                throw new ConfigException(sprintf('fromJson(): tls.%s must be a string, got %s', $key, get_debug_type($keys[$key])));
+            }
+            $values[$key] = $keys[$key];
+        }
+
+        return Tls::fromDefinition($skip, $values);
+    }
+
+    /**
      * @return list<ImportedScenario>
      *
      * @throws ConfigException naming the path of the first value fromJson() can't keep
      */
-    private static function importScenarios(mixed $scenarios, string $json): array
+    private static function importScenarios(mixed $scenarios, #[\SensitiveParameter] string $json): array
     {
         if (! is_array($scenarios) || ! array_is_list($scenarios)) {
             throw new ConfigException('fromJson(): scenarios must be a list, got ' . self::describe($scenarios));

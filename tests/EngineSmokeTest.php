@@ -339,6 +339,59 @@ class EngineSmokeTest extends TestCase
         $this->assertSame(['/hops/3', '/hops/2', '/hops/1', '/hops/0'], $this->redirectPaths());
     }
 
+    public function testTlsOptionsReachTheEngineAndAnHttpTargetStillPasses(): void
+    {
+        // TLS options apply to https URLs only; the engine still has to read and accept them.
+        $test = $this->test('1s')->tls(insecureSkipVerify: true, minVersion: '1.3');
+
+        $result = $test->run();
+
+        $this->assertTrue($result->passed());
+        $this->assertGreaterThan(0, $result->summary->requests, 'The engine ran no requests');
+        $this->assertSame(0, $result->summary->failedRequests);
+    }
+
+    public function testEngineReadsTheTlsObject(): void
+    {
+        // The SDK leaves PEM checks to the engine, so this certificate reaches it.
+        $test = $this->test('1s')->tls(caCert: "-----BEGIN CERTIFICATE-----\nAAAA\n-----END CERTIFICATE-----\n");
+
+        $this->expectException(EngineException::class);
+        $this->expectExceptionMessage('tls.ca_cert');
+
+        $test->run();
+    }
+
+    public function testHistogramsFillEveryStepOnlyWhenOn(): void
+    {
+        // No duration: the one virtual user runs the scenario once, so both steps have requests.
+        $test = VoltTest::create('Histograms')->engine(self::engine());
+        $scenario = $test->scenario('Browse');
+        $scenario->step('Home')->get($this->server->url() . '/');
+        $scenario->step('Other')->get($this->server->url() . '/ok');
+
+        $steps = static fn (Result $result): array => array_merge(...array_map(
+            static fn ($scenario): array => $scenario->steps,
+            $result->scenarios
+        ));
+
+        $with = $steps($test->histograms()->run());
+        $this->assertCount(2, $with);
+        foreach ($with as $step) {
+            $histogram = $step->histogram();
+            $this->assertIsString($histogram, $step->name);
+            $decoded = base64_decode($histogram, true);
+            $this->assertIsString($decoded, $step->name);
+            $this->assertNotSame('', $decoded, $step->name);
+        }
+
+        $without = $steps($test->histograms(false)->run());
+        $this->assertCount(2, $without);
+        foreach ($without as $step) {
+            $this->assertNull($step->histogram(), $step->name);
+        }
+    }
+
     public function testRunPrintsNothing(): void
     {
         $process = new Process([
