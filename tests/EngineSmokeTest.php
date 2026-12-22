@@ -188,6 +188,85 @@ class EngineSmokeTest extends TestCase
         }
     }
 
+    public function testRunOnceRunsBeforeTheLoadAndTeardownAfterIt(): void
+    {
+        $token = 'seed-' . bin2hex(random_bytes(4));
+        $url = $this->server->url();
+        $test = VoltTest::create('Lifecycle')->engine(self::engine());
+        $test->load(Load::constant(virtualUsers: 2, duration: '2s'));
+        $test->scenario('Seed')->runOnce()
+            ->step('Seed')->get($url . '/seed?echo=' . $token)->extractJson('seeded', 'echo', required: true);
+        $test->scenario('Buyer')
+            ->step('Buy')->get($url . '/buy?x=${seeded}')->thinkTime('20ms')->checkStatus(200);
+        $test->scenario('Cleanup')->teardown()
+            ->step('Cleanup')->get($url . '/cleanup');
+
+        $result = $test->run();
+
+        $this->assertTrue($result->passed());
+        $paths = $this->requestPaths();
+        $seeds = array_keys(array_filter($paths, static fn (string $p): bool => str_starts_with($p, '/seed')));
+        $buys = array_keys(array_filter($paths, static fn (string $p): bool => str_starts_with($p, '/buy')));
+        $cleanups = array_keys(array_filter($paths, static fn (string $p): bool => str_starts_with($p, '/cleanup')));
+        $this->assertCount(1, $seeds, 'the run_once scenario ran once');
+        $this->assertCount(1, $cleanups, 'the teardown scenario ran once');
+        $this->assertGreaterThan(2, count($buys), 'the load scenario ran');
+        // array_keys() keeps the log order, so the first and last are the earliest and latest.
+        $this->assertLessThan($buys[0], $seeds[0], 'the run_once scenario ran before the load');
+        $this->assertGreaterThan($buys[count($buys) - 1], $cleanups[0], 'the teardown scenario ran after the load');
+        $this->assertSame([], array_values(array_filter(
+            array_map(static fn (int $i): string => $paths[$i], $buys),
+            static fn (string $p): bool => $p !== '/buy?x=' . $token
+        )), 'every load request carries the value the run_once scenario extracted');
+    }
+
+    public function testOncePerVuStepRunsOncePerVirtualUser(): void
+    {
+        $url = $this->server->url();
+        $test = VoltTest::create('Once per VU')->engine(self::engine());
+        $test->load(Load::constant(virtualUsers: 2, duration: '2s'));
+        $shop = $test->scenario('Shop');
+        // A failed once step runs again on the next iteration, so it must succeed.
+        $shop->step('Login')->get($url . '/login')->checkStatus(200)->oncePerVu();
+        $shop->step('Home')->get($url . '/home')->thinkTime('20ms')->checkStatus(200);
+
+        $result = $test->run();
+
+        $this->assertTrue($result->passed());
+        $paths = $this->requestPaths();
+        $this->assertCount(2, array_filter($paths, static fn (string $p): bool => $p === '/login'), 'one login per virtual user');
+        $this->assertGreaterThan(10, count(array_filter($paths, static fn (string $p): bool => $p === '/home')));
+    }
+
+    public function testScenarioThinkTimeRangePausesAfterEachStep(): void
+    {
+        // A 1-2 s pause after every request leaves room for 2 or 3 requests in 3 s; 4 allows for timing.
+        $test = VoltTest::create('Think time')->engine(self::engine());
+        $test->load(Load::constant(virtualUsers: 1, duration: '3s'));
+        $test->scenario('Slow reader')->thinkTime('1s-2s')
+            ->step('Read')->get($this->server->url() . '/read');
+
+        $test->run();
+
+        $reads = count(array_filter($this->requestPaths(), static fn (string $p): bool => $p === '/read'));
+        $this->assertGreaterThanOrEqual(2, $reads);
+        $this->assertLessThanOrEqual(4, $reads);
+    }
+
+    public function testStepThinkTimeRangePausesAfterTheStep(): void
+    {
+        $test = VoltTest::create('Think time')->engine(self::engine());
+        $test->load(Load::constant(virtualUsers: 1, duration: '3s'));
+        $test->scenario('Slow reader')
+            ->step('Read')->get($this->server->url() . '/read')->thinkTime('1s', '2s');
+
+        $test->run();
+
+        $reads = count(array_filter($this->requestPaths(), static fn (string $p): bool => $p === '/read'));
+        $this->assertGreaterThanOrEqual(2, $reads);
+        $this->assertLessThanOrEqual(4, $reads);
+    }
+
     public function testRunPrintsNothing(): void
     {
         $process = new Process([
@@ -285,6 +364,21 @@ class EngineSmokeTest extends TestCase
         } finally {
             self::removeTree($root);
         }
+    }
+
+    /**
+     * The request target of each request the local server got, in order: it handles one at a time.
+     *
+     * @return list<string>
+     */
+    private function requestPaths(): array
+    {
+        $log = $this->server->logFile();
+        $this->assertNotNull($log);
+        clearstatcache(true, $log);
+        preg_match_all('/^request: [A-Z]+ (\S+?)\r?$/m', (string) file_get_contents($log), $matches);
+
+        return $matches[1];
     }
 
     private static function removeTree(string $path): void

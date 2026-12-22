@@ -20,6 +20,10 @@ final class Scenario
     // Null means cookies() was never called, so the engine default applies.
     private ?bool $cookies = null;
 
+    private bool $runOnce = false;
+
+    private bool $teardown = false;
+
     /** @var list<Step> */
     private array $steps = [];
 
@@ -113,6 +117,34 @@ final class Scenario
     }
 
     /**
+     * Makes this a setup scenario: one virtual user runs it once before the load starts, and the
+     * variables it extracts are readable as ${name} by every virtual user. It takes no weight and
+     * no oncePerVu() step. VoltTest Cloud refuses run_once scenarios for now; run() runs them.
+     *
+     * Example: $test->scenario('Seed')->runOnce()->step('Create')->post('/products')->json(['name' => 'Load test'])
+     */
+    public function runOnce(): static
+    {
+        $this->runOnce = true;
+
+        return $this;
+    }
+
+    /**
+     * Makes this a teardown scenario: it runs once after every virtual user has stopped, with the
+     * setup variables readable, e.g. to delete seeded data. It takes no weight and no oncePerVu()
+     * step. VoltTest Cloud refuses teardown scenarios for now; run() runs them.
+     *
+     * Example: $test->scenario('Cleanup')->teardown()->step('Delete')->delete('/products/${product_id}')
+     */
+    public function teardown(): static
+    {
+        $this->teardown = true;
+
+        return $this;
+    }
+
+    /**
      * Sets the data source whose columns the steps read as ${column}. A later call replaces it.
      *
      * Example: $scenario->data(Csv::file('users.csv', mode: Csv::UNIQUE))
@@ -162,6 +194,16 @@ final class Scenario
     }
 
     /**
+     * Whether virtual users run this scenario during the load: true unless runOnce() or teardown() was called.
+     *
+     * @internal
+     */
+    public function isLoad(): bool
+    {
+        return ! $this->runOnce && ! $this->teardown;
+    }
+
+    /**
      * The first step whose URL is a path that needs VoltTest::target(), as its name and URL.
      *
      * @internal
@@ -185,6 +227,8 @@ final class Scenario
      *
      * @return array<string, mixed>
      *
+     * @throws ConfigException when runOnce() and teardown() are both called, a runOnce() or teardown()
+     *                         scenario has a weight or a oncePerVu() step, or every step is oncePerVu()
      * @throws VoltTestException when a step can't be written
      */
     public function toArray(): array
@@ -199,7 +243,8 @@ final class Scenario
      *
      * @return array<string, mixed>
      *
-     * @throws ConfigException when the data file does not exist
+     * @throws ConfigException when the data file does not exist, or a runOnce(), teardown() or
+     *                         oncePerVu() rule is broken as toArray() describes
      * @throws VoltTestException when a step can't be written
      */
     public function toRunArray(): array
@@ -216,6 +261,7 @@ final class Scenario
      */
     private function build(?array $dataConfig): array
     {
+        $this->checkLifecycle();
         $array = [
             'name' => $this->name,
             'description' => $this->description,
@@ -236,8 +282,57 @@ final class Scenario
         if ($this->thresholds !== []) {
             $array['thresholds'] = $this->thresholds;
         }
+        if ($this->runOnce) {
+            $array['run_once'] = true;
+        }
+        if ($this->teardown) {
+            $array['teardown'] = true;
+        }
 
         return $array;
+    }
+
+    /**
+     * The contract's run_once, teardown and once_per_vu rules for one scenario.
+     *
+     * @throws ConfigException when the scenario breaks one
+     */
+    private function checkLifecycle(): void
+    {
+        if ($this->runOnce && $this->teardown) {
+            throw new ConfigException($this->prefix() . 'teardown cannot be combined with run_once; call runOnce() or teardown(), not both');
+        }
+        $kind = $this->runOnce ? 'run_once' : ($this->teardown ? 'teardown' : null);
+        if ($kind !== null && $this->weight !== null) {
+            throw new ConfigException($this->prefix() . sprintf(
+                'weight does not apply to a %s scenario, which is never picked for the load; leave the weight out of scenario()',
+                $kind
+            ));
+        }
+        if ($this->steps === []) {
+            return;
+        }
+        // step() adds to both in the same order.
+        $names = array_keys($this->stepNames);
+        $repeated = 0;
+        foreach ($this->steps as $i => $step) {
+            if (! $step->isOncePerVu()) {
+                continue;
+            }
+            if ($kind !== null) {
+                throw new ConfigException(sprintf(
+                    "scenario '%s', step '%s': once_per_vu does not apply to a %s scenario, which runs once",
+                    $this->name,
+                    $names[$i],
+                    $kind
+                ));
+            }
+            $repeated++;
+        }
+        if ($repeated === count($this->steps)) {
+            throw new ConfigException($this->prefix() . 'steps must have at least one step without once_per_vu, '
+                . 'or later iterations have nothing to run');
+        }
     }
 
     private function prefix(): string
