@@ -76,6 +76,21 @@ class Configuration
     }
 
     /**
+     * toArray() plus the target.idle_timeout default of a local run, for a cloud run. Without a
+     * target URL the key is left out, so the cloud shows the test's own first URL instead.
+     *
+     * @internal
+     *
+     * @return array<string, mixed>
+     *
+     * @throws VoltTestException when a Load::stages() has no rampTo() or hold() step
+     */
+    public function toCloudArray(): array
+    {
+        return $this->build($this->targetUrl, $this->idleTimeout ?? self::RUN_DEFAULT_IDLE_TIMEOUT);
+    }
+
+    /**
      * Sets target.base_url, and target.url to the same value when it is an absolute URL.
      *
      * @throws ConfigException when the value is not an absolute http(s) URL or a ${variable},

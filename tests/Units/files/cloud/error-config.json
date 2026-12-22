@@ -1,0 +1,1 @@
+{"error":{"type":"config","code":"","message":"Error: test definition: duration: must be a duration such as \"30s\" or \"1m30s\", got \"abc\""}}

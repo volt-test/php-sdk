@@ -86,4 +86,33 @@ if (! $result->passed()) {
 
 ## Cloud runs
 
-`run()` runs the test locally and always returns a `Result`, so `$result->summary->p95` needs no null or type check. In 1.x, `run()` after `cloud($apiKey)` returned a `CloudRun` or null. In 2.0, `cloud()` returns a client; the 2.0 cloud API is documented when it lands. `setCloudTimeout()` and `setOnConflictPrompt()` are gone.
+`run()` runs the test locally and always returns a `Result`, so `$result->summary->p95` needs no null or type check. In 1.x, `run()` after `cloud($apiKey)` returned a `CloudRun` or null. In 2.0, `cloud()` returns a client that starts the run:
+
+```php
+// 1.x
+$test->regions(['us-east-1' => 60, 'eu-west-1' => 40])->cloud('vt_...')->setCloudTimeout(900);
+$run = $test->run(); // CloudRun or null
+echo $run->getStatus(), ' ', $run->getDashboardUrl();
+
+// 2.0: the key comes from VOLTTEST_API_KEY, or cloud(apiKey: ...)
+$run = $test->cloud(regions: ['us-east-1' => 60, 'eu-west-1' => 40])->dispatch();
+$result = $run->wait('15m')->result(); // VoltTest\Result\Result
+echo $result->status, ' ', $run->dashboardUrl();
+```
+
+| 1.x | 2.0 |
+|---|---|
+| `->cloud($apiKey)`, then `->run()` | `->cloud($apiKey)->dispatch()->wait()` |
+| `->regions([...])` | `->cloud(regions: [...])`, with region codes such as `us-east-1` |
+| `->setCloudTimeout($seconds)` | `$run->wait($seconds)` |
+| `->setOnConflictPrompt(...)` | gone: a stored test with the same name is updated |
+| `VoltTest\CloudRun` | `VoltTest\Cloud\CloudRun` |
+| `$run->getRunId()`, `getTestId()`, `getDashboardUrl()` | `$run->id`, `$run->testId`, `$run->dashboardUrl()` |
+| `$run->getStatus()` | `$run->status()`, which asks the cloud |
+| `$run->isSuccessful()` | `$run->result()->passed()` |
+
+- `dispatch()` does not wait for the run to end; 1.x's `run()` did.
+- The API key is no longer part of the definition, nor are the 1.x keys `cloud`, `api_key`, `cloud_timeout`, `existing_test_id` and `skip_lookup`.
+- Values for `${env.NAME}` go to `cloud(env: ['NAME' => '...'])`. They are sent with each run and never stored with the test.
+- A run stopped from the dashboard no longer throws: `wait()` returns, and the result has status `stopped` and `passed()` false. A run that aborted on a threshold has status `aborted`.
+- The preview engine the SDK installs can't run cloud tests yet: `VOLTTEST_BINARY` must name an engine with `protocol_version` 3 or higher.

@@ -1,0 +1,1 @@
+{"error":{"type":"connection","code":"","message":"cannot look up the test: request failed: Get \"http://CLOUD_HOST/api/v1/tests/lookup?name=Checkout\": EOF"}}

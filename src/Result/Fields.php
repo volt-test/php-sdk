@@ -114,6 +114,33 @@ final class Fields
     }
 
     /**
+     * The "percentiles" object of a summary or step. A cloud document can lack it for a scope with
+     * requests: then p50, p90, p95, p99 and max come from the flat fields, in the same shape. Null
+     * when both are missing, or the flat ones are the zeros of a scope without measurements.
+     *
+     * @param array<array-key, mixed> $data
+     *
+     * @return array<array-key, mixed>|null
+     */
+    public static function responseTimes(array $data): ?array
+    {
+        if (array_key_exists('percentiles', $data)) {
+            return self::object($data, 'percentiles');
+        }
+        if (self::int($data, 'total_requests') <= 0 || self::float($data, 'max_latency_ms') <= 0) {
+            return null;
+        }
+
+        return [
+            'p50' => $data['p50_latency_ms'] ?? null,
+            'p90' => $data['p90_latency_ms'] ?? null,
+            'p95' => $data['p95_latency_ms'] ?? null,
+            'p99' => $data['p99_latency_ms'] ?? null,
+            'max' => $data['max_latency_ms'] ?? null,
+        ];
+    }
+
+    /**
      * Every duration of a "percentiles" object, keyed as in the JSON (e.g. "p99.9") and in its
      * order, so a percentile a newer engine adds is kept. "max" is not a percentile, and a value
      * that is not a duration is left out, as is an all-digit key, which PHP makes an integer.

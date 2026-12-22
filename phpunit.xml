@@ -12,9 +12,15 @@
             <directory>tests</directory>
         </testsuite>
     </testsuites>
+    <!-- No test may reach VoltTest Cloud: nothing listens on port 9, and there is no API key. -->
+    <php>
+        <env name="VOLTTEST_CLOUD_BASE_URL" value="http://127.0.0.1:9" force="true"/>
+        <env name="VOLTTEST_API_KEY" value="" force="true"/>
+    </php>
     <groups>
         <exclude>
             <group>network</group>
+            <group>cloud-e2e</group>
         </exclude>
     </groups>
     <source>

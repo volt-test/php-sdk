@@ -2,6 +2,10 @@
 
 namespace VoltTest;
 
+use VoltTest\Cloud\CloudArguments;
+use VoltTest\Cloud\CloudClient;
+use VoltTest\Cloud\CloudEngine;
+use VoltTest\Cloud\ShutdownStop;
 use VoltTest\Exceptions\ConfigException;
 use VoltTest\Exceptions\EngineException;
 use VoltTest\Exceptions\EngineInstallException;
@@ -35,6 +39,8 @@ class VoltTest
 
     private function __construct(string $name, string $description)
     {
+        // First: ErrorHandler's shutdown function throws after a fatal error, which skips later ones.
+        ShutdownStop::register();
         ErrorHandler::register();
         $this->config = new Configuration($name, $description);
     }
@@ -240,7 +246,7 @@ class VoltTest
     }
 
     /**
-     * Sets the engine binary run() starts; a later call replaces it. Without it, run() uses
+     * Sets the engine binary run() and cloud() start; a later call replaces it. Without it, run() uses
      * Engine::locate(), looked up when the test first runs: VOLTTEST_BINARY when set, else the first
      * `volt-test` on PATH outside Composer's bin directory, else the engine the SDK installs there.
      * See Engine::locate() for the details.
@@ -341,8 +347,18 @@ class VoltTest
      */
     public function toJson(): string
     {
+        return self::encode($this->toArray());
+    }
+
+    /**
+     * @param array<string, mixed> $definition
+     *
+     * @throws ConfigException when the definition can't be encoded
+     */
+    private static function encode(array $definition): string
+    {
         try {
-            return DefinitionJson::encode($this->toArray(), pretty: true);
+            return DefinitionJson::encode($definition, pretty: true);
         } catch (\JsonException $e) {
             throw new ConfigException('The test definition cannot be encoded as JSON: ' . $e->getMessage(), 0, $e);
         }
@@ -400,12 +416,64 @@ class VoltTest
     {
         // Built first, so an invalid test fails before the engine is looked up or started.
         $config = $this->runPayload();
+
+        return $this->processManager()->execute($config, $onProgress);
+    }
+
+    /**
+     * A client that runs this test in VoltTest Cloud instead of on this machine. It holds the test
+     * as it is now. Nothing is sent before CloudClient::dispatch(), which runs the engine that
+     * engine() sets, looked up as run() describes; it needs protocol_version 3 or higher.
+     *
+     * The API key and the env values are never part of the test: toArray(), toJson() and the
+     * stored cloud test don't hold them. The test's URLs must be public: the cloud refuses
+     * localhost and private addresses.
+     *
+     * Example: $result = $test->cloud(regions: ['us-east-1' => 70, 'eu-west-1' => 30])->dispatch()->wait()->result();
+     *
+     * @param string|null $apiKey Your VoltTest Cloud API key, which starts with 'vt_'. Null reads the
+     *                            VOLTTEST_API_KEY environment variable.
+     * @param array<array-key, mixed> $regions Where the load comes from: a list of region codes such
+     *                                         as ['us-east-1', 'eu-west-1'], which share the virtual
+     *                                         users evenly with the remainder on the first, or a map
+     *                                         of region code to percent, adding up to 100. Empty runs in the
+     *                                         default region; a stored test that has regions needs
+     *                                         them named.
+     * @param array<array-key, mixed> $env Values for ${env.NAME} in the test, by NAME. They are sent
+     *                                     with each run and not stored with the test. A name missing here
+     *                                     is read from the VOLT_TEST_ENV_<NAME> environment variable.
+     *
+     * @throws ConfigException when the key is missing or malformed, regions or env is not valid, or
+     *                         the test is invalid as run() describes
+     * @throws VoltTestException when a scenario or the load can't be written
+     */
+    public function cloud(
+        #[\SensitiveParameter]
+        ?string $apiKey = null,
+        array $regions = [],
+        #[\SensitiveParameter]
+        array $env = [],
+    ): CloudClient {
+        $variables = CloudArguments::environment($apiKey, $env);
+        $regionConfig = CloudArguments::regionConfig($regions);
+
+        // A new array encoded here, so neither the test nor a scenario from fromJson() is changed.
+        $definition = $this->withScenarios($this->config->toCloudArray(), forRun: true);
+        if ($regionConfig !== []) {
+            $definition['region_config'] = $regionConfig;
+        }
+
+        return new CloudClient(new CloudEngine(fn (): ProcessManager => $this->processManager()), self::encode($definition), $variables);
+    }
+
+    private function processManager(): ProcessManager
+    {
         if ($this->processManager === null) {
             [$binaryPath, $foundIn] = ($this->engine ?? Engine::locate())->resolve();
             $this->processManager = new ProcessManager($binaryPath, $foundIn);
         }
 
-        return $this->processManager->execute($config, $onProgress);
+        return $this->processManager;
     }
 
     /**

@@ -29,6 +29,56 @@ True parallel execution of virtual users
 Minimal resource footprint during test execution
 Accurate timing and metrics collection
 
+## Cloud runs
+
+`cloud()` runs the same test on VoltTest Cloud's load nodes instead of on your machine.
+
+> The preview engine the SDK installs can't run cloud tests yet: `dispatch()` then throws a `ConfigException`. Set `VOLTTEST_BINARY` to the path of an engine with `protocol_version` 3 or higher; `volt-test --version --json` prints it.
+
+```php
+use VoltTest\Load\Load;
+use VoltTest\VoltTest;
+
+$test = VoltTest::create('Checkout')
+    ->target('https://shop.example.com')
+    ->load(Load::constant(virtualUsers: 500, duration: '5m'))
+    ->thresholds(['p95 < 500ms']);
+$test->scenario('Browse')->step('Home')->get('/')->header('X-Token', '${env.TOKEN}');
+
+$run = $test->cloud(
+    regions: ['us-east-1' => 70, 'eu-west-1' => 30],
+    env: ['TOKEN' => getenv('SHOP_TOKEN') ?: ''],
+)->dispatch();
+
+echo $run->dashboardUrl(), "\n";
+
+$result = $run->wait('15m')->result();
+echo $result->summary->p95, "\n";
+exit($result->passed() ? 0 : 1);
+```
+
+- **API key:** set `VOLTTEST_API_KEY`, or pass `apiKey:`. Create a key at <https://volt-test.com/settings?tab=api_keys>.
+- **`dispatch()`** returns as soon as the run has started. `$run->status()` asks for its status now, and `$run->wait()` waits for its end, 30 minutes unless you pass another timeout.
+- **`regions:`** is a list of region codes, which share the users evenly, or a map of region code to percent that adds up to 100. Without it, the run uses the default region.
+- **`env:`** holds the values of `${env.NAME}` in the test. They are sent with the run and not stored with the test.
+- **The result** is the same `Result` a local run returns. Its verdict covers all load nodes together. `p75` and `p999` can be null for a run on several nodes.
+
+A run that ends without passing doesn't throw, and neither does one stopped from the dashboard: check `passed()` and `status`. What does throw:
+
+| Exception | When | What to do |
+|---|---|---|
+| `AuthenticationException` | the cloud refused the API key | check the key |
+| `PlanLimitException` | your plan doesn't allow the run now | wait for another run to end, lower the load or change the plan |
+| `CloudConnectionException` | the cloud could not be reached | check the network; a run that had started keeps going |
+| `CloudTimeoutException` | `wait()` ran out of time, or a request did | after `wait()`, the run keeps going: call `wait()` again |
+| `RunFailedException` | the run failed before it had a verdict | see `result()` and the dashboard |
+| `RunStoppedException` | a signal such as Ctrl-C stopped the call | the message says whether the run was stopped or is still going |
+| `CloudException` | any other refusal or failure; the parent of the first five | see `errorCode()` |
+
+`CloudException` also has `runId()`, `testId()` and `dashboardUrl()`. When its `errorCode()` is `START_IN_PROGRESS`, another run of your organization was just starting and none was started for you, so you can call `dispatch()` again.
+
+With `ext-pcntl` on Linux and macOS, Ctrl-C during `dispatch()` or `wait()` stops the cloud run. During `dispatch()` that can take up to two minutes, because the engine first has to learn whether the run started.
+
 ## Documentation
 
 For detailed documentation, visit [https://docs.volt-test.com](https://docs.volt-test.com)

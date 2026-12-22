@@ -7,6 +7,7 @@
 //                | {"touch": path} | {"wait_signal_ms": int}, run in order
 //   exit:        the exit code of a run (default 0)
 //   stdin_file:  where to save the definition read from stdin
+//   argv_file:   gets one line per run: the engine arguments as a JSON list
 //   env_file:    where to write the variables named in env, as JSON (false when not set)
 // Signal mode (needs pcntl), for the stop tests:
 //   signal_file: records each SIGINT and SIGTERM received as "<signo> <unix time>" lines
@@ -36,6 +37,10 @@ if (in_array('--version', $arguments, true)) {
     ]);
     fwrite(STDOUT, $text($version['stdout'] ?? ''));
     exit($int($version['exit'] ?? 0));
+}
+
+if (isset($script['argv_file'])) {
+    file_put_contents($text($script['argv_file']), json_encode($arguments) . "\n", FILE_APPEND);
 }
 
 $signalled = false;

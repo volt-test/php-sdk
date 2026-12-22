@@ -31,7 +31,8 @@ final readonly class StepResult
      * @param array<string, Duration> $percentiles Every response time percentile the engine wrote,
      *                                             keyed as in the JSON ("p50" ... "p99.9") and in
      *                                             its order, from a histogram: a high one can be
-     *                                             slightly above max.
+     *                                             slightly above max. A cloud run on several load
+     *                                             nodes can have only p50, p90, p95 and p99.
      * @param Timing|null $timing Time per request phase; null when the engine left it out.
      * @param int $skipped Times a skip condition skipped the step. A skipped step sends nothing.
      * @param int $redirects Redirects followed, summed over the step's requests.
@@ -73,7 +74,7 @@ final readonly class StepResult
      */
     public static function fromArray(array $step): self
     {
-        $percentiles = Fields::object($step, 'percentiles');
+        $percentiles = Fields::responseTimes($step);
         $durations = Fields::percentiles($percentiles);
         $timings = Fields::object($step, 'timings');
 

@@ -7,8 +7,8 @@ use VoltTest\Exceptions\VoltTestException;
 use VoltTest\ProgressStream;
 
 /**
- * The engine's result document of a local run. The verdict is the engine's: the SDK does not
- * evaluate thresholds or checks again.
+ * The engine's result document of a run. The verdict is the engine's, or for a cloud run the
+ * cloud's, on the data of all its load nodes: the SDK does not evaluate thresholds or checks again.
  *
  * Example: if (! $result->passed()) { echo $result->status; }
  */

@@ -26,6 +26,9 @@ class ProcessManager
 
     private const EXIT_STOPPED = 130;
 
+    // The first protocol_version with the cloud modes.
+    private const CLOUD_PROTOCOL_VERSION = 3;
+
     private const RUN_ARGUMENTS = ['--output', 'json', '--progress', 'jsonl'];
 
     // Microseconds between reads when the engine wrote nothing. Shorter until the engine's first
@@ -60,6 +63,11 @@ class ProcessManager
     protected float $stopMargin = self::STOP_MARGIN;
 
     private bool $engineChecked = false;
+
+    // From the engine's version report: null when it has none or it is not an integer.
+    private ?int $protocolVersion = null;
+
+    private string $engineVersion = 'unknown';
 
     private string $binaryPath;
 
@@ -166,9 +174,62 @@ class ProcessManager
     }
 
     /**
+     * Checks once per instance that the engine can run 2.0 definitions, and that it has the cloud modes.
+     *
+     * @throws ConfigException when it can't, or it is missing or can't be started
+     *
+     * @internal
+     */
+    public function checkCloudSupport(): void
+    {
+        $this->checkEngineVersion();
+        if ($this->protocolVersion === null || $this->protocolVersion < self::CLOUD_PROTOCOL_VERSION) {
+            throw new ConfigException(sprintf(
+                'The engine at %s (version %s) can\'t run cloud tests: it reports %s, and cloud() needs an engine with '
+                . 'protocol_version %d or higher. Point VOLTTEST_BINARY or Engine::at() at one.',
+                $this->binaryPath,
+                $this->engineVersion,
+                $this->protocolVersion === null ? 'no protocol_version' : 'protocol_version ' . $this->protocolVersion,
+                self::CLOUD_PROTOCOL_VERSION
+            ));
+        }
+    }
+
+    /**
+     * Starts the engine in a cloud mode and returns the running process. Nothing secret may be in
+     * $arguments: other users of the machine can read them.
+     *
+     * @param list<string> $arguments
+     * @param string|null $input the definition for stdin; null gives the engine an empty stdin
+     * @param array<string, string> $env variables that win over PHP's own of the same name
+     *
+     * @throws ConfigException when the engine can't be started
+     *
+     * @internal
+     */
+    public function startCloud(array $arguments, #[\SensitiveParameter] ?string $input, #[\SensitiveParameter] array $env): Process
+    {
+        $process = $this->createProcess($arguments);
+        $process->setEnv($env + self::environment());
+        $process->setTimeout(null);
+        if ($input !== null) {
+            $process->setInput($input);
+        }
+
+        try {
+            $process->start();
+        } catch (ProcessExceptionInterface $e) {
+            // Not passed on as the previous exception: it holds the process, and so the API key.
+            throw new ConfigException(sprintf('Could not start the engine at %s: %s', $this->binaryPath, $e->getMessage()));
+        }
+
+        return $process;
+    }
+
+    /**
      * Sends the engine a signal. Throws as Process::signal() does.
      */
-    protected function signalEngine(Process $process, int $signal): void
+    protected function signalEngine(#[\SensitiveParameter] Process $process, int $signal): void
     {
         $process->signal($signal);
     }
@@ -220,8 +281,10 @@ class ProcessManager
 
     /**
      * @return bool false when the engine had exited, or the signal could not be sent
+     *
+     * @internal
      */
-    private function send(Process $process, int $signal): bool
+    public function send(#[\SensitiveParameter] Process $process, int $signal): bool
     {
         try {
             $this->signalEngine($process, $signal);
@@ -241,8 +304,10 @@ class ProcessManager
      * @param-out float|null $signalAt
      *
      * @return \Closure(): void
+     *
+     * @internal
      */
-    private static function catchStopSignals(?float &$signalAt): \Closure
+    public static function catchStopSignals(?float &$signalAt): \Closure
     {
         if (PHP_OS_FAMILY === 'Windows' || ! function_exists('pcntl_signal')
             || ! function_exists('pcntl_async_signals') || ! function_exists('pcntl_signal_get_handler')) {
@@ -284,8 +349,10 @@ class ProcessManager
 
     /**
      * Seconds on the monotonic clock.
+     *
+     * @internal
      */
-    private static function now(): float
+    public static function now(): float
     {
         return hrtime(true) / 1e9;
     }
@@ -391,7 +458,12 @@ class ProcessManager
         );
     }
 
-    private static function termSignal(Process $process): ?int
+    /**
+     * The signal that ended the engine, or null.
+     *
+     * @internal
+     */
+    public static function termSignal(#[\SensitiveParameter] Process $process): ?int
     {
         try {
             return $process->hasBeenSignaled() ? $process->getTermSignal() : null;
@@ -499,14 +571,17 @@ class ProcessManager
             )));
         }
 
+        $version = $report->engine_version ?? null;
+        $this->engineVersion = is_string($version) ? self::firstLine($version) : 'unknown';
+        $protocol = $report->protocol_version ?? null;
+        $this->protocolVersion = is_int($protocol) ? $protocol : null;
+
         $supported = $report->supported_schema_versions ?? null;
         if (! is_array($supported) || ! in_array(self::SCHEMA_VERSION, $supported, true)) {
-            $version = $report->engine_version ?? null;
-
             throw new ConfigException($this->engineVersionMessage(sprintf(
                 'The engine at %s (version %s) supports schema versions %s, not %s.',
                 $this->binaryPath,
-                is_string($version) ? self::firstLine($version) : 'unknown',
+                $this->engineVersion,
                 is_array($supported) ? self::firstLine(implode(', ', array_filter($supported, 'is_string'))) : 'none',
                 self::SCHEMA_VERSION
             )));
