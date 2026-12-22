@@ -10,6 +10,7 @@ use VoltTest\Engine;
 use VoltTest\Exceptions\EngineException;
 use VoltTest\Exceptions\ErrorHandler;
 use VoltTest\Load\Load;
+use VoltTest\Result\CheckResult;
 use VoltTest\Result\Progress;
 use VoltTest\Result\Result;
 use VoltTest\VoltTest;
@@ -267,6 +268,77 @@ class EngineSmokeTest extends TestCase
         $this->assertLessThanOrEqual(4, $reads);
     }
 
+    public function testStepFollowRedirectsFalseSeesTheRedirect(): void
+    {
+        // No duration: the one virtual user runs the scenario once, so the counts are exact.
+        $url = $this->server->url();
+        $test = VoltTest::create('Step redirects')->engine(self::engine());
+        $scenario = $test->scenario('Redirects');
+        $scenario->step('Not followed')->get($url . '/redirect')->followRedirects(false)->checkStatus(302, name: 'found');
+        $scenario->step('Followed')->get($url . '/redirect')->checkStatus(200, name: 'ok');
+
+        $result = $test->run();
+
+        $this->assertTrue($result->passed());
+        $this->assertCheckPassed($result, 'found');
+        $this->assertCheckPassed($result, 'ok');
+        $steps = $result->scenario('Redirects');
+        $this->assertSame([1, 0], [$steps->step('Not followed')->requests, $steps->step('Not followed')->redirects]);
+        $this->assertSame([1, 1], [$steps->step('Followed')->requests, $steps->step('Followed')->redirects]);
+        $this->assertSame(['/redirect', '/redirect', '/ok'], $this->redirectPaths());
+    }
+
+    public function testTestLevelFollowRedirectsFalseReachesStepsWithoutTheirOwn(): void
+    {
+        $url = $this->server->url();
+        $test = VoltTest::create('Test-level redirects')->engine(self::engine())->http(followRedirects: false);
+        $scenario = $test->scenario('Redirects');
+        $scenario->step('No override')->get($url . '/redirect')->checkStatus(302, name: 'found');
+        $scenario->step('Follows')->get($url . '/redirect')->followRedirects(true, max: 3)->checkStatus(200, name: 'ok');
+
+        $result = $test->run();
+
+        $this->assertTrue($result->passed());
+        $this->assertCheckPassed($result, 'found');
+        $this->assertCheckPassed($result, 'ok');
+        $steps = $result->scenario('Redirects');
+        $this->assertSame([1, 0], [$steps->step('No override')->requests, $steps->step('No override')->redirects]);
+        $this->assertSame([1, 1], [$steps->step('Follows')->requests, $steps->step('Follows')->redirects]);
+        $this->assertSame(['/redirect', '/redirect', '/ok'], $this->redirectPaths());
+    }
+
+    public function testMaxRedirectsFailsAChainLongerThanIt(): void
+    {
+        // /hops/3 needs 3 redirects; the engine follows 2 and fails the request on the third.
+        $test = VoltTest::create('Max redirects')->engine(self::engine())->http(maxRedirects: 2);
+        $test->scenario('Chain')->step('Hops')->get($this->server->url() . '/hops/3');
+
+        $result = $test->run();
+
+        $hops = $result->scenario('Chain')->step('Hops');
+        $this->assertSame(1, $hops->requests);
+        $this->assertSame(1, $hops->failedRequests);
+        $this->assertCount(1, $result->errors);
+        $this->assertStringContainsString('too_many_redirects', $result->errors[0]->type);
+        $this->assertSame(1, $result->errors[0]->count);
+        $this->assertSame(['/hops/3', '/hops/2', '/hops/1'], $this->redirectPaths());
+    }
+
+    public function testDefaultMaxRedirectsFollowsTheSameChain(): void
+    {
+        $test = VoltTest::create('Default max redirects')->engine(self::engine());
+        $test->scenario('Chain')->step('Hops')->get($this->server->url() . '/hops/3');
+
+        $result = $test->run();
+
+        $hops = $result->scenario('Chain')->step('Hops');
+        $this->assertSame(1, $hops->requests);
+        $this->assertSame(0, $hops->failedRequests);
+        $this->assertSame(3, $hops->redirects);
+        $this->assertSame([], $result->errors);
+        $this->assertSame(['/hops/3', '/hops/2', '/hops/1', '/hops/0'], $this->redirectPaths());
+    }
+
     public function testRunPrintsNothing(): void
     {
         $process = new Process([
@@ -379,6 +451,26 @@ class EngineSmokeTest extends TestCase
         preg_match_all('/^request: [A-Z]+ (\S+?)\r?$/m', (string) file_get_contents($log), $matches);
 
         return $matches[1];
+    }
+
+    private function assertCheckPassed(Result $result, string $name): void
+    {
+        $checks = array_values(array_filter($result->checks, static fn (CheckResult $c): bool => $c->name === $name));
+        $this->assertCount(1, $checks, "check '{$name}'");
+        $this->assertSame([1, 0], [$checks[0]->passes, $checks[0]->fails], "check '{$name}' passes and fails");
+    }
+
+    /**
+     * The requests to /redirect, /ok and /hops/<n>, in order.
+     *
+     * @return list<string>
+     */
+    private function redirectPaths(): array
+    {
+        return array_values(array_filter(
+            $this->requestPaths(),
+            static fn (string $p): bool => in_array($p, ['/redirect', '/ok'], true) || str_starts_with($p, '/hops/')
+        ));
     }
 
     private static function removeTree(string $path): void

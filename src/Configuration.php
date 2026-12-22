@@ -11,6 +11,13 @@ class Configuration
 {
     public const SCHEMA_VERSION = '2.0';
 
+    /**
+     * The only http.version the definition accepts; without it, HTTP/2 is used when the server offers it.
+     *
+     * @internal
+     */
+    public const HTTP_VERSION = '1.1';
+
     // The 2.0 engine runs without either. Removing idle_timeout would switch runs to the engine's own default.
     private const RUN_DEFAULT_URL = 'https://example.com';
 
@@ -30,6 +37,13 @@ class Configuration
     private ?string $httpTimeout = null;
 
     private bool $httpDebug = false;
+
+    // http.follow_redirects, http.max_redirects (1 or more) and http.version; null means not set.
+    private ?bool $followRedirects = null;
+
+    private ?int $maxRedirects = null;
+
+    private ?string $httpVersion = null;
 
     // Null means load() was never called.
     private ?Load $load = null;
@@ -170,20 +184,39 @@ class Configuration
     /**
      * Sets the HTTP options that are given; a null argument keeps the earlier value.
      *
-     * @throws ConfigException when a timeout is not a duration greater than zero
+     * @throws ConfigException when a timeout is not a duration greater than zero, maxRedirects is
+     *                         below 1, or version is not '1.1'
      */
     public function setHttp(
         Duration|string|null $timeout = null,
         Duration|string|null $idleTimeout = null,
         ?bool $debug = null,
+        ?bool $followRedirects = null,
+        ?int $maxRedirects = null,
+        ?string $version = null,
     ): self {
         // Check every argument before changing anything.
         $timeout = $timeout === null ? null : self::positiveDuration('http() timeout', $timeout);
         $idleTimeout = $idleTimeout === null ? null : self::positiveDuration('http() idleTimeout', $idleTimeout);
+        // The definition reads max_redirects 0 as the default of 10, so 0 can't mean "none".
+        if ($maxRedirects !== null && $maxRedirects < 1) {
+            throw new ConfigException(sprintf(
+                'http() maxRedirects must be 1 or more, got %d; to stop following redirects, use followRedirects: false',
+                $maxRedirects
+            ));
+        }
+        if ($version !== null && $version !== self::HTTP_VERSION) {
+            throw new ConfigException(
+                "http() version takes only '1.1', which forces HTTP/1.1; leave version out to use HTTP/2 when the server offers it"
+            );
+        }
 
         $this->httpTimeout = $timeout ?? $this->httpTimeout;
         $this->idleTimeout = $idleTimeout ?? $this->idleTimeout;
         $this->httpDebug = $debug ?? $this->httpDebug;
+        $this->followRedirects = $followRedirects ?? $this->followRedirects;
+        $this->maxRedirects = $maxRedirects ?? $this->maxRedirects;
+        $this->httpVersion = $version ?? $this->httpVersion;
 
         return $this;
     }
@@ -300,6 +333,15 @@ class Configuration
         }
         if ($this->thresholds !== []) {
             $array['thresholds'] = $this->thresholds;
+        }
+
+        // In the definition's field order, so a definition read back writes the same object.
+        $http = array_filter(
+            ['follow_redirects' => $this->followRedirects, 'max_redirects' => $this->maxRedirects, 'version' => $this->httpVersion],
+            static fn (bool|int|string|null $value): bool => $value !== null
+        );
+        if ($http !== []) {
+            $array['http'] = $http;
         }
 
         return $array;

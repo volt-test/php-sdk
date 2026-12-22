@@ -24,10 +24,12 @@ class VoltTest
     private const IMPORT_KEYS = [
         'schema_version', 'name', 'description', 'virtual_users', 'duration', 'ramp_up', 'stages',
         'initial_virtual_users', 'ramp_down_grace', 'stop_grace', 'http_timeout', 'http_debug', 'target',
-        'expected_statuses', 'thresholds', 'scenarios',
+        'expected_statuses', 'thresholds', 'http', 'scenarios',
     ];
 
     private const IMPORT_TARGET_KEYS = ['url', 'idle_timeout', 'base_url'];
+
+    private const IMPORT_HTTP_KEYS = ['follow_redirects', 'max_redirects', 'version'];
 
     /** @var list<Scenario|ImportedScenario> In the order they were added; fromJson() scenarios come first. */
     private array $scenarios = [];
@@ -74,10 +76,11 @@ class VoltTest
      *
      * Top-level thresholds are checked like thresholds(); each is a string or an object with
      * expr, abort_on_fail and delay_abort. An object without abort_on_fail: true is written back
-     * as its expr string.
+     * as its expr string. The http object is read as http() takes it: follow_redirects,
+     * max_redirects and version, where max_redirects 0 and version "" mean not set.
      *
-     * Not supported yet: the top-level load, http, tls, cookies, vars and region_config keys,
-     * scenario-only load, zero http_timeout or target.idle_timeout, a body_json that is not an
+     * Not supported yet: the top-level load, tls, cookies, vars and region_config keys, the other
+     * http keys, scenario-only load, zero http_timeout or target.idle_timeout, a body_json that is not an
      * object or array, and in scenarios any other non-integer number outside body_json. A number
      * beyond the range of a 64-bit float, such as 1e999, is refused.
      *
@@ -148,6 +151,10 @@ class VoltTest
             $test->config->setThresholds(self::importThresholds($fields['thresholds']));
         }
 
+        if (array_key_exists('http', $fields)) {
+            self::importHttp($test->config, $fields['http']);
+        }
+
         if (array_key_exists('scenarios', $fields)) {
             $test->scenarios = self::importScenarios($fields['scenarios'], $json);
         }
@@ -190,20 +197,32 @@ class VoltTest
      * Sets HTTP options. Only the arguments given change anything.
      *
      * Example: $test->http(timeout: '10s', idleTimeout: Duration::seconds(30), debug: true)
+     * Example: $test->http(followRedirects: false) or $test->http(maxRedirects: 3, version: '1.1')
      *
      * @param Duration|string|null $timeout Timeout of each request, greater than zero (engine default '30s').
      * @param Duration|string|null $idleTimeout How long an idle keep-alive connection stays open, greater
      *                                          than zero (engine default '30s').
      * @param bool|null $debug Log request and response details.
+     * @param bool|null $followRedirects Follow redirects (engine default true). With false, checks and
+     *                                   extractors see the 3xx response. Step::followRedirects() overrides it.
+     * @param int|null $maxRedirects Most redirects one request follows, 1 or more (engine default 10); a
+     *                               request that needs more fails with too_many_redirects. There is no
+     *                               0: use followRedirects: false.
+     * @param string|null $version '1.1' forces HTTP/1.1, the only value. Leave it out to use HTTP/2 when
+     *                             the server offers it over TLS, else HTTP/1.1.
      *
-     * @throws ConfigException when a timeout is not a duration greater than zero
+     * @throws ConfigException when a timeout is not a duration greater than zero, maxRedirects is
+     *                         below 1, or version is not '1.1'; nothing is changed then
      */
     public function http(
         Duration|string|null $timeout = null,
         Duration|string|null $idleTimeout = null,
         ?bool $debug = null,
+        ?bool $followRedirects = null,
+        ?int $maxRedirects = null,
+        ?string $version = null,
     ): self {
-        $this->config->setHttp($timeout, $idleTimeout, $debug);
+        $this->config->setHttp($timeout, $idleTimeout, $debug, $followRedirects, $maxRedirects, $version);
 
         return $this;
     }
@@ -711,6 +730,61 @@ class VoltTest
         if ($baseUrl !== null) {
             $config->restoreBaseUrl($baseUrl);
         }
+    }
+
+    /**
+     * Reads the top-level http object. Keys are compared exactly, and messages name the key and
+     * the value's type, never the value.
+     *
+     * @throws ConfigException naming the first key fromJson() doesn't read, or the key whose value is not valid
+     */
+    private static function importHttp(Configuration $config, mixed $http): void
+    {
+        if (! $http instanceof \stdClass) {
+            throw new ConfigException('fromJson(): http must be an object, got ' . get_debug_type($http));
+        }
+        // json_decode() keeps the last of duplicate keys, as the definition format does.
+        $keys = get_object_vars($http);
+        foreach (array_keys($keys) as $key) {
+            if (! in_array($key, self::IMPORT_HTTP_KEYS, true)) {
+                throw new ConfigException(sprintf(
+                    "fromJson() does not support the http key '%s' yet; http takes follow_redirects, max_redirects and version",
+                    $key
+                ));
+            }
+        }
+
+        $follow = null;
+        if (array_key_exists('follow_redirects', $keys)) {
+            $follow = $keys['follow_redirects'];
+            if (! is_bool($follow)) {
+                throw new ConfigException('fromJson(): http.follow_redirects must be true or false, got ' . get_debug_type($follow));
+            }
+        }
+
+        // array_key_exists(), not ??, so a null is refused like the definition format does.
+        $max = array_key_exists('max_redirects', $keys) ? $keys['max_redirects'] : 0;
+        if (! is_int($max)) {
+            throw new ConfigException('fromJson(): http.max_redirects must be an integer, got ' . get_debug_type($max));
+        }
+        if ($max < 0) {
+            throw new ConfigException('fromJson(): http.max_redirects must not be negative; to stop following redirects, set follow_redirects: false');
+        }
+
+        $version = array_key_exists('version', $keys) ? $keys['version'] : '';
+        if (! is_string($version)) {
+            throw new ConfigException('fromJson(): http.version must be a string, got ' . get_debug_type($version));
+        }
+        if ($version !== '' && $version !== Configuration::HTTP_VERSION) {
+            throw new ConfigException('fromJson(): http.version must be "1.1" or left out; leave it out to use HTTP/2 when the server offers it');
+        }
+
+        // 0 and "" are the definition's "not set".
+        $config->setHttp(
+            followRedirects: $follow,
+            maxRedirects: $max === 0 ? null : $max,
+            version: $version === '' ? null : $version,
+        );
     }
 
     /**
