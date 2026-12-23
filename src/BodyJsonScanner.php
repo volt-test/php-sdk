@@ -6,8 +6,9 @@ use VoltTest\Exceptions\ConfigException;
 
 /**
  * Finds the text of each "body_json" member in a JSON document, and of each number that is a
- * check's "equals" or "contains" value, so fromJson() can keep them as written, and counts
- * repeated top-level keys and repeated keys of a top-level object.
+ * check's "equals" or "contains" value, so fromJson() can keep them as written, counts
+ * repeated top-level keys and repeated keys of a top-level object, and finds a key repeated
+ * under the top-level "scenarios".
  *
  * @internal
  */
@@ -124,6 +125,111 @@ final class BodyJsonScanner
         $scanner->skipSpace();
 
         return $scanner->keyCount($key, $object);
+    }
+
+    /**
+     * The path and key of the first member under the top-level "scenarios", in text order, whose
+     * key, compared unescaped, an earlier member of the same object has; null when there is none.
+     * A repeated "body_json" member is not counted, and the value of every "body_json" member is
+     * skipped unread. One pass that keeps only the keys of the objects around the cursor; $json
+     * must be a JSON object that json_decode() accepted.
+     *
+     * @return array{string, string}|null the path, such as scenarios[0].steps[1], and the key
+     *
+     * @throws ConfigException if the text ends early, which json_decode() would have refused
+     */
+    public static function repeatedScenarioKey(#[\SensitiveParameter] string $json): ?array
+    {
+        $scanner = new self($json);
+        $scanner->skipSpace();
+        $scanner->at++;
+        $scanner->skipSpace();
+        if ($scanner->char() === '}') {
+            return null;
+        }
+        while (true) {
+            if ($scanner->key() === 'scenarios') {
+                $found = $scanner->repeatedKey();
+                if ($found !== null) {
+                    return ['scenarios' . implode('', array_reverse($found[0])), $found[1]];
+                }
+            } else {
+                $scanner->skipValue();
+            }
+            $scanner->skipSpace();
+            if ($scanner->next() === '}') {
+                return null;
+            }
+            $scanner->skipSpace();
+        }
+    }
+
+    /**
+     * repeatedScenarioKey() for the value at the cursor; leaves the cursor past the value when it
+     * finds none. The path is built only for a find, from the innermost part out.
+     *
+     * @return array{list<string>, string}|null the path parts below the value, innermost first, and the key
+     */
+    private function repeatedKey(): ?array
+    {
+        $c = $this->char();
+        if ($c === '[') {
+            $this->at++;
+            $this->skipSpace();
+            if ($this->char() === ']') {
+                $this->at++;
+
+                return null;
+            }
+            for ($i = 0; ; $i++) {
+                $found = $this->repeatedKey();
+                if ($found !== null) {
+                    $found[0][] = '[' . $i . ']';
+
+                    return $found;
+                }
+                $this->skipSpace();
+                if ($this->next() === ']') {
+                    return null;
+                }
+                $this->skipSpace();
+            }
+        }
+        if ($c !== '{') {
+            $this->skipScalar();
+
+            return null;
+        }
+        $this->at++;
+        $this->skipSpace();
+        if ($this->char() === '}') {
+            $this->at++;
+
+            return null;
+        }
+        $seen = [];
+        while (true) {
+            $key = $this->key();
+            if ($key === 'body_json') {
+                $this->skipValue();
+            } else {
+                if (isset($seen[$key])) {
+                    return [[], $key];
+                }
+                $seen[$key] = true;
+                $found = $this->repeatedKey();
+                if ($found !== null) {
+                    $found[0][] = '.' . $key;
+
+                    return $found;
+                }
+            }
+            $this->skipSpace();
+            if ($this->next() === '}') {
+                return null;
+            }
+            $this->skipSpace();
+        }
     }
 
     /**
