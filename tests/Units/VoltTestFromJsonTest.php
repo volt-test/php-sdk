@@ -26,7 +26,7 @@ class VoltTestFromJsonTest extends TestCase
     // Contract v0.10.0 testdata/v2/valid fixtures that fromJson() reads and writes back unchanged.
     private const ROUND_TRIP = [
         'body_form', 'body_form_empty', 'body_json', 'cloud_body_base64', 'cloud_env_literal', 'cloud_multipart_content',
-        'cloud_multipart_fields', 'cloud_multipart_path', 'load_lifecycle', 'minimal', 'multipart',
+        'cloud_multipart_fields', 'cloud_multipart_path', 'http_tls', 'load_lifecycle', 'minimal', 'multipart',
         'once_per_vu', 'run_once', 'scenario_load', 'setup_teardown', 'staged', 'stages_empty_constant',
         'templated_base', 'think_time_range', 'thresholds',
     ];
@@ -35,14 +35,15 @@ class VoltTestFromJsonTest extends TestCase
     // writes "\u00e9" as "é". Number literals must still match byte for byte.
     private const ROUND_TRIP_DECODED = ['checks'];
 
+    // Fixtures written back without their zero values; each has its own test that pins the output.
+    private const READ_WITHOUT_ZERO_VALUES = ['http_tls_zero'];
+
     // The rest, with the key the refusal must name.
     private const REFUSED = [
         'cookies_vars' => "'cookies'",
         'dynamic_steps' => "'vars'",
         'full' => "'region_config'",
         'http_tier2' => "'max_body_size'",
-        'http_tls' => "'tls'",
-        'http_tls_zero' => "'tls'",
         'load_rate' => "'load'",
         'load_ramping_rate' => "'load'",
         'scenario_load_only' => 'virtual_users',
@@ -76,7 +77,7 @@ class VoltTestFromJsonTest extends TestCase
     {
         $files = array_map(static fn (string $f): string => basename($f, '.json'), glob(self::FIXTURES . '/*.json') ?: []);
         sort($files);
-        $pinned = [...self::ROUND_TRIP, ...self::ROUND_TRIP_DECODED, ...array_keys(self::REFUSED)];
+        $pinned = [...self::ROUND_TRIP, ...self::ROUND_TRIP_DECODED, ...self::READ_WITHOUT_ZERO_VALUES, ...array_keys(self::REFUSED)];
         sort($pinned);
 
         $this->assertCount(30, $files);
@@ -109,6 +110,11 @@ class VoltTestFromJsonTest extends TestCase
             } catch (ConfigException $e) {
                 $this->assertStringContainsString(self::REFUSED[$fixture], $e->getMessage());
             }
+
+            return;
+        }
+        if (in_array($fixture, self::READ_WITHOUT_ZERO_VALUES, true)) {
+            $this->assertSame('2.0', VoltTest::fromJson($json)->toArray()['schema_version']);
 
             return;
         }
@@ -308,16 +314,13 @@ class VoltTestFromJsonTest extends TestCase
 
     public function testHttpTlsFixtureHttpObjectIsRead(): void
     {
-        // tls is refused before the http object is read, so the fixture is read without it.
         $fixture = json_decode($this->fixture('http_tls'), false, 512, JSON_THROW_ON_ERROR);
         $this->assertInstanceOf(\stdClass::class, $fixture);
-        $expected = (array) $fixture->http;
-        unset($fixture->tls);
 
-        $array = VoltTest::fromJson(json_encode($fixture, JSON_THROW_ON_ERROR))->toArray();
+        $array = VoltTest::fromJson($this->fixture('http_tls'))->toArray();
 
         $this->assertSame('2.0', $array['schema_version']);
-        $this->assertSame($expected, $array['http']);
+        $this->assertSame((array) $fixture->http, $array['http']);
     }
 
     /**
@@ -357,11 +360,7 @@ class VoltTestFromJsonTest extends TestCase
 
     public function testHttpTlsZeroFixtureHttpObjectIsRead(): void
     {
-        $fixture = json_decode($this->fixture('http_tls_zero'), false, 512, JSON_THROW_ON_ERROR);
-        $this->assertInstanceOf(\stdClass::class, $fixture);
-        unset($fixture->tls);
-
-        $array = VoltTest::fromJson(json_encode($fixture, JSON_THROW_ON_ERROR))->toArray();
+        $array = VoltTest::fromJson($this->fixture('http_tls_zero'))->toArray();
 
         $this->assertSame('2.0', $array['schema_version']);
         $this->assertArrayNotHasKey('http', $array);
@@ -455,6 +454,191 @@ class VoltTestFromJsonTest extends TestCase
             $this->assertStringContainsString('http', $e->getMessage());
             $this->assertStringNotContainsString('zz-sentinel', $e->getMessage());
         }
+    }
+
+    // --- top-level tls ---
+
+    public function testHttpTlsFixtureIsWrittenBackInTheSameKeyOrder(): void
+    {
+        $json = $this->fixture('http_tls');
+
+        $out = VoltTest::fromJson($json)->toJson();
+
+        // The same document with the same key order; only the indent differs.
+        $this->assertSame(self::compact($json), self::compact($out));
+        $decoded = json_decode($out, true, 512, JSON_THROW_ON_ERROR);
+        $this->assertIsArray($decoded);
+        $tls = $decoded['tls'] ?? null;
+        $this->assertIsArray($tls);
+        $this->assertSame(['insecure_skip_verify', 'min_version', 'client_cert', 'client_key', 'ca_cert'], array_keys($tls));
+    }
+
+    public function testHttpTlsZeroFixtureIsWrittenWithoutItsZeroValues(): void
+    {
+        $out = VoltTest::fromJson($this->fixture('http_tls_zero'))->toJson();
+
+        // No top-level http or tls; the steps' own redirect keys are kept as written.
+        $this->assertSame(
+            '{"schema_version":"2.0","name":"HTTP and TLS zero values","virtual_users":1,"duration":"30s","scenarios":[{"name":"Home","steps":['
+                . '{"name":"Get home","request":{"method":"GET","url":"https://shop.example.com/"},"follow_redirects":false,"max_redirects":0},'
+                . '{"name":"Zero max_redirects","request":{"method":"GET","url":"https://shop.example.com/a"},"max_redirects":0}]}]}',
+            self::compact($out)
+        );
+    }
+
+    /**
+     * @return array<string, array{string, array<string, mixed>|null}>
+     */
+    public static function tlsObjects(): array
+    {
+        return [
+            'empty' => ['{}', null],
+            'zero values' => ['{"insecure_skip_verify":false,"min_version":"","client_cert":"","client_key":"","ca_cert":""}', null],
+            'insecure_skip_verify' => ['{"insecure_skip_verify":true}', ['insecure_skip_verify' => true]],
+            'min_version' => ['{"min_version":"1.0"}', ['min_version' => '1.0']],
+            'ca_cert path' => ['{"ca_cert":"ca.pem"}', ['ca_cert' => 'ca.pem']],
+            'client pair' => ['{"client_cert":"c.pem","client_key":"k.pem"}', ['client_cert' => 'c.pem', 'client_key' => 'k.pem']],
+            'zero values beside a value' => ['{"insecure_skip_verify":false,"min_version":"1.2","ca_cert":""}', ['min_version' => '1.2']],
+            'key order of the contract' => [
+                '{"ca_cert":"ca.pem","client_key":"k.pem","client_cert":"c.pem","min_version":"1.3","insecure_skip_verify":true}',
+                ['insecure_skip_verify' => true, 'min_version' => '1.3', 'client_cert' => 'c.pem', 'client_key' => 'k.pem', 'ca_cert' => 'ca.pem'],
+            ],
+            'duplicate min_version: the last wins' => ['{"min_version":"1.0","min_version":"1.3"}', ['min_version' => '1.3']],
+            'duplicate min_version: a refused value before the last is not read' => ['{"min_version":"9","min_version":"1.2"}', ['min_version' => '1.2']],
+            'duplicate client_key: the last wins' => ['{"client_cert":"c.pem","client_key":"a.pem","client_key":"b.pem"}', ['client_cert' => 'c.pem', 'client_key' => 'b.pem']],
+            'duplicate insecure_skip_verify: the last wins' => ['{"insecure_skip_verify":true,"insecure_skip_verify":false,"min_version":"1.2"}', ['min_version' => '1.2']],
+            'duplicate client_key: an empty last means not set' => ['{"ca_cert":"ca.pem","client_key":"k.pem","client_key":""}', ['ca_cert' => 'ca.pem']],
+        ];
+    }
+
+    /**
+     * @param array<string, mixed>|null $expected
+     */
+    #[DataProvider('tlsObjects')]
+    public function testTlsObjectIsRead(string $tls, ?array $expected): void
+    {
+        $test = VoltTest::fromJson($this->httpDefinition($tls, key: 'tls'));
+
+        $array = $test->toArray();
+        $this->assertSame('2.0', $array['schema_version']);
+        if ($expected === null) {
+            $this->assertArrayNotHasKey('tls', $array);
+            $this->assertStringNotContainsString('"tls"', $test->toJson());
+        } else {
+            $this->assertSame($expected, $array['tls']);
+        }
+    }
+
+    public function testImportedTlsIsReplacedByALaterTlsCall(): void
+    {
+        $test = VoltTest::fromJson($this->httpDefinition('{"insecure_skip_verify":true,"client_cert":"c.pem","client_key":"k.pem"}', key: 'tls'))
+            ->tls(minVersion: '1.3');
+
+        $array = $test->toArray();
+        $this->assertSame('2.0', $array['schema_version']);
+        $this->assertSame(['min_version' => '1.3'], $array['tls']);
+    }
+
+    /**
+     * @return array<string, array{string, string}>
+     */
+    public static function badTlsObjects(): array
+    {
+        $unsupported = "fromJson() does not support the tls key '%s'; tls takes insecure_skip_verify, min_version, client_cert, client_key and ca_cert";
+        $minVersion = "fromJson(): tls.min_version must be '1.0', '1.1', '1.2' or '1.3'; leave it out for the engine default of '1.2'";
+        $pair = 'fromJson(): tls.client_cert and client_key go together: mutual TLS needs the client certificate and its private key';
+
+        return [
+            'null' => ['null', 'fromJson(): tls must be an object, got null'],
+            'list' => ['[]', 'fromJson(): tls must be an object, got array'],
+            'string' => ['"1.3"', 'fromJson(): tls must be an object, got string'],
+            'case variant' => ['{"Client_Key":"k.pem"}', sprintf($unsupported, 'Client_Key')],
+            'upper-case key' => ['{"MIN_VERSION":"1.2"}', sprintf($unsupported, 'MIN_VERSION')],
+            'unknown key' => ['{"verify":false}', sprintf($unsupported, 'verify')],
+            'the first unsupported key in document order' => ['{"min_version":"9","ciphers":"x","Ca_Cert":"ca.pem"}', sprintf($unsupported, 'ciphers')],
+            'insecure_skip_verify a string' => ['{"insecure_skip_verify":"true"}', 'fromJson(): tls.insecure_skip_verify must be true or false, got string'],
+            'insecure_skip_verify null' => ['{"insecure_skip_verify":null}', 'fromJson(): tls.insecure_skip_verify must be true or false, got null'],
+            'min_version a number' => ['{"min_version":1.2}', 'fromJson(): tls.min_version must be a string, got float'],
+            'min_version null' => ['{"min_version":null}', 'fromJson(): tls.min_version must be a string, got null'],
+            'min_version 1.4' => ['{"min_version":"1.4"}', $minVersion],
+            'min_version blank' => ['{"min_version":" "}', $minVersion],
+            'client_key a number' => ['{"client_cert":"c.pem","client_key":1}', 'fromJson(): tls.client_key must be a string, got int'],
+            'ca_cert an object' => ['{"ca_cert":{}}', 'fromJson(): tls.ca_cert must be a string, got stdClass'],
+            'client_cert without client_key' => ['{"client_cert":"c.pem"}', $pair],
+            'client_key without client_cert' => ['{"client_cert":"","client_key":"k.pem"}', $pair],
+            'blank ca_cert' => ['{"ca_cert":" \t"}', 'fromJson(): tls.ca_cert must not be blank'],
+            'line break in a path' => ['{"ca_cert":"ca.pem\nx"}', 'fromJson(): tls.ca_cert must be a file path or inline PEM with a -----BEGIN line'],
+            'duplicate min_version: the last is refused' => ['{"min_version":"1.2","min_version":"9"}', $minVersion],
+        ];
+    }
+
+    #[DataProvider('badTlsObjects')]
+    public function testBadTlsObjectIsRefused(string $tls, string $message): void
+    {
+        $this->expectException(ConfigException::class);
+        $this->expectExceptionMessage($message);
+
+        VoltTest::fromJson($this->httpDefinition($tls, key: 'tls'));
+    }
+
+    public function testUpperCaseTlsKeyIsRefusedAtTheTopLevel(): void
+    {
+        $this->expectException(ConfigException::class);
+        $this->expectExceptionMessage("fromJson() does not support the top-level key 'TLS' yet");
+
+        VoltTest::fromJson($this->httpDefinition('{}', key: 'TLS'));
+    }
+
+    /**
+     * @return array<string, array{string}>
+     */
+    public static function tlsValuesNotEchoed(): array
+    {
+        $key = '-----BEGIN PRIVATE KEY-----\nzz-sentinel\n-----END PRIVATE KEY-----\n';
+
+        return [
+            'a non-string value' => ['{"client_cert":"c.pem","client_key":["' . $key . '"]}'],
+            'a non-string min_version' => ['{"min_version":{"zz-sentinel":1}}'],
+            'a blank-after-trim value' => ['{"client_cert":"c.pem","client_key":" \n"}'],
+            'CR or LF in a value without its BEGIN line' => ['{"client_cert":"c.pem","client_key":"zz-sentinel\n-----END PRIVATE KEY-----\n"}'],
+            'an unknown key' => ['{"private_key":"' . $key . '"}'],
+            'a case variant' => ['{"Client_Key":"' . $key . '"}'],
+            'a key without its certificate' => ['{"client_key":"' . $key . '"}'],
+            'a bad min_version beside a key' => ['{"client_cert":"c.pem","client_key":"' . $key . '","min_version":"zz-sentinel"}'],
+            'tls itself' => ['"' . $key . '"'],
+        ];
+    }
+
+    #[DataProvider('tlsValuesNotEchoed')]
+    public function testTlsMessagesNeverRepeatAValue(string $tls): void
+    {
+        try {
+            VoltTest::fromJson($this->httpDefinition($tls, key: 'tls'));
+            $this->fail('the definition was read');
+        } catch (ConfigException $e) {
+            $this->assertStringContainsString('tls', $e->getMessage());
+            $this->assertStringNotContainsString('zz-sentinel', $e->getMessage());
+            $this->assertStringNotContainsString('c.pem', $e->getMessage());
+        }
+    }
+
+    public function testImportedTlsPathsAreResolvedForTheRunOnly(): void
+    {
+        $test = VoltTest::fromJson($this->httpDefinition('{"ca_cert":"' . basename(__FILE__) . '"}', key: 'tls'));
+        $cwd = getcwd();
+        $this->assertIsString($cwd);
+        chdir(__DIR__);
+
+        try {
+            $payload = json_decode($this->runPayload($test), true, 512, JSON_THROW_ON_ERROR);
+        } finally {
+            chdir($cwd);
+        }
+
+        $this->assertIsArray($payload);
+        $this->assertSame('2.0', $payload['schema_version']);
+        $this->assertSame(['ca_cert' => realpath(__FILE__)], $payload['tls']);
+        $this->assertSame(['ca_cert' => basename(__FILE__)], $test->toArray()['tls']);
     }
 
     // --- refusals ---
@@ -1901,6 +2085,14 @@ class VoltTestFromJsonTest extends TestCase
         }
 
         return $out;
+    }
+
+    /**
+     * The document re-encoded without white space, keys in the order they were written.
+     */
+    private static function compact(string $json): string
+    {
+        return json_encode(json_decode($json, false, 512, JSON_THROW_ON_ERROR), JSON_THROW_ON_ERROR | JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE);
     }
 
     /**

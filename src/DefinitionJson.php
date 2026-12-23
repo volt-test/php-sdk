@@ -23,7 +23,7 @@ final class DefinitionJson
      *
      * @throws \JsonException when the value can't be encoded, e.g. invalid UTF-8, NAN or INF
      */
-    public static function encode(mixed $value, bool $pretty = false): string
+    public static function encode(#[\SensitiveParameter] mixed $value, bool $pretty = false): string
     {
         $precision = ini_get('serialize_precision');
         ini_set('serialize_precision', '-1');
@@ -32,7 +32,12 @@ final class DefinitionJson
         self::$nonce = bin2hex(random_bytes(16));
 
         try {
-            $json = json_encode($value, self::FLAGS | ($pretty ? JSON_PRETTY_PRINT : 0));
+            try {
+                $json = json_encode($value, self::FLAGS | ($pretty ? JSON_PRETTY_PRINT : 0));
+            } catch (\JsonException $e) {
+                // Not passed on: json_encode()'s exception has the value, which may hold a tls key, in its trace.
+                throw new \JsonException($e->getMessage(), $e->getCode());
+            }
             $raw = self::collected();
 
             return $raw === [] ? $json : self::putBack($json, $raw, self::$nonce);
