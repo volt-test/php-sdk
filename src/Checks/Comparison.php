@@ -20,13 +20,6 @@ final class Comparison
 
     private const WORD_LIST = 'one of below:, atMost:, above:, atLeast: or exactly:';
 
-    // Matched after ASCII lowercasing. No unit means bytes.
-    private const SIZE = '/\A[0-9]+(?:\.([0-9]+))?(b|kb|mb|gb|kib|mib|gib)?\z/';
-
-    // Fraction digits a unit can move before the point; later ones must be 0 for whole bytes.
-    // kib, mib and gib are left to the engine.
-    private const SIZE_DIGITS = ['' => 0, 'b' => 0, 'kb' => 3, 'mb' => 6, 'gb' => 9];
-
     // Matched after ASCII lowercasing and never with the i flag, which under /u would let a
     // Greek capital Mu stand for an M. [0-9], because \d under /u takes other digits too.
     private const DURATION = '/\A[0-9]+(?:\.[0-9]+)?(?:us|\x{B5}s|\x{3BC}s|ms|s|m)\z/u';
@@ -75,7 +68,8 @@ final class Comparison
         }
 
         self::checkText($method, $word, $value, '50kb');
-        if (preg_match(self::SIZE, strtolower($value), $m) !== 1) {
+        $problem = Size::problem($value);
+        if ($problem === Size::NOT_A_SIZE) {
             throw new ConfigException(sprintf(
                 '%s() %s: must be a whole number of bytes, or a number and a unit (b, kb, mb, gb, kib, mib or gib) such as "50kb", got %s',
                 $method,
@@ -83,8 +77,7 @@ final class Comparison
                 Check::quoteShort($value)
             ));
         }
-        $digits = self::SIZE_DIGITS[$m[2] ?? ''] ?? null;
-        if ($digits !== null && trim(substr($m[1] ?? '', $digits), '0') !== '') {
+        if ($problem === Size::NOT_WHOLE) {
             throw new ConfigException(sprintf('%s() %s: must be a whole number of bytes, got %s', $method, $word, Check::quoteShort($value)));
         }
         self::refuseNeverPasses($method, $word, $value, Check::quoteShort($value));

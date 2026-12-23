@@ -2,6 +2,7 @@
 
 namespace VoltTest;
 
+use VoltTest\Checks\Size;
 use VoltTest\Cloud\CloudArguments;
 use VoltTest\Cloud\CloudClient;
 use VoltTest\Cloud\CloudEngine;
@@ -29,7 +30,10 @@ class VoltTest
 
     private const IMPORT_TARGET_KEYS = ['url', 'idle_timeout', 'base_url'];
 
-    private const IMPORT_HTTP_KEYS = ['follow_redirects', 'max_redirects', 'version'];
+    private const IMPORT_HTTP_KEYS = [
+        'follow_redirects', 'max_redirects', 'version', 'max_body_size', 'discard_bodies', 'connect_timeout',
+        'tls_handshake_timeout', 'response_header_timeout',
+    ];
 
     private const IMPORT_TLS_KEYS = ['insecure_skip_verify', 'min_version', 'client_cert', 'client_key', 'ca_cert'];
 
@@ -97,8 +101,9 @@ class VoltTest
      *
      * Top-level thresholds are checked like thresholds(); each is a string or an object with
      * expr, abort_on_fail and delay_abort. An object without abort_on_fail: true is written back
-     * as its expr string. The http object is read as http() takes it: follow_redirects,
-     * max_redirects and version, where max_redirects 0 and version "" mean not set. The tls
+     * as its expr string. The http object is read as http() takes it, with its eight keys, where 0,
+     * "" and discard_bodies: false mean not set; a repeated top-level http key is refused, and its
+     * messages never repeat a value. The tls
      * object is read and checked as tls() takes it, where "" and insecure_skip_verify: false mean
      * not set; its messages never repeat a value. The top-level load object, of type rate or
      * ramping_rate, is read as Load::rate() and Load::rampingRate() take it, with stop_grace read
@@ -109,10 +114,10 @@ class VoltTest
      * type, and written back as read; start_at needs a load. When every load scenario has its own
      * load, the test-level load keys apply to none and each that holds a value is refused.
      *
-     * Not supported yet: the cookies, vars and region_config keys, the other
-     * http keys, zero http_timeout or target.idle_timeout, a body_json that is not an
-     * object or array, and in scenarios any other non-integer number outside body_json. A number
-     * beyond the range of a 64-bit float, such as 1e999, is refused.
+     * Not supported yet: the cookies, vars and region_config keys, zero http_timeout or
+     * target.idle_timeout, a body_json that is not an object or array, and in scenarios any other
+     * non-integer number outside body_json. A number beyond the range of a 64-bit float, such as
+     * 1e999, is refused.
      *
      * Example: $test = VoltTest::fromJson(file_get_contents('checkout.json'));
      *
@@ -148,6 +153,10 @@ class VoltTest
         // The definition format merges repeated scenarios lists element by element.
         if (array_key_exists('scenarios', $fields) && BodyJsonScanner::topLevelKeyCount($json, 'scenarios') > 1) {
             throw new ConfigException("fromJson(): the top-level key 'scenarios' appears more than once; keep one scenarios list");
+        }
+        // The definition format merges repeated http objects key by key.
+        if (array_key_exists('http', $fields) && BodyJsonScanner::topLevelKeyCount($json, 'http') > 1) {
+            throw new ConfigException("fromJson(): the top-level key 'http' appears more than once; keep one http object");
         }
         // Taken out first, so the frames of the helpers below that get $fields never hold a tls key.
         $hasTls = array_key_exists('tls', $fields);
@@ -258,6 +267,8 @@ class VoltTest
      *
      * Example: $test->http(timeout: '10s', idleTimeout: Duration::seconds(30), debug: true)
      * Example: $test->http(followRedirects: false) or $test->http(maxRedirects: 3, version: '1.1')
+     * Example: $test->http(maxBodySize: '4mib') or $test->http(discardBodies: true)
+     * Example: $test->http(connectTimeout: '5s', tlsHandshakeTimeout: '5s', responseHeaderTimeout: Duration::seconds(20))
      *
      * @param Duration|string|null $timeout Timeout of each request, greater than zero (engine default '30s').
      * @param Duration|string|null $idleTimeout How long an idle keep-alive connection stays open, greater
@@ -270,9 +281,24 @@ class VoltTest
      *                               0: use followRedirects: false.
      * @param string|null $version '1.1' forces HTTP/1.1, the only value. Leave it out to use HTTP/2 when
      *                             the server offers it over TLS, else HTTP/1.1.
+     * @param string|null $maxBodySize Most bytes of a response body kept for checks and extractors, from 1
+     *                                 byte to '1gib' (engine default '1mib'): a number of bytes, or a number
+     *                                 and a unit (b, kb, mb, gb, kib, mib or gib; kb is 1000 bytes, kib
+     *                                 1024), any case. The rest of a longer body is read and dropped.
+     * @param bool|null $discardBodies Read and drop every response body without keeping it (engine default
+     *                                 false). A step with a body check or extractor that reads the body
+     *                                 keeps its body, and Step::discardBody() overrides it for one step.
+     * @param Duration|string|null $connectTimeout Most time to open a TCP connection, greater than zero
+     *                                             (engine default '10s').
+     * @param Duration|string|null $tlsHandshakeTimeout Most time for the TLS handshake, greater than zero
+     *                                                  (engine default '10s').
+     * @param Duration|string|null $responseHeaderTimeout Most time to wait for the response headers once
+     *                                                    the request is sent, greater than zero (by default
+     *                                                    only timeout applies).
      *
      * @throws ConfigException when a timeout is not a duration greater than zero, maxRedirects is
-     *                         below 1, or version is not '1.1'; nothing is changed then
+     *                         below 1, version is not '1.1', or maxBodySize is not a size from 1 byte
+     *                         to '1gib'; nothing is changed then
      */
     public function http(
         Duration|string|null $timeout = null,
@@ -281,8 +307,25 @@ class VoltTest
         ?bool $followRedirects = null,
         ?int $maxRedirects = null,
         ?string $version = null,
+        ?string $maxBodySize = null,
+        ?bool $discardBodies = null,
+        Duration|string|null $connectTimeout = null,
+        Duration|string|null $tlsHandshakeTimeout = null,
+        Duration|string|null $responseHeaderTimeout = null,
     ): self {
-        $this->config->setHttp($timeout, $idleTimeout, $debug, $followRedirects, $maxRedirects, $version);
+        $this->config->setHttp(
+            $timeout,
+            $idleTimeout,
+            $debug,
+            $followRedirects,
+            $maxRedirects,
+            $version,
+            $maxBodySize,
+            $discardBodies,
+            $connectTimeout,
+            $tlsHandshakeTimeout,
+            $responseHeaderTimeout,
+        );
 
         return $this;
     }
@@ -1044,7 +1087,7 @@ class VoltTest
     }
 
     /**
-     * A duration key of the load, null when absent or "".
+     * A duration key of the load or of http, null when absent or "". Messages never repeat the value.
      *
      * @param array<array-key, mixed> $keys
      * @param bool $positive whether zero is refused
@@ -1174,7 +1217,8 @@ class VoltTest
         foreach (array_keys($keys) as $key) {
             if (! in_array($key, self::IMPORT_HTTP_KEYS, true)) {
                 throw new ConfigException(sprintf(
-                    "fromJson() does not support the http key '%s' yet; http takes follow_redirects, max_redirects and version",
+                    "fromJson() does not support the http key '%s' yet; http takes follow_redirects, max_redirects, version, "
+                        . 'max_body_size, discard_bodies, connect_timeout, tls_handshake_timeout and response_header_timeout',
                     $key
                 ));
             }
@@ -1205,11 +1249,31 @@ class VoltTest
             throw new ConfigException('fromJson(): http.version must be "1.1" or left out; leave it out to use HTTP/2 when the server offers it');
         }
 
-        // 0 and "" are the definition's "not set".
+        $maxBodySize = array_key_exists('max_body_size', $keys) ? $keys['max_body_size'] : '';
+        if (! is_string($maxBodySize)) {
+            throw new ConfigException('fromJson(): http.max_body_size must be a string, got ' . get_debug_type($maxBodySize));
+        }
+        $maxBodySize = $maxBodySize === '' ? null : $maxBodySize;
+        $sizeProblem = $maxBodySize === null ? null : Size::maxBodySizeProblem($maxBodySize, 'discard_bodies: true');
+        if ($sizeProblem !== null) {
+            throw new ConfigException('fromJson(): http.max_body_size ' . $sizeProblem);
+        }
+
+        $discard = array_key_exists('discard_bodies', $keys) ? $keys['discard_bodies'] : false;
+        if (! is_bool($discard)) {
+            throw new ConfigException('fromJson(): http.discard_bodies must be true or false, got ' . get_debug_type($discard));
+        }
+
+        // 0, "" and false are the definition's "not set".
         $config->setHttp(
             followRedirects: $follow,
             maxRedirects: $max === 0 ? null : $max,
             version: $version === '' ? null : $version,
+            maxBodySize: $maxBodySize,
+            discardBodies: $discard,
+            connectTimeout: self::importLoadDuration($keys, 'connect_timeout', 'http.'),
+            tlsHandshakeTimeout: self::importLoadDuration($keys, 'tls_handshake_timeout', 'http.'),
+            responseHeaderTimeout: self::importLoadDuration($keys, 'response_header_timeout', 'http.'),
         );
     }
 

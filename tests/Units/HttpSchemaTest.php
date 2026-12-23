@@ -8,7 +8,7 @@ use VoltTest\Step;
 use VoltTest\VoltTest;
 
 /**
- * http(), tls() and Step::followRedirects() against the contract schema. The schema is a byte-for-byte
+ * http(), tls(), Step::followRedirects(), Step::timeout() and Step::discardBody() against the contract schema. The schema is a byte-for-byte
  * copy from contract v0.11.0 (unchanged since v0.10.0, whose folder holds it); a contract bump in
  * the SDK must refresh it.
  */
@@ -18,7 +18,7 @@ class HttpSchemaTest extends TestCase
 
     // HTTP options the SDK has no argument for yet. A key added to the schema fails the test until
     // it is either emitted or listed here.
-    private const NOT_IN_SDK_YET = ['max_body_size', 'discard_bodies', 'connect_timeout', 'tls_handshake_timeout', 'response_header_timeout'];
+    private const NOT_IN_SDK_YET = [];
 
     protected function tearDown(): void
     {
@@ -28,9 +28,20 @@ class HttpSchemaTest extends TestCase
 
     public function testHttpEmitsEverySchemaKeyNotListedAsMissing(): void
     {
-        $test = VoltTest::create('T')->http(followRedirects: false, maxRedirects: 5, version: '1.1');
+        $test = VoltTest::create('T')->http(
+            followRedirects: false,
+            maxRedirects: 5,
+            version: '1.1',
+            maxBodySize: '4mib',
+            discardBodies: true,
+            connectTimeout: '5s',
+            tlsHandshakeTimeout: '5s',
+            responseHeaderTimeout: '20s',
+        );
         $test->scenario('S')->step('A')->get('https://example.com/');
-        $http = $test->toArray()['http'] ?? null;
+        $array = $test->toArray();
+        $this->assertSame('2.0', $array['schema_version']);
+        $http = $array['http'] ?? null;
         $this->assertIsArray($http);
 
         $properties = self::properties('HTTPOptions');
@@ -50,6 +61,23 @@ class HttpSchemaTest extends TestCase
         $this->assertSame('string', self::field($properties, 'version')['type'] ?? null);
         // "1.1" is the only version value other than the empty string, which means not set.
         $this->assertSame([['enum' => ['1.1']], ['maxLength' => 0]], self::field($properties, 'version')['anyOf'] ?? null);
+        $this->assertSame('boolean', self::field($properties, 'discard_bodies')['type'] ?? null);
+        foreach (['max_body_size', 'connect_timeout', 'tls_handshake_timeout', 'response_header_timeout'] as $key) {
+            $this->assertSame('string', self::field($properties, $key)['type'] ?? null, $key);
+        }
+    }
+
+    public function testStepDiscardBodyAndTimeoutAreSchemaKeys(): void
+    {
+        $plain = (new Step('A'))->get('https://example.com/');
+        $step = (new Step('A'))->get('https://example.com/')->timeout('2s')->discardBody();
+
+        $added = array_diff_key($step->toArray(), $plain->toArray());
+        $this->assertSame(['discard_body'], array_keys($added));
+        $this->assertSame('boolean', self::field(self::properties('Step'), 'discard_body')['type'] ?? null);
+        $this->assertSame(['method' => 'GET', 'url' => 'https://example.com/'], $plain->toArray()['request']);
+        $this->assertSame(['method' => 'GET', 'url' => 'https://example.com/', 'timeout' => '2s'], $step->toArray()['request']);
+        $this->assertSame('string', self::field(self::properties('Request'), 'timeout')['type'] ?? null);
     }
 
     public function testDefinitionHttpIsTheHttpOptionsObject(): void

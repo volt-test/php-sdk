@@ -26,7 +26,7 @@ class VoltTestFromJsonTest extends TestCase
     // Contract v0.10.0 testdata/v2/valid fixtures that fromJson() reads and writes back unchanged.
     private const ROUND_TRIP = [
         'body_form', 'body_form_empty', 'body_json', 'cloud_body_base64', 'cloud_env_literal', 'cloud_multipart_content',
-        'cloud_multipart_fields', 'cloud_multipart_path', 'http_tls', 'load_lifecycle', 'load_ramping_rate', 'load_rate',
+        'cloud_multipart_fields', 'cloud_multipart_path', 'http_tier2', 'http_tls', 'load_lifecycle', 'load_ramping_rate', 'load_rate',
         'minimal', 'multipart', 'once_per_vu', 'run_once', 'scenario_load', 'scenario_load_only', 'setup_teardown', 'staged',
         'stages_empty_constant', 'templated_base', 'think_time_range', 'thresholds',
     ];
@@ -43,7 +43,6 @@ class VoltTestFromJsonTest extends TestCase
         'cookies_vars' => "'cookies'",
         'dynamic_steps' => "'vars'",
         'full' => "'region_config'",
-        'http_tier2' => "'max_body_size'",
     ];
 
     protected function tearDown(): void
@@ -334,6 +333,21 @@ class VoltTestFromJsonTest extends TestCase
             'duplicate max_redirects: the last wins' => ['{"max_redirects":2,"max_redirects":7}', ['max_redirects' => 7]],
             'duplicate version: a refused value before the last is not read' => ['{"version":"2","version":"1.1"}', ['version' => '1.1']],
             'duplicate follow_redirects: the last wins' => ['{"follow_redirects":true,"follow_redirects":false}', ['follow_redirects' => false]],
+            'body and connection keys in the contract order' => [
+                '{"response_header_timeout":"20s","tls_handshake_timeout":"5s","connect_timeout":"3s","discard_bodies":true,"max_body_size":"4mib","version":"1.1"}',
+                ['version' => '1.1', 'max_body_size' => '4mib', 'discard_bodies' => true, 'connect_timeout' => '3s', 'tls_handshake_timeout' => '5s', 'response_header_timeout' => '20s'],
+            ],
+            'zero body and connection values' => [
+                '{"max_body_size":"","discard_bodies":false,"connect_timeout":"","tls_handshake_timeout":"","response_header_timeout":""}',
+                null,
+            ],
+            'max_body_size kept as written' => ['{"max_body_size":"1MB"}', ['max_body_size' => '1MB']],
+            'max_body_size at the cap in bytes' => ['{"max_body_size":"1073741824"}', ['max_body_size' => '1073741824']],
+            'max_body_size 1gib' => ['{"max_body_size":"1gib"}', ['max_body_size' => '1gib']],
+            'max_body_size with leading zeros' => ['{"max_body_size":"000000000001gb"}', ['max_body_size' => '000000000001gb']],
+            'a fraction of a kib is left to the engine' => ['{"max_body_size":"1.0001kib"}', ['max_body_size' => '1.0001kib']],
+            'discard_bodies false beside a value' => ['{"discard_bodies":false,"connect_timeout":"1s"}', ['connect_timeout' => '1s']],
+            'timeouts as compound durations' => ['{"connect_timeout":"1m30s","response_header_timeout":"1.5s"}', ['connect_timeout' => '1m30s', 'response_header_timeout' => '1.5s']],
         ];
     }
 
@@ -377,7 +391,8 @@ class VoltTestFromJsonTest extends TestCase
      */
     public static function badHttpObjects(): array
     {
-        $unsupported = "fromJson() does not support the http key '%s' yet; http takes follow_redirects, max_redirects and version";
+        $unsupported = "fromJson() does not support the http key '%s' yet; http takes follow_redirects, max_redirects, version, "
+            . 'max_body_size, discard_bodies, connect_timeout, tls_handshake_timeout and response_header_timeout';
 
         return [
             'null' => ['null', 'fromJson(): http must be an object, got null'],
@@ -398,14 +413,30 @@ class VoltTestFromJsonTest extends TestCase
             'case variant' => ['{"Follow_Redirects":false}', sprintf($unsupported, 'Follow_Redirects')],
             'upper-case version' => ['{"VERSION":"1.1"}', sprintf($unsupported, 'VERSION')],
             'unknown key' => ['{"retries":3}', sprintf($unsupported, 'retries')],
-            'max_body_size' => ['{"max_body_size":"4mib"}', sprintf($unsupported, 'max_body_size')],
-            'discard_bodies' => ['{"discard_bodies":true}', sprintf($unsupported, 'discard_bodies')],
-            'connect_timeout' => ['{"connect_timeout":"5s"}', sprintf($unsupported, 'connect_timeout')],
-            'tls_handshake_timeout' => ['{"tls_handshake_timeout":"5s"}', sprintf($unsupported, 'tls_handshake_timeout')],
-            'response_header_timeout' => ['{"response_header_timeout":"5s"}', sprintf($unsupported, 'response_header_timeout')],
-            'the first unsupported key in document order' => ['{"follow_redirects":true,"discard_bodies":true,"Version":"1.1"}', sprintf($unsupported, 'discard_bodies')],
-            'an unsupported key before a bad value' => ['{"version":"2","connect_timeout":"5s"}', sprintf($unsupported, 'connect_timeout')],
+            'case variant of max_body_size' => ['{"Max_Body_Size":"4mib"}', sprintf($unsupported, 'Max_Body_Size')],
+            'case variant of discard_bodies' => ['{"DISCARD_BODIES":true}', sprintf($unsupported, 'DISCARD_BODIES')],
+            'the first unsupported key in document order' => ['{"follow_redirects":true,"retries":3,"Version":"1.1"}', sprintf($unsupported, 'retries')],
+            'an unsupported key before a bad value' => ['{"version":"2","Version":"1.1"}', sprintf($unsupported, 'Version')],
+            'an unsupported key after a bad value' => ['{"connect_timeout":"0s","retries":3}', sprintf($unsupported, 'retries')],
             'duplicate version: the last is refused' => ['{"version":"1.1","version":"2"}', 'fromJson(): http.version must be "1.1" or left out'],
+            'max_body_size null' => ['{"max_body_size":null}', 'fromJson(): http.max_body_size must be a string, got null'],
+            'max_body_size a number' => ['{"max_body_size":1024}', 'fromJson(): http.max_body_size must be a string, got int'],
+            'max_body_size zero' => ['{"max_body_size":"0"}', 'fromJson(): http.max_body_size must be greater than zero; to drop every body, use discard_bodies: true'],
+            'max_body_size 0kb' => ['{"max_body_size":"0kb"}', 'fromJson(): http.max_body_size must be greater than zero'],
+            'max_body_size over the cap' => ['{"max_body_size":"1073741825"}', 'fromJson(): http.max_body_size must be at most 1gib (1073741824 bytes)'],
+            'max_body_size 1.5gib' => ['{"max_body_size":"1.5gib"}', 'fromJson(): http.max_body_size must be at most 1gib (1073741824 bytes)'],
+            'max_body_size not a size' => ['{"max_body_size":"4 mib"}', 'fromJson(): http.max_body_size must be a number of bytes, or a number and a unit (b, kb, mb, gb, kib, mib or gib) such as "4mib"'],
+            'max_body_size a fraction of a byte' => ['{"max_body_size":"1.5b"}', 'fromJson(): http.max_body_size must be a whole number of bytes'],
+            'discard_bodies null' => ['{"discard_bodies":null}', 'fromJson(): http.discard_bodies must be true or false, got null'],
+            'discard_bodies a string' => ['{"discard_bodies":"true"}', 'fromJson(): http.discard_bodies must be true or false, got string'],
+            'discard_bodies a number' => ['{"discard_bodies":1}', 'fromJson(): http.discard_bodies must be true or false, got int'],
+            'connect_timeout null' => ['{"connect_timeout":null}', 'fromJson(): http.connect_timeout must be a string, got null'],
+            'tls_handshake_timeout null' => ['{"tls_handshake_timeout":null}', 'fromJson(): http.tls_handshake_timeout must be a string, got null'],
+            'response_header_timeout null' => ['{"response_header_timeout":null}', 'fromJson(): http.response_header_timeout must be a string, got null'],
+            'connect_timeout zero' => ['{"connect_timeout":"0s"}', "fromJson(): http.connect_timeout must be a positive duration such as '30s' or '5m'"],
+            'tls_handshake_timeout not a duration' => ['{"tls_handshake_timeout":"5"}', "fromJson(): http.tls_handshake_timeout must be a positive duration such as '30s' or '5m'"],
+            'response_header_timeout a number' => ['{"response_header_timeout":5}', 'fromJson(): http.response_header_timeout must be a string, got int'],
+            'response_header_timeout negative' => ['{"response_header_timeout":"-1s"}', "fromJson(): http.response_header_timeout must be a positive duration such as '30s' or '5m'"],
         ];
     }
 
@@ -416,6 +447,63 @@ class VoltTestFromJsonTest extends TestCase
         $this->expectExceptionMessage($message);
 
         VoltTest::fromJson($this->httpDefinition($http));
+    }
+
+    public function testHttpBodyAndConnectionKeysReachTheRunPayload(): void
+    {
+        $test = VoltTest::fromJson($this->httpDefinition('{"max_body_size":"4mib","discard_bodies":true,"connect_timeout":"5s","tls_handshake_timeout":"6s","response_header_timeout":"7s"}'));
+
+        $this->assertSame('2.0', $test->toArray()['schema_version']);
+        $payload = json_decode($this->runPayload($test), true, 512, JSON_THROW_ON_ERROR);
+        $this->assertIsArray($payload);
+        $this->assertSame(
+            ['max_body_size' => '4mib', 'discard_bodies' => true, 'connect_timeout' => '5s', 'tls_handshake_timeout' => '6s', 'response_header_timeout' => '7s'],
+            $payload['http']
+        );
+    }
+
+    public function testImportedDiscardBodiesIsTurnedOffByALaterHttpCall(): void
+    {
+        $test = VoltTest::fromJson($this->httpDefinition('{"discard_bodies":true,"connect_timeout":"5s"}'))->http(discardBodies: false);
+
+        $array = $test->toArray();
+        $this->assertSame('2.0', $array['schema_version']);
+        $this->assertSame(['connect_timeout' => '5s'], $array['http']);
+    }
+
+    public function testRepeatedTopLevelHttpIsRefused(): void
+    {
+        // The definition format merges the two objects key by key; json_decode() keeps only the last.
+        $json = '{"schema_version":"2.0","name":"T","virtual_users":1,"duration":"30s","http":{"discard_bodies":true},'
+            . '"http":{"connect_timeout":"5s"},"scenarios":[{"name":"S","steps":[{"name":"A","request":{"method":"GET","url":"https://e.example/"}}]}]}';
+
+        $this->expectException(ConfigException::class);
+        $this->expectExceptionMessage("fromJson(): the top-level key 'http' appears more than once; keep one http object");
+
+        VoltTest::fromJson($json);
+    }
+
+    public function testRepeatedEscapedTopLevelHttpIsRefused(): void
+    {
+        // "\u0068ttp" is "http" once decoded.
+        $json = '{"schema_version":"2.0","name":"T","virtual_users":1,"duration":"30s","http":{},"\\u0068ttp":{}}';
+
+        $this->expectException(ConfigException::class);
+        $this->expectExceptionMessage("the top-level key 'http' appears more than once");
+
+        VoltTest::fromJson($json);
+    }
+
+    public function testHttpKeyInsideAStepIsNotARepeatedTopLevelHttp(): void
+    {
+        $step = '{"name":"A","request":{"method":"POST","url":"https://e.example/","body_type":"json","body_json":{"http":{"x":1},"http":{"y":2}}}}';
+        $json = '{"schema_version":"2.0","name":"T","virtual_users":1,"duration":"30s","http":{"connect_timeout":"5s"},'
+            . '"scenarios":[{"name":"S","steps":[' . $step . ']}]}';
+
+        $array = VoltTest::fromJson($json)->toArray();
+
+        $this->assertSame('2.0', $array['schema_version']);
+        $this->assertSame(['connect_timeout' => '5s'], $array['http']);
     }
 
     public function testUpperCaseHttpKeyIsRefusedAtTheTopLevel(): void
@@ -435,7 +523,12 @@ class VoltTestFromJsonTest extends TestCase
             'version' => ['{"version":"zz-sentinel"}'],
             'follow_redirects' => ['{"follow_redirects":"zz-sentinel"}'],
             'max_redirects' => ['{"max_redirects":"zz-sentinel"}'],
-            'unsupported key' => ['{"connect_timeout":"zz-sentinel"}'],
+            'unsupported key' => ['{"retries":"zz-sentinel"}'],
+            'max_body_size' => ['{"max_body_size":"zz-sentinel"}'],
+            'discard_bodies' => ['{"discard_bodies":"zz-sentinel"}'],
+            'connect_timeout' => ['{"connect_timeout":"zz-sentinel"}'],
+            'tls_handshake_timeout' => ['{"tls_handshake_timeout":"zz-sentinel"}'],
+            'response_header_timeout' => ['{"response_header_timeout":"zz-sentinel"}'],
             'case variant' => ['{"Version":"zz-sentinel"}'],
             'http itself' => ['"zz-sentinel"'],
         ];

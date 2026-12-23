@@ -408,6 +408,55 @@ class EngineSmokeTest extends TestCase
         $this->assertSame(['/hops/3', '/hops/2', '/hops/1', '/hops/0'], $this->redirectPaths());
     }
 
+    public function testStepTimeoutFailsTheSlowStepAndASiblingWithoutOnePasses(): void
+    {
+        // The local server answers one request at a time, so the step that waits goes first.
+        $url = $this->server->url();
+        $test = VoltTest::create('Step timeout')->engine(self::engine());
+        $scenario = $test->scenario('Slow');
+        $scenario->step('Waits')->get($url . '/slow?ms=1000')->checkStatus(200, name: 'ok');
+        $scenario->step('Times out')->get($url . '/slow?ms=1000')->timeout('200ms');
+
+        $result = $test->run();
+
+        $steps = $result->scenario('Slow');
+        $this->assertSame([1, 0], [$steps->step('Waits')->requests, $steps->step('Waits')->failedRequests]);
+        $this->assertCheckPassed($result, 'ok');
+        $this->assertSame([1, 1], [$steps->step('Times out')->requests, $steps->step('Times out')->failedRequests]);
+        $this->assertCount(1, $result->errors);
+        $this->assertStringContainsString('[Times out]', $result->errors[0]->type);
+        $this->assertStringContainsString('request.timeout', $result->errors[0]->type);
+    }
+
+    public function testResponseHeaderTimeoutFailsTheSlowRoute(): void
+    {
+        $test = VoltTest::create('Response header timeout')->engine(self::engine())->http(responseHeaderTimeout: '200ms');
+        $test->scenario('Slow')->step('Slow')->get($this->server->url() . '/slow?ms=1000');
+
+        $result = $test->run();
+
+        $slow = $result->scenario('Slow')->step('Slow');
+        $this->assertSame([1, 1], [$slow->requests, $slow->failedRequests]);
+        $this->assertCount(1, $result->errors);
+        $this->assertStringContainsString('http.response_header_timeout', $result->errors[0]->type);
+    }
+
+    public function testDiscardBodiesKeepsTheBodyOfAStepThatChecksIt(): void
+    {
+        $url = $this->server->url();
+        $test = VoltTest::create('Discard bodies')->engine(self::engine())->http(discardBodies: true, maxBodySize: '1mb');
+        $scenario = $test->scenario('Bodies');
+        $scenario->step('Reads')->get($url . '/')->checkBodyContains('"status":"ok"', name: 'body ok');
+        $scenario->step('Drops')->get($url . '/')->checkBodySize(above: 0, name: 'has a body');
+
+        $result = $test->run();
+
+        $this->assertTrue($result->passed());
+        $this->assertCheckPassed($result, 'body ok');
+        $this->assertCheckPassed($result, 'has a body');
+        $this->assertSame([], $result->errors);
+    }
+
     public function testTlsOptionsReachTheEngineAndAnHttpTargetStillPasses(): void
     {
         // TLS options apply to https URLs only; the engine still has to read and accept them.

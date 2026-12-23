@@ -28,6 +28,14 @@ final readonly class Extract
     ) {
     }
 
+    /**
+     * json, regex, header, cookie or html.
+     */
+    public function type(): string
+    {
+        return $this->type;
+    }
+
     public function required(): bool
     {
         return $this->required;
