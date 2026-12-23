@@ -2,6 +2,7 @@
 
 namespace Tests\Units;
 
+use PHPUnit\Framework\Assert;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\Attributes\Group;
 use PHPUnit\Framework\TestCase;
@@ -430,21 +431,46 @@ class TlsTest extends TestCase
             $this->markTestSkipped('Needs ext-pcntl and ext-posix');
         }
         $signalFile = (string) tempnam(sys_get_temp_dir(), 'vt-tls-signals-');
+        $pidFile = (string) tempnam(sys_get_temp_dir(), 'vt-tls-pid-');
         // PHP gets SIGTERM once the engine runs; the engine ignores signals, so the SDK kills it.
-        $manager = new class () extends TestableProcessManager {
+        $manager = new class ($pidFile) extends TestableProcessManager {
+            public function __construct(private readonly string $pidFile)
+            {
+                parent::__construct();
+            }
+
             protected function newProcess(array $command): Process
             {
-                return new class ($command) extends Process {
+                return new class ($command, $this->pidFile) extends Process {
+                    /** @param list<string> $command */
+                    public function __construct(array $command, private readonly string $pidFile)
+                    {
+                        parent::__construct($command);
+                    }
+
                     /** @param array<string, string|\Stringable|false> $env */
                     public function start(?callable $callback = null, array $env = []): void
                     {
                         parent::start($callback, $env);
+                        // A signal before the engine's handlers are in kills it outright, which a
+                        // slow runner turns into an EngineException. isRunning() feeds its stdin.
+                        $deadline = microtime(true) + 10;
+                        while ($this->isRunning()) {
+                            clearstatcache(true, $this->pidFile);
+                            if (filesize($this->pidFile) > 0) {
+                                break;
+                            }
+                            if (microtime(true) > $deadline) {
+                                Assert::fail('The engine did not install its signal handlers within 10 s');
+                            }
+                            usleep(5000);
+                        }
                         posix_kill((int) getmypid(), SIGTERM);
                     }
                 };
             }
         };
-        $manager->setMockScript(['signal_file' => $signalFile]);
+        $manager->setMockScript(['signal_file' => $signalFile, 'pid_file' => $pidFile]);
         $manager->setMockSteps([['sleep_ms' => 10000]]);
         $manager->setStopTimings(0.0, 0.05);
         $test = self::test()->tls(clientCert: self::CERT, clientKey: self::KEY);
@@ -454,6 +480,7 @@ class TlsTest extends TestCase
             $e = $this->assertThrowsWithoutTheKey(static fn () => $test->run());
         } finally {
             unlink($signalFile);
+            unlink($pidFile);
         }
         $this->assertInstanceOf(RunStoppedException::class, $e);
         $this->assertStringContainsString('was killed', $e->getMessage());
