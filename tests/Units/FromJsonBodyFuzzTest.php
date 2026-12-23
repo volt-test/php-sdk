@@ -6,6 +6,7 @@ use PHPUnit\Framework\TestCase;
 use Random\Engine\Mt19937;
 use Random\Randomizer;
 use Tests\Support\TestableProcessManager;
+use VoltTest\Exceptions\ConfigException;
 use VoltTest\Exceptions\ErrorHandler;
 use VoltTest\RawJson;
 use VoltTest\VoltTest;
@@ -54,6 +55,9 @@ class FromJsonBodyFuzzTest extends TestCase
 
     private int $checkNames = 0;
 
+    /** @var list<array{list<string|int>, string}> The object and key of each repeated member, in text order. */
+    private array $decoys = [];
+
     protected function tearDown(): void
     {
         ErrorHandler::unregister();
@@ -62,7 +66,7 @@ class FromJsonBodyFuzzTest extends TestCase
 
     public function testRandomDefinitionsKeepEveryBodyAsWritten(): void
     {
-        $cases = self::cases(self::SEED, 2000, ancestorDuplicates: true);
+        $cases = self::cases(self::SEED, 2000, ancestorDuplicates: false);
         $bodies = 0;
         $literals = 0;
         foreach ($cases as $i => [$json, $expected]) {
@@ -95,25 +99,90 @@ class FromJsonBodyFuzzTest extends TestCase
         $this->assertGreaterThan(3000, $literals);
     }
 
+    public function testRandomDefinitionsWithRepeatedKeysAreRefusedNamingTheFirst(): void
+    {
+        $refused = 0;
+        $read = 0;
+        foreach (self::casesWithDecoys(self::SEED, 2000) as $i => [$json, $decoys]) {
+            if ($decoys === []) {
+                $test = VoltTest::fromJson($json);
+                $this->assertSame('2.0', $test->toArray()['schema_version']);
+                $this->assertSame($test->toJson(), VoltTest::fromJson($test->toJson())->toJson(), "case {$i}");
+                $read++;
+
+                continue;
+            }
+            [$path, $key] = $decoys[0];
+
+            try {
+                VoltTest::fromJson($json);
+                $this->fail("case {$i}: a repeated key was read");
+            } catch (ConfigException $e) {
+                $this->assertSame(
+                    sprintf("fromJson(): the key '%s' appears more than once in %s; keep one", $key, self::pathText($path)),
+                    $e->getMessage(),
+                    "case {$i}"
+                );
+            }
+            $refused++;
+        }
+        $this->assertGreaterThan(500, $refused);
+        $this->assertGreaterThan(100, $read);
+    }
+
     /**
      * Definitions and, for each, the text expected at each body_json path and check value path,
      * or null with the plain value's json_encode() text (null: no value). Valid for contract
      * v0.10.0 Parse. Without ancestor duplicates, only a body_json key itself is repeated in an
-     * object.
+     * object; with them, steps, request, checks, equals and contains may be repeated too.
      *
      * @return list<array{string, list<array{list<string|int>, ?string, ?string}>}>
      */
     public static function cases(int $seed, int $count, bool $ancestorDuplicates): array
+    {
+        return array_map(static fn (array $case): array => [$case[0], $case[1]], self::generate($seed, $count, $ancestorDuplicates));
+    }
+
+    /**
+     * Definitions with repeated keys outside body_json, and for each the object path and key of
+     * every repeat, in text order.
+     *
+     * @return list<array{string, list<array{list<string|int>, string}>}>
+     */
+    private static function casesWithDecoys(int $seed, int $count): array
+    {
+        return array_map(static fn (array $case): array => [$case[0], $case[2]], self::generate($seed, $count, true));
+    }
+
+    /**
+     * @return list<array{string, list<array{list<string|int>, ?string, ?string}>, list<array{list<string|int>, string}>}>
+     */
+    private static function generate(int $seed, int $count, bool $ancestorDuplicates): array
     {
         $generator = new self('fuzz');
         $generator->random = new Randomizer(new Mt19937($seed));
         $generator->checkRandom = new Randomizer(new Mt19937($seed + 1));
         $cases = [];
         for ($i = 0; $i < $count; $i++) {
-            $cases[] = $generator->definition($ancestorDuplicates);
+            $generator->decoys = [];
+            [$json, $expected] = $generator->definition($ancestorDuplicates);
+            $cases[] = [$json, $expected, $generator->decoys];
         }
 
         return $cases;
+    }
+
+    /**
+     * @param list<string|int> $path
+     */
+    private static function pathText(array $path): string
+    {
+        $text = '';
+        foreach ($path as $part) {
+            $text .= is_int($part) ? '[' . $part . ']' : ($text === '' ? $part : '.' . $part);
+        }
+
+        return $text;
     }
 
     /**
@@ -127,18 +196,24 @@ class FromJsonBodyFuzzTest extends TestCase
         for ($s = 0; $s < $count; $s++) {
             $steps = [];
             $stepCount = $this->random->getInt(1, 4);
-            for ($t = 0; $t < $stepCount; $t++) {
-                $steps[] = $this->step(['scenarios', $s, 'steps', $t], $expected, $ancestorDuplicates, nested: true);
-            }
-            $members = ['"name"' . $this->colon() . '"S' . $s . '"'];
+            // Drawn before the steps it precedes, so decoys are recorded in text order.
+            $decoySteps = null;
             if ($ancestorDuplicates && $this->random->getInt(0, 3) === 0) {
-                // A longer steps list first; only the last one counts.
+                // A longer steps list first, which fromJson() refuses.
                 $decoy = [];
                 $ignored = [];
                 for ($t = 0; $t <= $stepCount; $t++) {
                     $decoy[] = $this->step(['ignored'], $ignored, false, nested: false);
                 }
-                $members[] = '"steps"' . $this->colon() . $this->list($decoy);
+                $decoySteps = '"steps"' . $this->colon() . $this->list($decoy);
+                $this->decoys[] = [['scenarios', $s], 'steps'];
+            }
+            for ($t = 0; $t < $stepCount; $t++) {
+                $steps[] = $this->step(['scenarios', $s, 'steps', $t], $expected, $ancestorDuplicates, nested: true);
+            }
+            $members = ['"name"' . $this->colon() . '"S' . $s . '"'];
+            if ($decoySteps !== null) {
+                $members[] = $decoySteps;
             }
             $members[] = '"steps"' . $this->colon() . $this->list($steps);
             $scenarios[] = $this->object($members);
@@ -173,6 +248,7 @@ class FromJsonBodyFuzzTest extends TestCase
         if ($ancestorDuplicates && $this->random->getInt(0, 4) === 0) {
             [$decoy] = $this->body();
             $members[] = '"request"' . $this->colon() . $this->request($decoy, '"body_json"');
+            $this->decoys[] = [$path, 'request'];
         }
         if ($this->random->getInt(0, 6) === 0) {
             $members[] = '"request"' . $this->colon() . '{"method":"GET","url":"https://e.example/"}';
@@ -211,9 +287,10 @@ class FromJsonBodyFuzzTest extends TestCase
                 return;
             }
             if ($ancestorDuplicates && $this->random->getInt(0, 5) === 0) {
-                // An earlier checks list; only the last one counts.
+                // An earlier checks list, which fromJson() refuses; its own repeats come first in the text.
                 $ignored = [];
-                $members[] = '"checks"' . $this->colon() . $this->list($this->checkList(['ignored'], $ignored, true));
+                $members[] = '"checks"' . $this->colon() . $this->list($this->checkList([...$path, 'checks'], $ignored, true));
+                $this->decoys[] = [$path, 'checks'];
             }
             $members[] = '"checks"' . $this->colon() . $this->list($this->checkList([...$path, 'checks'], $expected, $ancestorDuplicates));
         } finally {
@@ -238,9 +315,10 @@ class FromJsonBodyFuzzTest extends TestCase
             $value = $this->checkValue();
             $members = ['"type"' . $this->colon() . '"json"', '"selector"' . $this->colon() . '"$.c' . ++$this->checkNames . '"'];
             if ($ancestorDuplicates && $this->random->getInt(0, 3) === 0) {
-                // An earlier value under the same key; the last one counts.
+                // An earlier value under the same key, which fromJson() refuses.
                 $decoy = $this->checkValue();
                 $members[] = '"' . $operator . '"' . $this->colon() . $decoy;
+                $this->decoys[] = [[...$path, $i], $operator];
             }
             $members[] = $key . $this->colon() . $value;
             $checks[] = $this->object($members);

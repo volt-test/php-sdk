@@ -5,9 +5,18 @@ namespace VoltTest;
 use VoltTest\Data\Csv;
 use VoltTest\Exceptions\ConfigException;
 use VoltTest\Exceptions\VoltTestException;
+use VoltTest\Load\Constant;
+use VoltTest\Load\Load;
+use VoltTest\Load\Stages;
 
 final class Scenario
 {
+    // The keys of a scenario's load, in the definition's field order.
+    private const LOAD_KEYS = [
+        'type', 'rate', 'time_unit', 'duration', 'stages', 'virtual_users', 'preallocated_virtual_users',
+        'max_virtual_users', 'initial_virtual_users', 'stop_grace', 'ramp_down_grace',
+    ];
+
     private string $name;
 
     private string $description;
@@ -34,6 +43,11 @@ final class Scenario
 
     /** @var list<string|array{expr: string, abort_on_fail: true, delay_abort?: string}> */
     private array $thresholds = [];
+
+    /** @var array<string, mixed>|null The load object as written; null means load() was never called. */
+    private ?array $load = null;
+
+    private ?string $startAt = null;
 
     /**
      * @internal use VoltTest::scenario()
@@ -112,6 +126,107 @@ final class Scenario
     public function cookies(bool $enabled): self
     {
         $this->cookies = $enabled;
+
+        return $this;
+    }
+
+    /**
+     * Gives this scenario its own load: virtual users (Load::constant(), Load::stages()) or an
+     * arrival rate (Load::rate(), Load::rampingRate()) that run only this scenario, alongside the
+     * test's load and independent of it. The scenario is then never picked by weight, so it takes
+     * no weight, and stopGrace applies to this load only. A later call replaces it. A runOnce()
+     * or teardown() scenario takes no load. When every load scenario has its own load, the test
+     * takes no load() of its own.
+     *
+     * Example: $test->scenario('Admin dashboard')->load(Load::constant(virtualUsers: 5, duration: '4m', stopGrace: '10s'))->startAt('1m')
+     * Example: $test->scenario('API')->load(Load::rate(rps: 50, duration: '5m', preallocatedVirtualUsers: 20))
+     *
+     * @throws ConfigException naming the scenario when a Load::constant() has no duration or has a
+     *                         rampUp, which a scenario's load does not take, or a Load::stages() or
+     *                         Load::rampingRate() has no rampTo() or hold() step, or a
+     *                         Load::rampingRate() never goes above a rate of 0, or a Load::stages()
+     *                         never goes above 0 virtual users; nothing is changed then
+     * @throws \LogicException when the Load writes a key a scenario's load does not list, a bug in the SDK
+     */
+    public function load(Load $load): self
+    {
+        try {
+            $array = ['type' => $load->type()] + $load->toArray();
+        } catch (VoltTestException $e) {
+            throw new ConfigException($this->prefix() . $e->getMessage(), 0, $e);
+        }
+        // The definition format refuses this on a scenario's load only.
+        if ($load instanceof Stages && ($array['initial_virtual_users'] ?? 0) <= 0 && ! self::anyTargetAboveZero($array['stages'] ?? [])) {
+            throw new ConfigException($this->prefix() . 'Load::stages() never goes above 0 virtual users, so the scenario would do nothing; '
+                . 'rampTo() a target above 0, or set initialVirtualUsers above 0');
+        }
+        if ($load instanceof Constant) {
+            if (! array_key_exists('duration', $array)) {
+                throw new ConfigException($this->prefix() . "Load::constant() needs duration on a scenario, how long its virtual users run, such as '5m'");
+            }
+            if (array_key_exists('ramp_up', $array)) {
+                throw new ConfigException($this->prefix() . 'Load::constant() rampUp does not apply to a scenario\'s load; '
+                    . 'leave rampUp out, or ramp up with Load::stages()');
+            }
+        }
+        $this->load = self::inLoadKeyOrder($load->type(), $array);
+
+        return $this;
+    }
+
+    private static function anyTargetAboveZero(mixed $stages): bool
+    {
+        foreach (is_array($stages) ? $stages : [] as $stage) {
+            if (is_array($stage) && ($stage['target'] ?? 0) > 0) {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    /**
+     * @param array<string, mixed> $load
+     *
+     * @return array<string, mixed>
+     *
+     * @throws \LogicException when the load has a key LOAD_KEYS does not list
+     */
+    private static function inLoadKeyOrder(string $type, array $load): array
+    {
+        foreach (array_keys($load) as $key) {
+            if (! in_array($key, self::LOAD_KEYS, true)) {
+                throw new \LogicException(sprintf("Scenario::load(): a '%s' load wrote the key '%s', which a scenario's load does not list", $type, $key));
+            }
+        }
+        $ordered = [];
+        foreach (self::LOAD_KEYS as $key) {
+            if (array_key_exists($key, $load)) {
+                $ordered[$key] = $load[$key];
+            }
+        }
+
+        return $ordered;
+    }
+
+    /**
+     * Starts this scenario's own load() this long after the test starts, instead of with it. A
+     * later call replaces it. The run lasts until the last load ends.
+     *
+     * Example: $scenario->load(Load::constant(virtualUsers: 5, duration: '4m'))->startAt('1m')
+     *
+     * @param Duration|string $startAt Greater than zero: a Duration or a Go duration string such as '30s'.
+     *
+     * @throws ConfigException naming the scenario when the value is not a duration greater than zero;
+     *                         toArray(), run() and cloud() also throw when the scenario has no load()
+     */
+    public function startAt(Duration|string $startAt): self
+    {
+        try {
+            $this->startAt = DurationArgument::positive('start_at', $startAt);
+        } catch (VoltTestException $e) {
+            throw new ConfigException($this->prefix() . $e->getMessage(), 0, $e);
+        }
 
         return $this;
     }
@@ -204,6 +319,16 @@ final class Scenario
     }
 
     /**
+     * Whether load() was called, so the scenario runs its own load and is never picked by weight.
+     *
+     * @internal
+     */
+    public function hasOwnLoad(): bool
+    {
+        return $this->load !== null;
+    }
+
+    /**
      * The first step whose URL is a path that needs VoltTest::target(), as its name and URL.
      *
      * @internal
@@ -228,7 +353,9 @@ final class Scenario
      * @return array<string, mixed>
      *
      * @throws ConfigException when runOnce() and teardown() are both called, a runOnce() or teardown()
-     *                         scenario has a weight or a oncePerVu() step, or every step is oncePerVu()
+     *                         scenario has a weight, a load() or a oncePerVu() step, a scenario with
+     *                         load() has a weight, startAt() is set without load(), or every step is
+     *                         oncePerVu()
      * @throws VoltTestException when a step can't be written
      */
     public function toArray(): array
@@ -243,8 +370,8 @@ final class Scenario
      *
      * @return array<string, mixed>
      *
-     * @throws ConfigException when the data file does not exist, or a runOnce(), teardown() or
-     *                         oncePerVu() rule is broken as toArray() describes
+     * @throws ConfigException when the data file does not exist, or a runOnce(), teardown(), load(),
+     *                         startAt() or oncePerVu() rule is broken as toArray() describes
      * @throws VoltTestException when a step can't be written
      */
     public function toRunArray(): array
@@ -288,12 +415,18 @@ final class Scenario
         if ($this->teardown) {
             $array['teardown'] = true;
         }
+        if ($this->load !== null) {
+            $array['load'] = $this->load;
+        }
+        if ($this->startAt !== null) {
+            $array['start_at'] = $this->startAt;
+        }
 
         return $array;
     }
 
     /**
-     * The contract's run_once, teardown and once_per_vu rules for one scenario.
+     * The contract's run_once, teardown, load, start_at and once_per_vu rules for one scenario.
      *
      * @throws ConfigException when the scenario breaks one
      */
@@ -308,6 +441,20 @@ final class Scenario
                 'weight does not apply to a %s scenario, which is never picked for the load; leave the weight out of scenario()',
                 $kind
             ));
+        }
+        if ($this->load !== null) {
+            if ($kind !== null) {
+                throw new ConfigException($this->prefix() . sprintf(
+                    'load does not apply to a %s scenario, which runs once; leave load() out',
+                    $kind
+                ));
+            }
+            if ($this->weight !== null) {
+                throw new ConfigException($this->prefix() . 'weight does not apply to a scenario with its own load, '
+                    . 'which is never picked by weight; leave the weight out of scenario()');
+            }
+        } elseif ($this->startAt !== null) {
+            throw new ConfigException($this->prefix() . 'start_at needs a load on this scenario; call load() too, or leave startAt() out');
         }
         if ($this->steps === []) {
             return;

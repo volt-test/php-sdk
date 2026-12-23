@@ -259,6 +259,37 @@ class EngineSmokeTest extends TestCase
         )), 'every load request carries the value the run_once scenario extracted');
     }
 
+    public function testScenarioPoolsRunTheirOwnLoadAndAStartAtDelaysOne(): void
+    {
+        $url = $this->server->url();
+        $test = VoltTest::create('Pools')->engine(self::engine());
+        $test->scenario('Seed')->runOnce()->step('Seed')->get($url . '/seed');
+        $test->scenario('Constant')->load(Load::constant(virtualUsers: 2, duration: '2s', stopGrace: '1s'))
+            ->step('Constant')->get($url . '/constant')->thinkTime('20ms');
+        $test->scenario('Stages')->load(Load::stages(initialVirtualUsers: 0, rampDownGrace: '1s', stopGrace: '1s')->rampTo(2, over: '1s')->hold('1s'))
+            ->step('Stages')->get($url . '/stages')->thinkTime('20ms');
+        $test->scenario('Rate')->load(Load::rate(rps: 5, duration: '2s', preallocatedVirtualUsers: 2, maxVirtualUsers: 4, stopGrace: '1s'))->startAt('2s')
+            ->step('Rate')->get($url . '/rate');
+        $test->scenario('Ramping rate')->load(Load::rampingRate(preallocatedVirtualUsers: 2, stopGrace: '1s')->rampTo(5, over: '1s')->hold('1s'))
+            ->step('Ramping rate')->get($url . '/ramping');
+        $definition = $test->toArray();
+        $this->assertSame('2.0', $definition['schema_version']);
+        $this->assertArrayNotHasKey('virtual_users', $definition, 'every load scenario has its own load');
+
+        $started = microtime(true);
+        $result = $test->run();
+        $wall = microtime(true) - $started;
+
+        $this->assertSame('completed', $result->status);
+        $this->assertTrue($result->passed());
+        foreach (['Constant', 'Stages', 'Rate', 'Ramping rate'] as $name) {
+            $this->assertGreaterThan(0, $result->scenario($name)->step($name)->requests, "{$name} sent no request");
+        }
+        $this->assertSame(1, $result->scenario('Seed')->step('Seed')->requests);
+        // php -S answers one request at a time, so only lower bounds hold.
+        $this->assertGreaterThanOrEqual(4.0, $wall, 'the run ended before start_at plus the Rate pool duration');
+    }
+
     public function testOncePerVuStepRunsOncePerVirtualUser(): void
     {
         $url = $this->server->url();

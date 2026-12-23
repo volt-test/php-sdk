@@ -3,6 +3,7 @@
 namespace Tests\Units;
 
 use PHPUnit\Framework\Attributes\DataProvider;
+use PHPUnit\Framework\Attributes\RunInSeparateProcess;
 use PHPUnit\Framework\TestCase;
 use Symfony\Component\Process\Process;
 use Tests\Support\TestableProcessManager;
@@ -563,9 +564,11 @@ class ProcessManagerTest extends TestCase
         );
     }
 
+    // Alone: its 20 MB definition is copied several times while written, which on top of the rest of the suite can exceed PHP's 128M default.
+    #[RunInSeparateProcess]
     public function testLargeDefinitionIsWrittenInFullAndQuickly(): void
     {
-        // Symfony writes stdin only while run() polls: at 20 ms per poll this takes about 4 s.
+        // Symfony writes stdin only while run() polls; the 1 ms poll before the engine's first line keeps this under 3 s.
         $config = ['name' => 'big', 'blob' => str_repeat('x', 20_000_000)];
         $started = microtime(true);
 

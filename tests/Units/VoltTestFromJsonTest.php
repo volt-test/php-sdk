@@ -27,8 +27,8 @@ class VoltTestFromJsonTest extends TestCase
     private const ROUND_TRIP = [
         'body_form', 'body_form_empty', 'body_json', 'cloud_body_base64', 'cloud_env_literal', 'cloud_multipart_content',
         'cloud_multipart_fields', 'cloud_multipart_path', 'http_tls', 'load_lifecycle', 'load_ramping_rate', 'load_rate',
-        'minimal', 'multipart', 'once_per_vu', 'run_once', 'scenario_load', 'setup_teardown', 'staged', 'stages_empty_constant',
-        'templated_base', 'think_time_range', 'thresholds',
+        'minimal', 'multipart', 'once_per_vu', 'run_once', 'scenario_load', 'scenario_load_only', 'setup_teardown', 'staged',
+        'stages_empty_constant', 'templated_base', 'think_time_range', 'thresholds',
     ];
 
     // Fixtures read and written back with the same scenarios once each string is decoded: toJson()
@@ -44,7 +44,6 @@ class VoltTestFromJsonTest extends TestCase
         'dynamic_steps' => "'vars'",
         'full' => "'region_config'",
         'http_tier2' => "'max_body_size'",
-        'scenario_load_only' => 'virtual_users',
     ];
 
     protected function tearDown(): void
@@ -1358,8 +1357,6 @@ class VoltTestFromJsonTest extends TestCase
                 '{"name":"A","request":{"body_json":{"a":1.50},"body\u005fjson":{"b":2.50}}}',
                 '{"b":2.50}',
             ],
-            'request twice' => ['{"name":"A","request":' . $req('{"a":1.50}') . ',"request":' . $req('{"b":2.50}') . '}', '{"b":2.50}'],
-            'request twice, the last without a body' => ['{"name":"A","request":' . $req('{"a":1.50}') . ',"request":{"method":"GET","url":"https://e.example/"}}', ''],
             'keys inside a body are kept as written' => ['{"name":"A","request":' . $req('{"a":1.50,"a":2.50}') . '}', '{"a":1.50,"a":2.50}'],
         ];
     }
@@ -1371,30 +1368,28 @@ class VoltTestFromJsonTest extends TestCase
         $request = self::at($definition, 'scenarios', 0, 'steps', 0, 'request');
         $this->assertInstanceOf(\stdClass::class, $request);
 
-        if ($body === '') {
-            $this->assertObjectNotHasProperty('body_json', $request);
-
-            return;
-        }
         $this->assertInstanceOf(RawJson::class, $request->body_json);
         $this->assertSame($body, $request->body_json->json);
     }
 
-    public function testLaterMemberWithoutABodyReplacesAnEarlierOne(): void
+    public function testARepeatedRequestIsRefused(): void
     {
-        $post = '{"method":"POST","url":"https://e.example/","body_type":"json","body_json":{"a":1.50}}';
-        $json = $this->definitionText('{"name":"A","request":' . $post . ',"request":{"method":"GET","url":"https://e.example/"}},'
-            . '{"name":"B","request":' . $post . '}');
+        $req = static fn (string $body): string => '{"method":"POST","url":"https://e.example/","body_type":"json","body_json":' . $body . '}';
 
-        $definition = VoltTest::fromJson($json)->toArray();
-
-        $request = self::at($definition, 'scenarios', 0, 'steps', 0, 'request');
-        $this->assertInstanceOf(\stdClass::class, $request);
-        $this->assertObjectNotHasProperty('body_json', $request);
-        $this->assertSame('{"a":1.50}', self::rawAt($definition, 'scenarios', 0, 'steps', 1, 'request', 'body_json'));
+        foreach ([
+            '{"name":"A","request":' . $req('{"a":1.50}') . ',"request":' . $req('{"b":2.50}') . '}',
+            '{"name":"A","request":' . $req('{"a":1.50}') . ',"request":{"method":"GET","url":"https://e.example/"}},{"name":"B","request":' . $req('{"a":1.50}') . '}',
+        ] as $steps) {
+            try {
+                VoltTest::fromJson($this->definitionText($steps));
+                $this->fail('a repeated request was read');
+            } catch (ConfigException $e) {
+                $this->assertSame("fromJson(): the key 'request' appears more than once in scenarios[0].steps[0]; keep one", $e->getMessage());
+            }
+        }
     }
 
-    public function testDuplicateStepsListsOfDifferentLengthsResolveLastWins(): void
+    public function testRepeatedStepsListsAndARepeatedScenariosListAreRefused(): void
     {
         $step = static fn (string $name, string $body): string => '{"name":"' . $name . '","request":{"method":"POST","url":"https://e.example/","body_type":"json","body_json":' . $body . '}}';
         $json = '{"schema_version":"2.0","name":"T","virtual_users":1,"duration":"30s","scenarios":[{"name":"S",'
@@ -1402,18 +1397,16 @@ class VoltTestFromJsonTest extends TestCase
             . '"steps":[' . $step('X', '[19.90]') . ']}],'
             . '"scenarios":[{"name":"S2","steps":[{"name":"P"},' . $step('Q', '{"q":0.10}') . ']}]}';
 
-        $definition = VoltTest::fromJson($json)->toArray();
+        try {
+            VoltTest::fromJson($json);
+            $this->fail('a repeated scenarios list was read');
+        } catch (ConfigException $e) {
+            $this->assertSame("fromJson(): the top-level key 'scenarios' appears more than once; keep one scenarios list", $e->getMessage());
+        }
 
-        $this->assertIsArray($definition['scenarios']);
-        $this->assertCount(1, $definition['scenarios']);
-        $this->assertSame('S2', self::at($definition, 'scenarios', 0, 'name'));
-        $body = self::at($definition, 'scenarios', 0, 'steps', 1, 'request', 'body_json');
-        $this->assertInstanceOf(RawJson::class, $body);
-        $this->assertSame('{"q":0.10}', $body->json);
-
-        $definition = VoltTest::fromJson(substr($json, 0, (int) strpos($json, ',"scenarios":[{"name":"S2"')) . '}');
-        $this->assertSame('X', self::at($definition->toArray(), 'scenarios', 0, 'steps', 0, 'name'));
-        $this->assertSame('[19.90]', self::rawAt($definition->toArray(), 'scenarios', 0, 'steps', 0, 'request', 'body_json'));
+        $this->expectException(ConfigException::class);
+        $this->expectExceptionMessage("fromJson(): the key 'steps' appears more than once in scenarios[0]; keep one");
+        VoltTest::fromJson(substr($json, 0, (int) strpos($json, ',"scenarios":[{"name":"S2"')) . '}');
     }
 
     public function testBodyInARepeatGroupIsKept(): void
@@ -1638,63 +1631,60 @@ class VoltTestFromJsonTest extends TestCase
         VoltTest::fromJson($this->checksDefinition('{"type":"json","selector":"$.a","equals":1},{"type":"json","selector":"$.v","equals":1e999}'));
     }
 
+    public function testAnEscapedCheckKeyIsTheSameKey(): void
+    {
+        $definition = VoltTest::fromJson($this->checksDefinition('{"type":"json","selector":"$.v","equ\u0061ls":1.50}'))->toArray();
+
+        $this->assertSame('2.0', $definition['schema_version']);
+        $this->assertSame('1.50', self::rawAt($definition, 'scenarios', 0, 'steps', 0, 'checks', 0, 'equals'));
+    }
+
     /**
-     * @return array<string, array{string, string|null, mixed}>
+     * @return array<string, array{string, string}>
      */
     public static function checkDuplicateKeys(): array
     {
         $check = static fn (string $members): string => '{"type":"json","selector":"$.v",' . $members . '}';
 
         return [
-            'number then string' => [$check('"equals":1.50,"equals":"x"'), null, 'x'],
-            'string then number' => [$check('"equals":"x","equals":1.50'), '1.50', null],
-            'two numbers' => [$check('"equals":1.50,"equals":-1e3'), '-1e3', null],
-            'number then true' => [$check('"equals":1.50,"equals":true'), null, true],
-            'number then object' => [$check('"equals":1.50,"equals":{}'), null, new \stdClass()],
-            'escaped key' => [$check('"equ\u0061ls":1.50'), '1.50', null],
-            'escaped key after the plain one' => [$check('"equals":2.50,"equ\u0061ls":1.50'), '1.50', null],
-            'plain key after the escaped one' => [$check('"equ\u0061ls":1.50,"equals":"x"'), null, 'x'],
-            'contains twice' => [$check('"contains":"x","contains":-0'), '-0', null],
-            'number then plain integer' => [$check('"equals":1.50,"equals":42'), null, 42],
-            'plain integer then number' => [$check('"equals":42,"equals":1.50'), '1.50', null],
-            '-0 then 0' => [$check('"contains":-0,"contains":0'), null, 0],
-            '0 then -0' => [$check('"contains":0,"contains":-0'), '-0', null],
-            'big integer then plain integer' => [$check('"equals":9223372036854775808,"equ\u0061ls":7'), null, 7],
+            'number then string' => [$check('"equals":1.50,"equals":"x"'), 'equals'],
+            'string then number' => [$check('"equals":"x","equals":1.50'), 'equals'],
+            'two numbers' => [$check('"equals":1.50,"equals":-1e3'), 'equals'],
+            'number then true' => [$check('"equals":1.50,"equals":true'), 'equals'],
+            'number then object' => [$check('"equals":1.50,"equals":{}'), 'equals'],
+            'escaped key after the plain one' => [$check('"equals":2.50,"equ\u0061ls":1.50'), 'equals'],
+            'plain key after the escaped one' => [$check('"equ\u0061ls":1.50,"equals":"x"'), 'equals'],
+            'contains twice' => [$check('"contains":"x","contains":-0'), 'contains'],
+            'number then plain integer' => [$check('"equals":1.50,"equals":42'), 'equals'],
+            'plain integer then number' => [$check('"equals":42,"equals":1.50'), 'equals'],
+            '-0 then 0' => [$check('"contains":-0,"contains":0'), 'contains'],
+            '0 then -0' => [$check('"contains":0,"contains":-0'), 'contains'],
+            'big integer then plain integer' => [$check('"equals":9223372036854775808,"equ\u0061ls":7'), 'equals'],
         ];
     }
 
     #[DataProvider('checkDuplicateKeys')]
-    public function testCheckDuplicateKeysResolveLastWins(string $check, ?string $raw, mixed $value): void
+    public function testCheckDuplicateKeysAreRefused(string $check, string $key): void
     {
-        $definition = VoltTest::fromJson($this->checksDefinition($check))->toArray();
-        $kept = self::at($definition, 'scenarios', 0, 'steps', 0, 'checks', 0);
-        $this->assertInstanceOf(\stdClass::class, $kept);
-        $operator = property_exists($kept, 'equals') ? 'equals' : 'contains';
+        $this->expectException(ConfigException::class);
+        $this->expectExceptionMessage("fromJson(): the key '{$key}' appears more than once in scenarios[0].steps[0].checks[0]; keep one");
 
-        if ($raw !== null) {
-            $this->assertInstanceOf(RawJson::class, $kept->{$operator});
-            $this->assertSame($raw, $kept->{$operator}->json);
-        } else {
-            $this->assertEquals($value, $kept->{$operator});
-            $this->assertNotInstanceOf(RawJson::class, $kept->{$operator});
-        }
+        VoltTest::fromJson($this->checksDefinition($check));
     }
 
-    public function testDuplicateChecksListResolvesLastWins(): void
+    public function testDuplicateChecksListIsRefused(): void
     {
-        $step = static fn (string $first, string $last): string => '{"name":"A","request":{"method":"GET","url":"https://e.example/"},'
-            . '"checks":[{"type":"json","selector":"$.v","equals":' . $first . '}],"checks":[{"type":"json","selector":"$.w","equals":' . $last . '}]}';
-
-        $kept = VoltTest::fromJson($this->definitionText($step('1.50', '"x"')))->toArray();
-        $this->assertSame('x', self::at($kept, 'scenarios', 0, 'steps', 0, 'checks', 0, 'equals'));
-
-        $kept = VoltTest::fromJson($this->definitionText($step('"x"', '2.50')))->toArray();
-        $this->assertSame('2.50', self::rawAt($kept, 'scenarios', 0, 'steps', 0, 'checks', 0, 'equals'));
-
-        $kept = VoltTest::fromJson($this->definitionText(
-            '{"name":"A","checks":[{"type":"json","selector":"$.v","equals":1.50},{"type":"json","selector":"$.w","equals":2.50}],"checks":[{"type":"json","selector":"$.x","equals":3.50}]}'
-        ))->toArray();
-        $this->assertSame('3.50', self::rawAt($kept, 'scenarios', 0, 'steps', 0, 'checks', 0, 'equals'));
+        foreach ([
+            '{"name":"A","request":{"method":"GET","url":"https://e.example/"},"checks":[{"type":"json","selector":"$.v","equals":1.50}],"checks":[{"type":"json","selector":"$.w","equals":"x"}]}',
+            '{"name":"A","checks":[{"type":"json","selector":"$.v","equals":1.50},{"type":"json","selector":"$.w","equals":2.50}],"checks":[{"type":"json","selector":"$.x","equals":3.50}]}',
+        ] as $step) {
+            try {
+                VoltTest::fromJson($this->definitionText($step));
+                $this->fail('a repeated checks list was read');
+            } catch (ConfigException $e) {
+                $this->assertSame("fromJson(): the key 'checks' appears more than once in scenarios[0].steps[0]; keep one", $e->getMessage());
+            }
+        }
     }
 
     /**
@@ -2138,70 +2128,93 @@ class VoltTestFromJsonTest extends TestCase
     /**
      * @return array<string, array{string, string, string}>
      */
-    public static function extractAndThresholdDuplicateKeys(): array
+    public static function extractAndThresholdCaseVariantKeys(): array
     {
         $entry = static fn (string $members): string => '"extract":[{"variable_name":"v","selector":"$.a","type":"json",' . $members . '}]';
 
         return [
-            'pick twice' => [$entry('"pick":"first","pick":"all"'), 'extract', '[{"variable_name":"v","selector":"$.a","type":"json","pick":"all"}]'],
-            'escaped pick after the plain one' => [$entry('"pick":"first","pi\u0063k":"last"'), 'extract', '[{"variable_name":"v","selector":"$.a","type":"json","pick":"last"}]'],
-            'required twice' => [$entry('"required":false,"required":true'), 'extract', '[{"variable_name":"v","selector":"$.a","type":"json","required":true}]'],
-            'required true then false' => [$entry('"required":true,"on_fail":"record","required":false'), 'extract', '[{"variable_name":"v","selector":"$.a","type":"json","required":false,"on_fail":"record"}]'],
             'Pick beside pick' => [$entry('"pick":"first","Pick":"all"'), 'extract', '[{"variable_name":"v","selector":"$.a","type":"json","pick":"first","Pick":"all"}]'],
             'Pick before pick' => [$entry('"Pick":"all","pick":"first"'), 'extract', '[{"variable_name":"v","selector":"$.a","type":"json","Pick":"all","pick":"first"}]'],
-            'extract twice' => [
-                '"extract":[{"variable_name":"a","selector":"$.a","type":"json"},{"variable_name":"b","selector":"b","type":"header"}],"extract":[{"variable_name":"c","selector":"h1","type":"html","pick":"all"}]',
-                'extract',
-                '[{"variable_name":"c","selector":"h1","type":"html","pick":"all"}]',
-            ],
-            'extract twice, the last longer' => [
-                '"extract":[{"variable_name":"a","selector":"$.a","type":"json"}],"extract":[{"variable_name":"b","selector":"b","type":"cookie"},{"variable_name":"c","selector":"x(\\\\d+)","type":"regex","pick":"random"}]',
-                'extract',
-                '[{"variable_name":"b","selector":"b","type":"cookie"},{"variable_name":"c","selector":"x(\\\\d+)","type":"regex","pick":"random"}]',
-            ],
-            'thresholds twice' => [
-                '"thresholds":["p95 < 300ms",{"expr":"failed == 0","abort_on_fail":true}],"thresholds":["p99 < 1s"]',
-                'thresholds',
-                '["p99 < 1s"]',
-            ],
-            'thresholds twice, the last longer' => [
-                '"thresholds":["p95 < 300ms"],"thresholds":[{"expr":"failed == 0","abort_on_fail":true,"delay_abort":"10s"},"p99 < 1s"]',
-                'thresholds',
-                '[{"expr":"failed == 0","abort_on_fail":true,"delay_abort":"10s"},"p99 < 1s"]',
-            ],
-            'thresholds twice, the first with a body' => [
-                '"thresholds":[{"expr":"p95 < 1s","body_json":{"a":1.50}}],"thresholds":["p99 < 1s"]',
-                'thresholds',
-                '["p99 < 1s"]',
-            ],
-            'extract twice, the first with a body' => [
-                '"extract":[{"variable_name":"a","selector":"$.a","type":"json","body_json":{"a":1.50}}],"extract":[{"variable_name":"b","selector":"b","type":"header"}]',
-                'extract',
-                '[{"variable_name":"b","selector":"b","type":"header"}]',
-            ],
-            'threshold object keys twice' => [
-                '"thresholds":[{"expr":"p95 < 300ms","abort_on_fail":false,"expr":"p99 < 1s","abort_on_fail":true}]',
-                'thresholds',
-                '[{"expr":"p99 < 1s","abort_on_fail":true}]',
-            ],
         ];
     }
 
-    #[DataProvider('extractAndThresholdDuplicateKeys')]
-    public function testExtractAndThresholdDuplicateKeysResolveLastWins(string $members, string $key, string $expected): void
+    /**
+     * A case variant is another key, kept as written; the engine refuses it as unknown.
+     */
+    #[DataProvider('extractAndThresholdCaseVariantKeys')]
+    public function testExtractCaseVariantKeysAreKeptAsWritten(string $members, string $key, string $expected): void
     {
         $step = '{"name":"A","request":{"method":"GET","url":"https://e.example/"},' . $members . '}';
 
         foreach (self::withAndWithoutScan('{"name":"S","steps":[' . $step . ']}') as $json) {
             $definition = VoltTest::fromJson($json)->toArray();
 
+            $this->assertSame('2.0', $definition['schema_version']);
             $this->assertSame(
                 $expected,
                 json_encode(self::at($definition, 'scenarios', 0, 'steps', 0, $key), JSON_THROW_ON_ERROR | JSON_UNESCAPED_SLASHES)
             );
             $text = VoltTest::fromJson($json)->toJson();
-            $this->assertSame(1, substr_count($text, '"' . $key . '"'), "{$key} is written once");
             $this->assertSame($text, VoltTest::fromJson($text)->toJson());
+        }
+    }
+
+    /**
+     * @return array<string, array{string, string, string}>
+     */
+    public static function extractAndThresholdDuplicateKeys(): array
+    {
+        $entry = static fn (string $members): string => '"extract":[{"variable_name":"v","selector":"$.a","type":"json",' . $members . '}]';
+        $first = 'scenarios[0].steps[0].extract[0]';
+        $step = 'scenarios[0].steps[0]';
+
+        return [
+            'pick twice' => [$entry('"pick":"first","pick":"all"'), $first, 'pick'],
+            'escaped pick after the plain one' => [$entry('"pick":"first","pi\u0063k":"last"'), $first, 'pick'],
+            'required twice' => [$entry('"required":false,"required":true'), $first, 'required'],
+            'required true then false' => [$entry('"required":true,"on_fail":"record","required":false'), $first, 'required'],
+            'extract twice' => [
+                '"extract":[{"variable_name":"a","selector":"$.a","type":"json"},{"variable_name":"b","selector":"b","type":"header"}],"extract":[{"variable_name":"c","selector":"h1","type":"html","pick":"all"}]',
+                $step,
+                'extract',
+            ],
+            'extract twice, the last longer' => [
+                '"extract":[{"variable_name":"a","selector":"$.a","type":"json"}],"extract":[{"variable_name":"b","selector":"b","type":"cookie"},{"variable_name":"c","selector":"x(\\\\d+)","type":"regex","pick":"random"}]',
+                $step,
+                'extract',
+            ],
+            'thresholds twice' => ['"thresholds":["p95 < 300ms",{"expr":"failed == 0","abort_on_fail":true}],"thresholds":["p99 < 1s"]', $step, 'thresholds'],
+            'thresholds twice, the last longer' => [
+                '"thresholds":["p95 < 300ms"],"thresholds":[{"expr":"failed == 0","abort_on_fail":true,"delay_abort":"10s"},"p99 < 1s"]',
+                $step,
+                'thresholds',
+            ],
+            'thresholds twice, the first with a body' => ['"thresholds":[{"expr":"p95 < 1s","body_json":{"a":1.50}}],"thresholds":["p99 < 1s"]', $step, 'thresholds'],
+            'extract twice, the first with a body' => [
+                '"extract":[{"variable_name":"a","selector":"$.a","type":"json","body_json":{"a":1.50}}],"extract":[{"variable_name":"b","selector":"b","type":"header"}]',
+                $step,
+                'extract',
+            ],
+            'threshold object keys twice' => [
+                '"thresholds":[{"expr":"p95 < 300ms","abort_on_fail":false,"expr":"p99 < 1s","abort_on_fail":true}]',
+                'scenarios[0].steps[0].thresholds[0]',
+                'expr',
+            ],
+        ];
+    }
+
+    #[DataProvider('extractAndThresholdDuplicateKeys')]
+    public function testExtractAndThresholdDuplicateKeysAreRefused(string $members, string $path, string $key): void
+    {
+        $step = '{"name":"A","request":{"method":"GET","url":"https://e.example/"},' . $members . '}';
+
+        foreach (self::scenarioTexts('{"name":"S","steps":[' . $step . ']}') as $json) {
+            try {
+                VoltTest::fromJson($json);
+                $this->fail("a repeated {$key} was read");
+            } catch (ConfigException $e) {
+                $this->assertSame("fromJson(): the key '{$key}' appears more than once in {$path}; keep one", $e->getMessage());
+            }
         }
     }
 
@@ -2261,11 +2274,23 @@ class VoltTestFromJsonTest extends TestCase
      */
     private static function withAndWithoutScan(string $scenario): array
     {
+        $texts = self::scenarioTexts($scenario);
+        self::assertSame('1.50', self::rawAt(VoltTest::fromJson($texts[1])->toArray(), 'scenarios', 0, 'steps', 1, 'checks', 0, 'equals'));
+
+        return $texts;
+    }
+
+    /**
+     * withAndWithoutScan() without reading the texts, for a scenario that fromJson() refuses.
+     *
+     * @return list<string>
+     */
+    private static function scenarioTexts(string $scenario): array
+    {
         $head = '{"schema_version":"2.0","name":"T","virtual_users":1,"duration":"30s","scenarios":[';
         $scanned = '{"name":"B","checks":[{"type":"json","selector":"$.v","equals":1.50}]}';
-        $withScan = substr($scenario, 0, -2) . ',' . $scanned . ']}';
         self::assertSame(']}', substr($scenario, -2), 'the scenario must end with its steps list');
-        self::assertSame('1.50', self::rawAt(VoltTest::fromJson($head . $withScan . ']}')->toArray(), 'scenarios', 0, 'steps', 1, 'checks', 0, 'equals'));
+        $withScan = substr($scenario, 0, -2) . ',' . $scanned . ']}';
 
         return [$head . $scenario . ']}', $head . $withScan . ']}'];
     }

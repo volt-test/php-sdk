@@ -306,6 +306,16 @@ class Configuration
         return $this;
     }
 
+    /**
+     * Whether setLoad() was called; without it the definition gets the default of one virtual user.
+     *
+     * @internal
+     */
+    public function hasLoad(): bool
+    {
+        return $this->load !== null;
+    }
+
     public function setName(string $name): self
     {
         $this->name = $name;
