@@ -47,6 +47,9 @@ class Step
 
     private ?int $maxRedirects = null;
 
+    // discard_body; null means the test's http(discardBodies:) applies.
+    private ?bool $discardBody = null;
+
     public function __construct(string $name)
     {
         if (empty($name)) {
@@ -1204,12 +1207,61 @@ class Step
     }
 
     /**
+     * Sets the most time for the whole request, redirects and the body included, overriding
+     * http(timeout:) for this step. A request that takes longer fails. A later call replaces it.
+     *
+     * Example: $step->get('/search?q=shoes')->timeout('2s')
+     *
+     * @throws ConfigException naming the step when the value is not a duration greater than zero
+     */
+    public function timeout(Duration|string $timeout): static
+    {
+        try {
+            $this->request->setTimeout(DurationArgument::positive('timeout()', $timeout));
+        } catch (VoltTestException $e) {
+            throw new ConfigException($this->prefix() . $e->getMessage(), 0, $e);
+        }
+
+        return $this;
+    }
+
+    /**
+     * Sets whether this step reads and drops its response body without keeping it, overriding
+     * http(discardBodies:) for it: false keeps the body. A later call replaces it.
+     *
+     * true can't be used on a step that reads the body: a checkBodyEquals(), checkBodyContains(),
+     * checkBodyNotContains(), checkBodyMatches(), checkJson*() or checkHtml*() check, or an
+     * extractJson(), extractRegex() or extractHtml() extractor. checkBodySize() and checkBodyEmpty()
+     * still work.
+     *
+     * Example: $scenario->step('Download')->get('/report.pdf')->discardBody()->checkStatus(200)
+     * Example: $step->get('/cart')->discardBody(false)
+     */
+    public function discardBody(bool $discard = true): static
+    {
+        $this->discardBody = $discard;
+
+        return $this;
+    }
+
+    /**
      * @return array<string, mixed>
      *
-     * @throws ConfigException when no verb was called
+     * @throws ConfigException when no verb was called, or discardBody() is set on a step that
+     *                         reads the body
      */
     public function toArray(): array
     {
+        // Here, so the order of discardBody() and the checks does not matter.
+        if ($this->discardBody === true) {
+            $reader = $this->bodyReader();
+            if ($reader !== null) {
+                throw new ConfigException($this->prefix() . sprintf(
+                    'discardBody() cannot be combined with %s, which reads the response body; remove one of them',
+                    $reader
+                ));
+            }
+        }
         $array = [
             'name' => $this->name,
             'request' => $this->request->toArray(),
@@ -1234,6 +1286,9 @@ class Step
         }
         if ($this->oncePerVu) {
             $array['once_per_vu'] = true;
+        }
+        if ($this->discardBody !== null) {
+            $array['discard_body'] = $this->discardBody;
         }
 
         return $array;
@@ -1261,6 +1316,37 @@ class Step
         $url = $this->request->relativeUrl();
 
         return $url === null ? null : [$this->name, $url];
+    }
+
+    /**
+     * The first check or extractor that reads the response body, as contract Step.ReadsBody()
+     * decides, e.g. "checks[0] (a body check with contains)"; null when none does. Labels are
+     * left out: they can hold a value.
+     */
+    private function bodyReader(): ?string
+    {
+        foreach ($this->checks as $k => $check) {
+            $type = $check->type();
+            if ($type === 'json' || $type === 'html') {
+                return sprintf('checks[%d] (%s check)', $k, self::article($type));
+            }
+            if ($type === 'body' && in_array($check->operator(), ['equals', 'contains', 'not_contains', 'matches'], true)) {
+                return sprintf('checks[%d] (a body check with %s)', $k, $check->operator());
+            }
+        }
+        foreach ($this->extracts as $k => $extract) {
+            $type = $extract->type();
+            if ($type === 'json' || $type === 'regex' || $type === 'html') {
+                return sprintf('extract[%d] (%s extractor)', $k, self::article($type));
+            }
+        }
+
+        return null;
+    }
+
+    private static function article(string $type): string
+    {
+        return ($type === 'html' || str_contains('aeiou', $type[0] ?? 'x') ? 'an ' : 'a ') . $type;
     }
 
     /**

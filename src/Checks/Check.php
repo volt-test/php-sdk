@@ -54,6 +54,16 @@ final readonly class Check
         return $this->name;
     }
 
+    public function type(): string
+    {
+        return $this->type;
+    }
+
+    public function operator(): string
+    {
+        return $this->operator;
+    }
+
     /**
      * The check's identity in results, as contract Check.Label() derives it: the name when it is
      * not blank, else "<type>[ <selector>] <operator>[ <value>]" cut to MAX_LABEL_BYTES.

@@ -38,6 +38,9 @@ final class Request
     // The Content-Type json(string) or body() sends; a Content-Type header replaces it.
     private ?string $contentType = null;
 
+    // request.timeout, checked by the caller; null means http_timeout applies.
+    private ?string $timeout = null;
+
     public function __construct(private readonly string $stepName)
     {
     }
@@ -138,6 +141,13 @@ final class Request
         return $this;
     }
 
+    public function setTimeout(string $timeout): self
+    {
+        $this->timeout = $timeout;
+
+        return $this;
+    }
+
     /**
      * The URL when it is a path that needs target(), else null.
      */
@@ -178,6 +188,9 @@ final class Request
             'form' => $array['fields'] = (object) $this->fields,
             default => null,
         };
+        if ($this->timeout !== null) {
+            $array['timeout'] = $this->timeout;
+        }
 
         return $array;
     }

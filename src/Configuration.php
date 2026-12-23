@@ -2,6 +2,7 @@
 
 namespace VoltTest;
 
+use VoltTest\Checks\Size;
 use VoltTest\Exceptions\ConfigException;
 use VoltTest\Exceptions\VoltTestException;
 use VoltTest\Load\Load;
@@ -46,6 +47,17 @@ class Configuration
     private ?int $maxRedirects = null;
 
     private ?string $httpVersion = null;
+
+    // http.max_body_size and the three http timeouts; null means not set. Only discard_bodies true is written.
+    private ?string $maxBodySize = null;
+
+    private bool $discardBodies = false;
+
+    private ?string $connectTimeout = null;
+
+    private ?string $tlsHandshakeTimeout = null;
+
+    private ?string $responseHeaderTimeout = null;
 
     // Null means tls() set nothing.
     private ?Tls $tls = null;
@@ -193,7 +205,8 @@ class Configuration
      * Sets the HTTP options that are given; a null argument keeps the earlier value.
      *
      * @throws ConfigException when a timeout is not a duration greater than zero, maxRedirects is
-     *                         below 1, or version is not '1.1'
+     *                         below 1, version is not '1.1', or maxBodySize is not a size from 1
+     *                         byte to 1gib
      */
     public function setHttp(
         Duration|string|null $timeout = null,
@@ -202,10 +215,22 @@ class Configuration
         ?bool $followRedirects = null,
         ?int $maxRedirects = null,
         ?string $version = null,
+        ?string $maxBodySize = null,
+        ?bool $discardBodies = null,
+        Duration|string|null $connectTimeout = null,
+        Duration|string|null $tlsHandshakeTimeout = null,
+        Duration|string|null $responseHeaderTimeout = null,
     ): self {
         // Check every argument before changing anything.
         $timeout = $timeout === null ? null : self::positiveDuration('http() timeout', $timeout);
         $idleTimeout = $idleTimeout === null ? null : self::positiveDuration('http() idleTimeout', $idleTimeout);
+        $connectTimeout = $connectTimeout === null ? null : self::positiveDuration('http() connectTimeout', $connectTimeout);
+        $tlsHandshakeTimeout = $tlsHandshakeTimeout === null ? null : self::positiveDuration('http() tlsHandshakeTimeout', $tlsHandshakeTimeout);
+        $responseHeaderTimeout = $responseHeaderTimeout === null ? null : self::positiveDuration('http() responseHeaderTimeout', $responseHeaderTimeout);
+        $sizeProblem = $maxBodySize === null ? null : Size::maxBodySizeProblem($maxBodySize, 'discardBodies: true');
+        if ($sizeProblem !== null) {
+            throw new ConfigException('http() maxBodySize ' . $sizeProblem);
+        }
         // The definition reads max_redirects 0 as the default of 10, so 0 can't mean "none".
         if ($maxRedirects !== null && $maxRedirects < 1) {
             throw new ConfigException(sprintf(
@@ -225,6 +250,11 @@ class Configuration
         $this->followRedirects = $followRedirects ?? $this->followRedirects;
         $this->maxRedirects = $maxRedirects ?? $this->maxRedirects;
         $this->httpVersion = $version ?? $this->httpVersion;
+        $this->maxBodySize = $maxBodySize ?? $this->maxBodySize;
+        $this->discardBodies = $discardBodies ?? $this->discardBodies;
+        $this->connectTimeout = $connectTimeout ?? $this->connectTimeout;
+        $this->tlsHandshakeTimeout = $tlsHandshakeTimeout ?? $this->tlsHandshakeTimeout;
+        $this->responseHeaderTimeout = $responseHeaderTimeout ?? $this->responseHeaderTimeout;
 
         return $this;
     }
@@ -383,7 +413,16 @@ class Configuration
 
         // In the definition's field order, so a definition read back writes the same object.
         $http = array_filter(
-            ['follow_redirects' => $this->followRedirects, 'max_redirects' => $this->maxRedirects, 'version' => $this->httpVersion],
+            [
+                'follow_redirects' => $this->followRedirects,
+                'max_redirects' => $this->maxRedirects,
+                'version' => $this->httpVersion,
+                'max_body_size' => $this->maxBodySize,
+                'discard_bodies' => $this->discardBodies ? true : null,
+                'connect_timeout' => $this->connectTimeout,
+                'tls_handshake_timeout' => $this->tlsHandshakeTimeout,
+                'response_header_timeout' => $this->responseHeaderTimeout,
+            ],
             static fn (bool|int|string|null $value): bool => $value !== null
         );
         if ($http !== []) {
