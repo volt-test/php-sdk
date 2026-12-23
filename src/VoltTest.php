@@ -24,7 +24,7 @@ class VoltTest
     private const IMPORT_KEYS = [
         'schema_version', 'name', 'description', 'virtual_users', 'duration', 'ramp_up', 'stages',
         'initial_virtual_users', 'ramp_down_grace', 'stop_grace', 'http_timeout', 'http_debug', 'target',
-        'expected_statuses', 'thresholds', 'http', 'tls', 'scenarios',
+        'expected_statuses', 'thresholds', 'http', 'tls', 'load', 'scenarios',
     ];
 
     private const IMPORT_TARGET_KEYS = ['url', 'idle_timeout', 'base_url'];
@@ -32,6 +32,9 @@ class VoltTest
     private const IMPORT_HTTP_KEYS = ['follow_redirects', 'max_redirects', 'version'];
 
     private const IMPORT_TLS_KEYS = ['insecure_skip_verify', 'min_version', 'client_cert', 'client_key', 'ca_cert'];
+
+    // The keys of a test-level load; stop_grace is read flat instead.
+    private const IMPORT_LOAD_KEYS = ['type', 'rate', 'time_unit', 'duration', 'stages', 'preallocated_virtual_users', 'max_virtual_users'];
 
     /** @var list<Scenario|ImportedScenario> In the order they were added; fromJson() scenarios come first. */
     private array $scenarios = [];
@@ -83,9 +86,14 @@ class VoltTest
      * as its expr string. The http object is read as http() takes it: follow_redirects,
      * max_redirects and version, where max_redirects 0 and version "" mean not set. The tls
      * object is read and checked as tls() takes it, where "" and insecure_skip_verify: false mean
-     * not set; its messages never repeat a value.
+     * not set; its messages never repeat a value. The top-level load object, of type rate or
+     * ramping_rate, is read as Load::rate() and Load::rampingRate() take it, with stop_grace read
+     * from the top level; 0 and "" mean not set, except that rate (for type rate) and
+     * preallocated_virtual_users are required, and a repeated top-level load key, or a repeated stages
+     * key inside it, is refused. Its messages, and those for stop_grace beside it, never repeat a value
+     * either.
      *
-     * Not supported yet: the top-level load, cookies, vars and region_config keys, the other
+     * Not supported yet: the cookies, vars and region_config keys, the other
      * http keys, scenario-only load, zero http_timeout or target.idle_timeout, a body_json that is not an
      * object or array, and in scenarios any other non-integer number outside body_json. A number
      * beyond the range of a 64-bit float, such as 1e999, is refused.
@@ -111,6 +119,15 @@ class VoltTest
             if (! in_array($key, self::IMPORT_KEYS, true)) {
                 throw new ConfigException(sprintf("fromJson() does not support the top-level key '%s' yet", $key));
             }
+        }
+        // The definition format merges repeated load objects key by key; json_decode() keeps the last.
+        if (array_key_exists('load', $fields) && BodyJsonScanner::topLevelKeyCount($json, 'load') > 1) {
+            throw new ConfigException("fromJson(): the top-level key 'load' appears more than once; keep one load object");
+        }
+        // The definition format decodes a repeated stages list into the same stages, element by element.
+        if (($fields['load'] ?? null) instanceof \stdClass && property_exists($fields['load'], 'stages')
+            && BodyJsonScanner::keyCountIn($json, 'load', 'stages') > 1) {
+            throw new ConfigException("fromJson(): the load key 'stages' appears more than once; keep one stages list");
         }
         // Taken out first, so the frames of the helpers below that get $fields never hold a tls key.
         $hasTls = array_key_exists('tls', $fields);
@@ -173,6 +190,11 @@ class VoltTest
         if (array_key_exists('scenarios', $fields)) {
             $test->scenarios = self::importScenarios($fields['scenarios'], $json);
         }
+        if (array_key_exists('load', $fields) && self::ownLoadOnly($test->scenarios)) {
+            throw new ConfigException(
+                'fromJson(): load applies to no scenario: every load scenario has its own load; leave the top-level load out'
+            );
+        }
 
         return $test;
     }
@@ -181,8 +203,10 @@ class VoltTest
      * Sets the load model; a later call replaces an earlier one.
      *
      * Example: $test->load(Load::constant(virtualUsers: 100, duration: '5m'))
+     * Example: $test->load(Load::rate(rps: 50, duration: '5m', preallocatedVirtualUsers: 20))
      *
-     * @throws VoltTestException when a Load::stages() has no rampTo() or hold() step
+     * @throws VoltTestException when a Load::stages() or Load::rampingRate() has no rampTo() or hold()
+     *                           step, or a Load::rampingRate() never goes above a rate of 0
      */
     public function load(Load $load): self
     {
@@ -690,22 +714,44 @@ class VoltTest
      */
     private static function importLoad(array $fields): Load
     {
-        $virtualUsers = $fields['virtual_users'] ?? 0;
+        // array_key_exists(), not ??, so a null is refused like the definition format does.
+        $virtualUsers = array_key_exists('virtual_users', $fields) ? $fields['virtual_users'] : 0;
         if (! is_int($virtualUsers) || $virtualUsers < 0) {
             throw new ConfigException('fromJson(): virtual_users must be an integer of 0 or more, got ' . self::describe($virtualUsers));
         }
-        $stages = $fields['stages'] ?? [];
+        $stages = array_key_exists('stages', $fields) ? $fields['stages'] : [];
         if (! is_array($stages) || ! array_is_list($stages)) {
             throw new ConfigException('fromJson(): stages must be a list, got ' . self::describe($stages));
         }
         $duration = self::importString($fields, 'duration');
         $rampUp = self::importString($fields, 'ramp_up');
-        $stopGrace = self::importString($fields, 'stop_grace');
+        $hasLoad = array_key_exists('load', $fields);
+        // Beside a load, stop_grace is read below without repeating its value.
+        $stopGrace = $hasLoad ? null : self::importString($fields, 'stop_grace');
         $rampDownGrace = self::importString($fields, 'ramp_down_grace');
         $hasInitial = array_key_exists('initial_virtual_users', $fields);
         $initial = $fields['initial_virtual_users'] ?? null;
         if ($hasInitial && (! is_int($initial) || $initial < 0)) {
             throw new ConfigException('fromJson(): initial_virtual_users must be an integer of 0 or more, got ' . self::describe($initial));
+        }
+
+        if ($hasLoad) {
+            // Zero values read as not set, as the definition format reads them.
+            foreach (['virtual_users' => $virtualUsers > 0, 'duration' => $duration !== null, 'ramp_up' => $rampUp !== null, 'stages' => $stages !== []] as $key => $set) {
+                if ($set) {
+                    throw new ConfigException(sprintf(
+                        "fromJson(): load can't be used with %s; the top-level load replaces virtual_users, duration, ramp_up and stages",
+                        $key
+                    ));
+                }
+            }
+            foreach (['initial_virtual_users' => $hasInitial, 'ramp_down_grace' => $rampDownGrace !== null] as $key => $set) {
+                if ($set) {
+                    throw new ConfigException(sprintf('fromJson(): %s needs stages; leave it out with a top-level load', $key));
+                }
+            }
+
+            return self::importRateLoad($fields['load'], self::importLoadDuration($fields, 'stop_grace', '', positive: false));
         }
 
         if ($stages !== []) {
@@ -746,6 +792,211 @@ class VoltTest
         throw new ConfigException(
             'fromJson(): virtual_users or stages is needed; fromJson() does not support load set only per scenario yet'
         );
+    }
+
+    /**
+     * Reads the top-level load object, of type rate or ramping_rate. Keys are compared exactly,
+     * 0 and "" read as not set, and messages name the key and the value's type, never the value.
+     *
+     * @throws ConfigException naming the first key fromJson() doesn't read, or the key whose value is not valid
+     */
+    private static function importRateLoad(mixed $load, ?string $stopGrace): Load
+    {
+        if (! $load instanceof \stdClass) {
+            throw new ConfigException('fromJson(): load must be an object, got ' . get_debug_type($load));
+        }
+        // json_decode() keeps the last of duplicate keys; the definition format agrees for the scalar
+        // keys, and fromJson() refuses a repeated stages.
+        $keys = get_object_vars($load);
+        foreach (array_keys($keys) as $key) {
+            if ($key === 'stop_grace') {
+                throw new ConfigException('fromJson(): load.stop_grace does not apply to the test-level load; use the top-level stop_grace');
+            }
+            if (! in_array($key, self::IMPORT_LOAD_KEYS, true)) {
+                throw new ConfigException(sprintf(
+                    "fromJson() does not support the load key '%s'; the top-level load takes type, rate, time_unit, duration, "
+                        . 'stages, preallocated_virtual_users and max_virtual_users',
+                    $key
+                ));
+            }
+        }
+
+        $type = array_key_exists('type', $keys) ? $keys['type'] : null;
+        if (! is_string($type)) {
+            throw new ConfigException('fromJson(): load.type must be the string "rate" or "ramping_rate", got ' . get_debug_type($type));
+        }
+        if ($type !== 'rate' && $type !== 'ramping_rate') {
+            throw new ConfigException(
+                'fromJson(): load.type must be "rate" or "ramping_rate" at the top level; for a constant or staged load, '
+                    . 'use virtual_users and duration, or stages'
+            );
+        }
+
+        $rate = self::importLoadInt($keys, 'rate');
+        $preallocated = self::importLoadInt($keys, 'preallocated_virtual_users');
+        $max = self::importLoadInt($keys, 'max_virtual_users');
+        $duration = self::importLoadDuration($keys, 'duration');
+        $timeUnit = self::importLoadDuration($keys, 'time_unit');
+        $stages = array_key_exists('stages', $keys) ? $keys['stages'] : [];
+        if (! is_array($stages) || ! array_is_list($stages)) {
+            throw new ConfigException('fromJson(): load.stages must be a list, got ' . get_debug_type($stages));
+        }
+
+        if ($preallocated === 0) {
+            throw new ConfigException('fromJson(): load.preallocated_virtual_users is required (at least 1)');
+        }
+        if ($max !== 0 && $max < $preallocated) {
+            throw new ConfigException('fromJson(): load.max_virtual_users must be at least preallocated_virtual_users, or left out');
+        }
+        $max = $max === 0 ? null : $max;
+
+        if ($type === 'rate') {
+            if ($rate === 0) {
+                throw new ConfigException('fromJson(): load.rate is required (at least 1) for type rate');
+            }
+            if ($duration === null) {
+                throw new ConfigException('fromJson(): load.duration is required for type rate');
+            }
+            if ($stages !== []) {
+                throw new ConfigException('fromJson(): load.stages does not apply to type rate; use type ramping_rate');
+            }
+
+            return Load::rate(
+                rate: $rate,
+                duration: $duration,
+                preallocatedVirtualUsers: $preallocated,
+                maxVirtualUsers: $max,
+                timeUnit: $timeUnit,
+                stopGrace: $stopGrace,
+            );
+        }
+
+        if ($rate !== 0) {
+            throw new ConfigException("fromJson(): load.rate does not apply to type ramping_rate; set each stage's target");
+        }
+        if ($duration !== null) {
+            throw new ConfigException('fromJson(): load.duration does not apply to type ramping_rate; the stages set the length');
+        }
+        if ($stages === []) {
+            throw new ConfigException('fromJson(): load.stages is required for type ramping_rate (at least one stage)');
+        }
+        $ramping = Load::rampingRate($preallocated, $max, $timeUnit, $stopGrace);
+        $above = false;
+        foreach ($stages as $i => $stage) {
+            [$stageDuration, $target] = self::importRateStage($i, $stage);
+            $above = $above || $target > 0;
+            $ramping = $ramping->rampTo($target, over: $stageDuration);
+        }
+        if (! $above) {
+            throw new ConfigException('fromJson(): load never goes above a rate of 0, so the run would do nothing; set a stage target above 0');
+        }
+
+        return $ramping;
+    }
+
+    /**
+     * A load.stages entry: {duration, target}, keys compared exactly; a missing target is 0.
+     *
+     * @return array{string, int}
+     *
+     * @throws ConfigException naming load.stages[i] or its key, never the value
+     */
+    private static function importRateStage(int $i, mixed $stage): array
+    {
+        $path = sprintf('load.stages[%d]', $i);
+        if (! $stage instanceof \stdClass) {
+            throw new ConfigException(sprintf('fromJson(): %s must be an object, got %s', $path, get_debug_type($stage)));
+        }
+        $keys = get_object_vars($stage);
+        foreach (array_keys($keys) as $key) {
+            if ($key !== 'duration' && $key !== 'target') {
+                throw new ConfigException(sprintf("fromJson() does not support the %s key '%s'; a stage takes duration and target", $path, $key));
+            }
+        }
+        $duration = self::importLoadDuration($keys, 'duration', $path . '.');
+        if ($duration === null) {
+            throw new ConfigException(sprintf('fromJson(): %s.duration is required', $path));
+        }
+
+        return [$duration, self::importLoadInt($keys, 'target', $path . '.')];
+    }
+
+    /**
+     * An integer key of the load, 0 when absent.
+     *
+     * @param array<array-key, mixed> $keys
+     *
+     * @throws ConfigException when the value is not an integer of 0 or more
+     */
+    private static function importLoadInt(array $keys, string $key, string $prefix = 'load.'): int
+    {
+        if (! array_key_exists($key, $keys)) {
+            return 0;
+        }
+        $value = $keys[$key];
+        if (! is_int($value)) {
+            throw new ConfigException(sprintf('fromJson(): %s%s must be an integer, got %s', $prefix, $key, get_debug_type($value)));
+        }
+        if ($value < 0) {
+            throw new ConfigException(sprintf('fromJson(): %s%s must not be negative', $prefix, $key));
+        }
+
+        return $value;
+    }
+
+    /**
+     * A duration key of the load, null when absent or "".
+     *
+     * @param array<array-key, mixed> $keys
+     * @param bool $positive whether zero is refused
+     *
+     * @throws ConfigException when the value is not a string holding a duration greater than zero, or of zero or more
+     */
+    private static function importLoadDuration(array $keys, string $key, string $prefix = 'load.', bool $positive = true): ?string
+    {
+        if (! array_key_exists($key, $keys)) {
+            return null;
+        }
+        $value = $keys[$key];
+        if (! is_string($value)) {
+            throw new ConfigException(sprintf('fromJson(): %s%s must be a string, got %s', $prefix, $key, get_debug_type($value)));
+        }
+        if ($value === '') {
+            return null;
+        }
+
+        try {
+            return $positive ? DurationArgument::positive($key, $value) : DurationArgument::nonNegative($key, $value);
+        } catch (VoltTestException) {
+            throw new ConfigException($positive
+                ? sprintf("fromJson(): %s%s must be a positive duration such as '30s' or '5m'", $prefix, $key)
+                : sprintf("fromJson(): %s%s must be a duration of zero or more such as '30s'", $prefix, $key));
+        }
+    }
+
+    /**
+     * Whether there is a load scenario and every one has its own load, so a top-level load applies to none.
+     *
+     * @param list<Scenario|ImportedScenario> $scenarios
+     */
+    private static function ownLoadOnly(array $scenarios): bool
+    {
+        $loadScenarios = 0;
+        foreach ($scenarios as $scenario) {
+            if (! $scenario instanceof ImportedScenario) {
+                return false;
+            }
+            $definition = $scenario->definition();
+            if (($definition->run_once ?? null) === true || ($definition->teardown ?? null) === true) {
+                continue;
+            }
+            if (($definition->load ?? null) === null) {
+                return false;
+            }
+            $loadScenarios++;
+        }
+
+        return $loadScenarios > 0;
     }
 
     /**

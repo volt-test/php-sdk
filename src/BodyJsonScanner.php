@@ -6,7 +6,8 @@ use VoltTest\Exceptions\ConfigException;
 
 /**
  * Finds the text of each "body_json" member in a JSON document, and of each number that is a
- * check's "equals" or "contains" value, so fromJson() can keep them as written.
+ * check's "equals" or "contains" value, so fromJson() can keep them as written, and counts
+ * repeated top-level keys and repeated keys of a top-level object.
  *
  * @internal
  */
@@ -94,6 +95,70 @@ final class BodyJsonScanner
         $scanner->skipSpace();
 
         return $scanner->value() ?? [];
+    }
+
+    /**
+     * How many members of the top-level object have the key $key, compared unescaped, which
+     * json_decode() hides by keeping only the last. One pass over the text that builds nothing;
+     * $json must be a JSON object that json_decode() accepted.
+     *
+     * @throws ConfigException if the text ends early, which json_decode() would have refused
+     */
+    public static function topLevelKeyCount(#[\SensitiveParameter] string $json, string $key): int
+    {
+        $scanner = new self($json);
+        $scanner->skipSpace();
+
+        return $scanner->keyCount($key, null);
+    }
+
+    /**
+     * How many members of the last top-level $object object have the key $key, compared
+     * unescaped; 0 when $object is missing or not an object. Same pass as topLevelKeyCount().
+     *
+     * @throws ConfigException if the text ends early, which json_decode() would have refused
+     */
+    public static function keyCountIn(#[\SensitiveParameter] string $json, string $object, string $key): int
+    {
+        $scanner = new self($json);
+        $scanner->skipSpace();
+
+        return $scanner->keyCount($key, $object);
+    }
+
+    /**
+     * Counts $key among the members of the object at the cursor, or with $in among those of its
+     * last member $in; leaves the cursor past the object.
+     */
+    private function keyCount(string $key, ?string $in): int
+    {
+        $this->at++;
+        $this->skipSpace();
+        if ($this->char() === '}') {
+            $this->at++;
+
+            return 0;
+        }
+        $count = 0;
+        while (true) {
+            $name = $this->key();
+            if ($in === null) {
+                $count += $name === $key ? 1 : 0;
+                $this->skipValue();
+            } elseif ($name === $in && $this->char() === '{') {
+                $count = $this->keyCount($key, null);
+            } else {
+                if ($name === $in) {
+                    $count = 0;
+                }
+                $this->skipValue();
+            }
+            $this->skipSpace();
+            if ($this->next() === '}') {
+                return $count;
+            }
+            $this->skipSpace();
+        }
     }
 
     /**
@@ -339,6 +404,32 @@ final class BodyJsonScanner
                 $out .= substr($this->text, $segment, $this->at - $segment);
                 $this->at += strspn($this->text, self::SPACE, $this->at);
                 $segment = $this->at;
+            }
+        }
+    }
+
+    private function skipValue(): void
+    {
+        $c = $this->char();
+        if ($c !== '{' && $c !== '[') {
+            $this->skipScalar();
+
+            return;
+        }
+        $depth = 0;
+        while (true) {
+            $this->at += strcspn($this->text, '{}[]"', $this->at);
+            $c = $this->char();
+            if ($c === '"') {
+                $this->at = $this->stringEnd($this->at);
+            } elseif ($c === '{' || $c === '[') {
+                $depth++;
+                $this->at++;
+            } else {
+                $this->at++;
+                if (--$depth === 0) {
+                    return;
+                }
             }
         }
     }

@@ -101,6 +101,14 @@ final readonly class Stages extends Load
 
     /**
      * @internal
+     */
+    public function type(): string
+    {
+        return 'stages';
+    }
+
+    /**
+     * @internal
      *
      * @return array{stages: list<array{duration: string, target: int}>, initial_virtual_users?: int, ramp_down_grace?: string, stop_grace?: string}
      *

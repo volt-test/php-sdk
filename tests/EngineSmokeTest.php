@@ -110,6 +110,44 @@ class EngineSmokeTest extends TestCase
         $this->assertTrue($result->passed(), 'Interrupted iterations failed the run');
     }
 
+    public function testRateLoadStartsAboutRateTimesDurationIterations(): void
+    {
+        // 10 a second for 2 s is about 20 iterations started or dropped (a constant-VU run of the
+        // same scenario would do thousands). Drops count when every virtual user is busy, as a
+        // slow php -S can make them, so the sum is what holds on every OS.
+        $test = VoltTest::create('Rate')->engine(self::engine());
+        $test->load(Load::rate(rate: 10, duration: '2s', preallocatedVirtualUsers: 2, maxVirtualUsers: 10));
+        $test->scenario('Browse')->step('Home')->get($this->server->url() . '/');
+        $this->assertSame('2.0', $test->toArray()['schema_version']);
+
+        $result = $test->run();
+
+        $this->assertInstanceOf(Result::class, $result);
+        $this->assertSame('completed', $result->status);
+        $started = $result->summary->iterations + $result->summary->droppedIterations;
+        $this->assertGreaterThanOrEqual(15, $started, 'iterations + dropped iterations');
+        $this->assertLessThanOrEqual(25, $started, 'iterations + dropped iterations');
+        $this->assertGreaterThanOrEqual(1, $result->summary->iterations, 'No iteration ran');
+    }
+
+    public function testRampingRateLoadFollowsItsSchedule(): void
+    {
+        // 0 to 20 a second over 1 s, then 20 for 1 s: the area under the schedule is 10 + 20 = 30.
+        $test = VoltTest::create('Ramping rate')->engine(self::engine());
+        $test->load(Load::rampingRate(preallocatedVirtualUsers: 2, maxVirtualUsers: 10)->rampTo(20, over: '1s')->hold('1s'));
+        $test->scenario('Browse')->step('Home')->get($this->server->url() . '/');
+        $this->assertSame('2.0', $test->toArray()['schema_version']);
+
+        $result = $test->run();
+
+        $this->assertInstanceOf(Result::class, $result);
+        $this->assertSame('completed', $result->status);
+        $started = $result->summary->iterations + $result->summary->droppedIterations;
+        $this->assertGreaterThanOrEqual(20, $started, 'iterations + dropped iterations');
+        $this->assertLessThanOrEqual(40, $started, 'iterations + dropped iterations');
+        $this->assertGreaterThanOrEqual(1, $result->summary->iterations, 'No iteration ran');
+    }
+
     public function testImportedRunReportsSkippedStepNoDataThresholdAndChecks(): void
     {
         // Steps go through fromJson() because no builder method writes only_if. The skipped step
