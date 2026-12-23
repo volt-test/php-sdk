@@ -8,7 +8,7 @@ use VoltTest\Step;
 use VoltTest\VoltTest;
 
 /**
- * http() and Step::followRedirects() against the contract schema. The schema is a byte-for-byte
+ * http(), tls() and Step::followRedirects() against the contract schema. The schema is a byte-for-byte
  * copy from contract v0.11.0 (unchanged since v0.10.0, whose folder holds it); a contract bump in
  * the SDK must refresh it.
  */
@@ -72,6 +72,36 @@ class HttpSchemaTest extends TestCase
         $this->assertSame(['follow_redirects', 'max_redirects'], array_keys($added));
         $this->assertSame('boolean', self::field($properties, 'follow_redirects')['type'] ?? null);
         $this->assertSame('integer', self::field($properties, 'max_redirects')['type'] ?? null);
+    }
+
+    public function testTlsEmitsEverySchemaKey(): void
+    {
+        $test = VoltTest::create('T')->tls(insecureSkipVerify: true, minVersion: '1.2', clientCert: 'c.pem', clientKey: 'k.pem', caCert: 'ca.pem');
+        $test->scenario('S')->step('A')->get('https://example.com/');
+        $array = $test->toArray();
+        $this->assertSame('2.0', $array['schema_version']);
+        $tls = $array['tls'] ?? null;
+        $this->assertIsArray($tls);
+
+        $properties = self::properties('TLSOptions');
+        $this->assertSame(array_keys($properties), array_keys($tls));
+        $this->assertSame('boolean', self::field($properties, 'insecure_skip_verify')['type'] ?? null);
+        foreach (['min_version', 'client_cert', 'client_key', 'ca_cert'] as $key) {
+            $this->assertSame('string', self::field($properties, $key)['type'] ?? null, $key);
+        }
+        // The versions tls() takes, and the empty string, which means not set.
+        $this->assertSame([['enum' => ['1.0', '1.1', '1.2', '1.3']], ['maxLength' => 0]], self::field($properties, 'min_version')['anyOf'] ?? null);
+    }
+
+    public function testDefinitionTlsIsTheTlsOptionsObject(): void
+    {
+        $properties = self::schema()['properties'] ?? null;
+        $this->assertIsArray($properties);
+        $tls = $properties['tls'] ?? null;
+        $this->assertIsArray($tls);
+
+        $this->assertSame('#/$defs/TLSOptions', $tls['$ref'] ?? null);
+        $this->assertFalse(self::def('TLSOptions')['additionalProperties'] ?? null);
     }
 
     /**

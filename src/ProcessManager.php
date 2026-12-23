@@ -91,7 +91,7 @@ class ProcessManager
      *
      * @throws ConfigException when the definition can't be encoded, e.g. invalid UTF-8
      */
-    protected static function encodeDefinition(array $config): string
+    protected static function encodeDefinition(#[\SensitiveParameter] array $config): string
     {
         try {
             return DefinitionJson::encode($config, pretty: true);
@@ -107,6 +107,7 @@ class ProcessManager
      *
      * @param array<array-key, mixed> $config
      * @param (callable(Progress): void)|null $onProgress Called on this loop for each progress window.
+     * @param bool $histograms Whether the result holds each step's response time histogram.
      *
      * @throws ConfigException when the definition can't be encoded, or the engine is missing,
      *                         can't be started or can't run 2.0 definitions
@@ -116,13 +117,14 @@ class ProcessManager
      *
      * @internal
      */
-    public function execute(array $config, ?callable $onProgress = null): Result
+    public function execute(#[\SensitiveParameter] array $config, ?callable $onProgress = null, bool $histograms = false): Result
     {
         // Encoded first, so a definition that can't be written never starts a process.
         $input = self::encodeDefinition($config);
         $this->checkEngineVersion();
 
-        $process = $this->createProcess(self::RUN_ARGUMENTS);
+        // The engine needs --output json, which RUN_ARGUMENTS has, for --include-histograms.
+        $process = $this->createProcess($histograms ? [...self::RUN_ARGUMENTS, '--include-histograms'] : self::RUN_ARGUMENTS);
         $process->setEnv(self::environment());
         $process->setTimeout(null);
         $process->setInput($input);
@@ -240,7 +242,7 @@ class ProcessManager
      *
      * @throws RunStoppedException when the engine was killed
      */
-    private function stopEngine(Process $process, ProgressStream $stream, float $signalAt, ?float $startedAt, ?float &$forwardAt): void
+    private function stopEngine(#[\SensitiveParameter] Process $process, ProgressStream $stream, float $signalAt, ?float $startedAt, ?float &$forwardAt): void
     {
         $now = self::now();
 
@@ -409,7 +411,7 @@ class ProcessManager
      * @throws EngineException
      * @throws RunStoppedException
      */
-    private function result(Process $process, ProgressStream $stream, bool $signalled): Result
+    private function result(#[\SensitiveParameter] Process $process, ProgressStream $stream, bool $signalled): Result
     {
         $exitCode = $process->getExitCode() ?? -1;
         $result = Result::fromEngineOutput($process->getOutput());
