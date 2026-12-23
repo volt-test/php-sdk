@@ -25,7 +25,7 @@ class VoltTest
     private const IMPORT_KEYS = [
         'schema_version', 'name', 'description', 'virtual_users', 'duration', 'ramp_up', 'stages',
         'initial_virtual_users', 'ramp_down_grace', 'stop_grace', 'http_timeout', 'http_debug', 'target',
-        'expected_statuses', 'thresholds', 'http', 'tls', 'load', 'scenarios',
+        'expected_statuses', 'thresholds', 'http', 'tls', 'cookies', 'load', 'scenarios',
     ];
 
     private const IMPORT_TARGET_KEYS = ['url', 'idle_timeout', 'base_url'];
@@ -114,7 +114,11 @@ class VoltTest
      * type, and written back as read; start_at needs a load. When every load scenario has its own
      * load, the test-level load keys apply to none and each that holds a value is refused.
      *
-     * Not supported yet: the cookies, vars and region_config keys, zero http_timeout or
+     * The top-level cookies object is read and checked as cookies() takes it, where {} means not
+     * set; null and a repeated top-level cookies key are refused, and its messages never repeat a
+     * value.
+     *
+     * Not supported yet: the vars and region_config keys, zero http_timeout or
      * target.idle_timeout, a body_json that is not an object or array, and in scenarios any other
      * non-integer number outside body_json. A number beyond the range of a 64-bit float, such as
      * 1e999, is refused.
@@ -158,10 +162,16 @@ class VoltTest
         if (array_key_exists('http', $fields) && BodyJsonScanner::topLevelKeyCount($json, 'http') > 1) {
             throw new ConfigException("fromJson(): the top-level key 'http' appears more than once; keep one http object");
         }
-        // Taken out first, so the frames of the helpers below that get $fields never hold a tls key.
+        // The definition format merges repeated cookies objects key by key.
+        if (array_key_exists('cookies', $fields) && BodyJsonScanner::topLevelKeyCount($json, 'cookies') > 1) {
+            throw new ConfigException("fromJson(): the top-level key 'cookies' appears more than once; keep one cookies object");
+        }
+        // Taken out first, so the frames of the helpers below that get $fields never hold a tls key or a cookie.
         $hasTls = array_key_exists('tls', $fields);
         $tls = $fields['tls'] ?? null;
-        unset($fields['tls']);
+        $hasCookies = array_key_exists('cookies', $fields);
+        $cookies = $fields['cookies'] ?? null;
+        unset($fields['tls'], $fields['cookies']);
 
         $version = $fields['schema_version'] ?? null;
         if ($version !== Configuration::SCHEMA_VERSION) {
@@ -213,6 +223,9 @@ class VoltTest
 
         if ($hasTls) {
             $test->config->setTls(self::importTls($tls));
+        }
+        if ($hasCookies) {
+            $test->config->setCookies(self::importCookies($cookies));
         }
 
         if (array_key_exists('scenarios', $fields)) {
@@ -365,6 +378,32 @@ class VoltTest
         ?string $caCert = null,
     ): self {
         $this->config->setTls(Tls::fromArguments($insecureSkipVerify, $minVersion, $clientCert, $clientKey, $caCert));
+
+        return $this;
+    }
+
+    /**
+     * Sets cookies every request sends, by name. A scenario's or a step's cookies() of the same
+     * name replaces one, and so does a cookie a response set, kept per virtual user. They are not
+     * kept with the cookies responses set, so Step::clearCookies() leaves them. A later call
+     * replaces them all, and an empty array removes them. The values are part of the test:
+     * toArray(), toJson() and the stored cloud test hold them, so use ${env.NAME} for a secret.
+     *
+     * Example: $test->cookies(['locale' => 'en-GB', 'session' => '${env.SESSION_ID}'])
+     *
+     * @param array<array-key, mixed> $cookies Values by cookie name. A name is an HTTP token: letters, digits
+     *                                         and !#$%&'*+-.^_`|~. A value is a string, which may hold ${...}
+     *                                         references. Outside them it can't hold a space, '"', ',', ';',
+     *                                         '\', a control character or non-ASCII: the engine refuses such a
+     *                                         test before it starts, and fails a request whose ${...} value
+     *                                         resolves to one.
+     *
+     * @throws ConfigException naming the cookie, never its value, when a name is not a cookie name, or
+     *                         a value is not a string or holds a CR, LF or NUL; nothing is changed then
+     */
+    public function cookies(#[\SensitiveParameter] array $cookies): self
+    {
+        $this->config->setCookies(Cookies::check($cookies, 'cookies()'));
 
         return $this;
     }
@@ -697,14 +736,15 @@ class VoltTest
             // Without load(), the default of one virtual user is the only flat load key.
             unset($testLevel['virtual_users']);
         }
-        $testLevel['scenarios'] = array_map(
-            static fn (Scenario|ImportedScenario $scenario): array|\stdClass => match (true) {
+        // A loop, not array_map: no frame takes a scenario, with its cookies and steps, as an argument.
+        $testLevel['scenarios'] = [];
+        foreach ($this->scenarios as $scenario) {
+            $testLevel['scenarios'][] = match (true) {
                 $scenario instanceof ImportedScenario => $scenario->definition(),
                 $forRun => $scenario->toRunArray(),
                 default => $scenario->toArray(),
-            },
-            $this->scenarios
-        );
+            };
+        }
 
         return $testLevel;
     }
@@ -1316,6 +1356,23 @@ class VoltTest
         }
 
         return Tls::fromDefinition($skip, $values);
+    }
+
+    /**
+     * Reads the top-level cookies object with the checks of cookies(); {} is not set. Messages
+     * name the cookie and the value's type, never the value.
+     *
+     * @return array<string, string>
+     *
+     * @throws ConfigException when cookies is not an object, or a name or value is not accepted
+     */
+    private static function importCookies(#[\SensitiveParameter] mixed $cookies): array
+    {
+        if (! $cookies instanceof \stdClass) {
+            throw new ConfigException('fromJson(): cookies must be an object of cookie names to values, got ' . get_debug_type($cookies));
+        }
+
+        return Cookies::check(get_object_vars($cookies), 'fromJson(): cookies');
     }
 
     /**

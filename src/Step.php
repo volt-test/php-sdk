@@ -50,6 +50,11 @@ class Step
     // discard_body; null means the test's http(discardBodies:) applies.
     private ?bool $discardBody = null;
 
+    /** @var array<string, string> Preset cookies by name; empty means none. */
+    private array $cookies = [];
+
+    private bool $clearCookies = false;
+
     public function __construct(string $name)
     {
         if (empty($name)) {
@@ -253,16 +258,44 @@ class Step
     }
 
     /**
-     * Sets a request header, replacing one with the same name in any case. A Content-Type set here
-     * wins over the one json(), form() or body() sends, in either call order.
+     * Sets a request header, replacing one with the same name in any case. A list of values sends
+     * the header once per value, in order. A Content-Type set here wins over the one json(),
+     * form() or body() sends, in either call order.
      *
      * Example: $step->header('X-Request-Id', '${uuid}')
+     * Example: $step->header('Accept', ['application/json', 'text/plain'])
      *
-     * @throws InvalidRequestValidationException when the name is not a header name or the value has a line break
+     * @param string|array<array-key, mixed> $value A string, or a non-empty list of strings.
+     *
+     * @throws InvalidRequestValidationException when the name is not a header name, the value is
+     *                                           not a string or a non-empty list of strings, a
+     *                                           value has a line break, or a Host header has more
+     *                                           than one value
      */
-    public function header(string $name, string $value): self
+    public function header(string $name, string|array $value): self
     {
         $this->request->addHeader($name, $value);
+
+        return $this;
+    }
+
+    /**
+     * Sets the Host header: the host the request is sent as, e.g. to reach one virtual host
+     * through an IP address. The request still goes to the URL's host. It replaces a Host set
+     * with header().
+     *
+     * Example: $step->get('http://10.0.0.5/health')->host('shop.example.com')
+     *
+     * @throws ConfigException naming the step when the host is blank
+     * @throws InvalidRequestValidationException when the host has a line break
+     */
+    public function host(string $host): static
+    {
+        $this->checkUtf8('host', 'host', $host);
+        if (Blank::is($host)) {
+            throw new ConfigException($this->prefix() . "host() is blank; pass a host name such as 'shop.example.com'");
+        }
+        $this->request->addHeader('Host', $host);
 
         return $this;
     }
@@ -1245,6 +1278,44 @@ class Step
     }
 
     /**
+     * Sets cookies this step's request sends, by name, as VoltTest::cookies() does: one of the
+     * same name replaces the scenario's or the test's. A later call replaces them, and an empty
+     * array removes them.
+     *
+     * Example: $step->get('/account')->cookies(['session' => '${session_id}'])
+     *
+     * @param array<array-key, mixed> $cookies Values by cookie name, as VoltTest::cookies() takes them.
+     *
+     * @throws ConfigException naming the step and the cookie, never its value, when a name is not
+     *                         a cookie name, or a value is not a string or holds a CR, LF or NUL;
+     *                         nothing is changed then
+     */
+    public function cookies(#[\SensitiveParameter] array $cookies): static
+    {
+        try {
+            $this->cookies = Cookies::check($cookies, 'cookies()');
+        } catch (ConfigException $e) {
+            throw new ConfigException($this->prefix() . $e->getMessage(), 0, $e);
+        }
+
+        return $this;
+    }
+
+    /**
+     * Drops the cookies the virtual user kept from earlier responses before this step's request,
+     * e.g. to start a fresh session. The cookies set with cookies() are still sent. toArray(),
+     * run() and cloud() throw when the scenario has cookies(false), which keeps none.
+     *
+     * Example: $scenario->step('Log in again')->post('/login')->clearCookies()
+     */
+    public function clearCookies(): static
+    {
+        $this->clearCookies = true;
+
+        return $this;
+    }
+
+    /**
      * @return array<string, mixed>
      *
      * @throws ConfigException when no verb was called, or discardBody() is set on a step that
@@ -1290,6 +1361,13 @@ class Step
         if ($this->discardBody !== null) {
             $array['discard_body'] = $this->discardBody;
         }
+        if ($this->cookies !== []) {
+            // An object even when every name is numeric, e.g. "1".
+            $array['cookies'] = (object) $this->cookies;
+        }
+        if ($this->clearCookies) {
+            $array['clear_cookies'] = true;
+        }
 
         return $array;
     }
@@ -1302,6 +1380,16 @@ class Step
     public function isOncePerVu(): bool
     {
         return $this->oncePerVu;
+    }
+
+    /**
+     * Whether clearCookies() was called.
+     *
+     * @internal
+     */
+    public function clearsCookies(): bool
+    {
+        return $this->clearCookies;
     }
 
     /**

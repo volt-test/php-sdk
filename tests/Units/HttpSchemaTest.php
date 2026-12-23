@@ -8,7 +8,8 @@ use VoltTest\Step;
 use VoltTest\VoltTest;
 
 /**
- * http(), tls(), Step::followRedirects(), Step::timeout() and Step::discardBody() against the contract schema. The schema is a byte-for-byte
+ * http(), tls(), cookies(), Step::followRedirects(), Step::timeout(), Step::discardBody(), Step::clearCookies(),
+ * Step::host() and header() lists against the contract schema. The schema is a byte-for-byte
  * copy from contract v0.11.0 (unchanged since v0.10.0, whose folder holds it); a contract bump in
  * the SDK must refresh it.
  */
@@ -130,6 +131,82 @@ class HttpSchemaTest extends TestCase
 
         $this->assertSame('#/$defs/TLSOptions', $tls['$ref'] ?? null);
         $this->assertFalse(self::def('TLSOptions')['additionalProperties'] ?? null);
+    }
+
+    public function testCookiesAndClearCookiesAreSchemaKeysAtEachLevel(): void
+    {
+        $plain = VoltTest::create('T');
+        $plain->scenario('S')->step('A')->get('https://example.com/');
+        $test = VoltTest::create('T')->cookies(['locale' => 'en-GB']);
+        $test->scenario('S')->cookies(['cart' => '${cart}'])->step('A')->get('https://example.com/')->cookies(['1' => 'x'])->clearCookies();
+        $before = json_decode($plain->toJson(), true, 512, JSON_THROW_ON_ERROR);
+        $after = json_decode($test->toJson(), true, 512, JSON_THROW_ON_ERROR);
+        $this->assertIsArray($before);
+        $this->assertIsArray($after);
+        $this->assertSame('2.0', $after['schema_version']);
+
+        $this->assertSame(['cookies'], array_keys(array_diff_key($after, $before)));
+        $this->assertSame(['cookies'], array_keys(array_diff_key(self::dig($after, 'scenarios', 0), self::dig($before, 'scenarios', 0))));
+        $this->assertSame(
+            ['cookies', 'clear_cookies'],
+            array_keys(array_diff_key(self::dig($after, 'scenarios', 0, 'steps', 0), self::dig($before, 'scenarios', 0, 'steps', 0)))
+        );
+
+        $topLevel = self::schema()['properties'] ?? null;
+        $this->assertIsArray($topLevel);
+        foreach ([
+            'cookies' => [self::field($topLevel, 'cookies'), self::dig($after, 'cookies')],
+            'scenarios[0].cookies' => [self::field(self::properties('Scenario'), 'cookies'), self::dig($after, 'scenarios', 0, 'cookies')],
+            'steps[0].cookies' => [self::field(self::properties('Step'), 'cookies'), self::dig($after, 'scenarios', 0, 'steps', 0, 'cookies')],
+        ] as $path => [$field, $emitted]) {
+            $this->assertSame('object', $field['type'] ?? null, $path);
+            $values = self::dig($field, 'additionalProperties');
+            $this->assertSame('string', $values['type'] ?? null, $path);
+            $namePattern = self::dig($field, 'propertyNames')['pattern'] ?? null;
+            $valuePattern = $values['pattern'] ?? null;
+            $this->assertIsString($namePattern);
+            $this->assertIsString($valuePattern);
+            foreach ($emitted as $name => $value) {
+                $this->assertIsString($value);
+                $this->assertMatchesRegularExpression('/' . $namePattern . '/', (string) $name, "{$path} name");
+                $this->assertMatchesRegularExpression('/' . $valuePattern . '/', $value, "{$path} value");
+            }
+        }
+        $this->assertSame('boolean', self::field(self::properties('Step'), 'clear_cookies')['type'] ?? null);
+        // Written as JSON objects, never lists, so a numeric name stays a name.
+        $this->assertStringContainsString('"cookies":{"1":"x"}', (string) json_encode($test->toArray()));
+    }
+
+    public function testAHeaderListAndHostAreSchemaHeaderValues(): void
+    {
+        $step = (new Step('A'))->get('https://example.com/')->header('X-Rep', ['a', 'b'])->header('Accept', 'text/html')->host('shop.example.test');
+        $request = json_decode((string) json_encode($step->toArray()), true, 512, JSON_THROW_ON_ERROR);
+        $this->assertIsArray($request);
+        $this->assertSame(['X-Rep' => ['a', 'b'], 'Accept' => 'text/html', 'Host' => 'shop.example.test'], self::dig($request, 'request', 'headers'));
+
+        $field = self::field(self::properties('Request'), 'headers');
+        $this->assertSame('object', $field['type'] ?? null);
+        $this->assertSame(
+            [['type' => 'string'], ['items' => ['type' => 'string'], 'type' => 'array', 'minItems' => 1]],
+            self::dig($field, 'additionalProperties')['anyOf'] ?? null
+        );
+    }
+
+    /**
+     * The array at $keys under $value, asserting each level is an array.
+     *
+     * @param array<array-key, mixed> $value
+     *
+     * @return array<array-key, mixed>
+     */
+    private static function dig(array $value, string|int ...$keys): array
+    {
+        foreach ($keys as $key) {
+            $value = $value[$key] ?? null;
+            self::assertIsArray($value, (string) $key);
+        }
+
+        return $value;
     }
 
     /**

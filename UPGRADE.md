@@ -17,6 +17,10 @@ In `extractJson()` the `$.` in front of the path is optional, so `'data.token'` 
 
 A JSON path with chained indexes such as `'rows[0][1]'`, which 1.x accepted, is now refused, as the definition format requires.
 
+Each virtual user now keeps the cookies its responses set and sends them back, by default; `$scenario->cookies(false)` turns that off. 1.x kept none unless you called `autoHandleCookies()`, which is gone. `cookies(['locale' => 'en-GB'])` on the test, a scenario or a step sets cookies to send, and a step's `clearCookies()` drops the kept ones.
+
+`header()` replaces an earlier header of the same name in any case, so `header('accept', ...)` after `header('Accept', ...)` sends one Accept header; 1.x wrote both into the test. To send a header more than once, pass a list: `header('Accept', ['application/json', 'text/plain'])`. `host('shop.example.com')` sets the Host header.
+
 Extractor errors are now `ConfigException` (a `VoltTestException`), thrown when you call the method; `InvalidJsonPathException` and `InvalidRegexException` are gone.
 
 Without `engine()`, `run()` now looks for the engine in this order: the `VOLTTEST_BINARY` environment variable, then the first `volt-test` (`volt-test.exe` on Windows) on `PATH` outside Composer's bin directory, then the engine the SDK installs in Composer's bin directory. 1.x used only the last one. An engine from `VOLTTEST_BINARY` or `PATH` that can't run 2.0 definitions fails the run with a `ConfigException` that says where it was found.
