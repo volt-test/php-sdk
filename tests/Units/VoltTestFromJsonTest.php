@@ -26,8 +26,8 @@ class VoltTestFromJsonTest extends TestCase
     // Contract v0.10.0 testdata/v2/valid fixtures that fromJson() reads and writes back unchanged.
     private const ROUND_TRIP = [
         'body_form', 'body_form_empty', 'body_json', 'cloud_body_base64', 'cloud_env_literal', 'cloud_multipart_content',
-        'cloud_multipart_fields', 'cloud_multipart_path', 'http_tls', 'load_lifecycle', 'minimal', 'multipart',
-        'once_per_vu', 'run_once', 'scenario_load', 'setup_teardown', 'staged', 'stages_empty_constant',
+        'cloud_multipart_fields', 'cloud_multipart_path', 'http_tls', 'load_lifecycle', 'load_ramping_rate', 'load_rate',
+        'minimal', 'multipart', 'once_per_vu', 'run_once', 'scenario_load', 'setup_teardown', 'staged', 'stages_empty_constant',
         'templated_base', 'think_time_range', 'thresholds',
     ];
 
@@ -44,8 +44,6 @@ class VoltTestFromJsonTest extends TestCase
         'dynamic_steps' => "'vars'",
         'full' => "'region_config'",
         'http_tier2' => "'max_body_size'",
-        'load_rate' => "'load'",
-        'load_ramping_rate' => "'load'",
         'scenario_load_only' => 'virtual_users',
     ];
 
@@ -639,6 +637,387 @@ class VoltTestFromJsonTest extends TestCase
         $this->assertSame('2.0', $payload['schema_version']);
         $this->assertSame(['ca_cert' => realpath(__FILE__)], $payload['tls']);
         $this->assertSame(['ca_cert' => basename(__FILE__)], $test->toArray()['tls']);
+    }
+
+    // --- top-level load ---
+
+    public function testRateFixturesAreWrittenBackInTheSameKeyOrder(): void
+    {
+        foreach (['load_rate', 'load_ramping_rate'] as $fixture) {
+            $json = $this->fixture($fixture);
+            $out = VoltTest::fromJson($json)->toJson();
+
+            // The same document with the same key order; only the indent differs.
+            $this->assertSame(self::compact($json), self::compact($out), $fixture);
+            $this->assertStringContainsString('"schema_version": "2.0"', $out);
+        }
+    }
+
+    /**
+     * @return array<string, array{string, string, array<string, mixed>}>
+     */
+    public static function loadObjects(): array
+    {
+        return [
+            'rate, every key' => [
+                '{"type":"rate","rate":5,"time_unit":"1m","duration":"2s","preallocated_virtual_users":2,"max_virtual_users":4}',
+                ',"stop_grace":"3s"',
+                ['stop_grace' => '3s', 'load' => ['type' => 'rate', 'rate' => 5, 'time_unit' => '1m', 'duration' => '2s', 'preallocated_virtual_users' => 2, 'max_virtual_users' => 4]],
+            ],
+            'rate, required keys only' => [
+                '{"type":"rate","rate":5,"duration":"2s","preallocated_virtual_users":2}',
+                '',
+                ['load' => ['type' => 'rate', 'rate' => 5, 'duration' => '2s', 'preallocated_virtual_users' => 2]],
+            ],
+            'rate, keys in another order' => [
+                '{"preallocated_virtual_users":2,"duration":"2s","rate":5,"type":"rate"}',
+                '',
+                ['load' => ['type' => 'rate', 'rate' => 5, 'duration' => '2s', 'preallocated_virtual_users' => 2]],
+            ],
+            'rate, zero values read as not set' => [
+                '{"type":"rate","rate":5,"time_unit":"","duration":"2s","stages":[],"preallocated_virtual_users":2,"max_virtual_users":0}',
+                ',"virtual_users":0,"stop_grace":""',
+                ['load' => ['type' => 'rate', 'rate' => 5, 'duration' => '2s', 'preallocated_virtual_users' => 2]],
+            ],
+            'ramping_rate, every key' => [
+                '{"type":"ramping_rate","time_unit":"1m","stages":[{"duration":"1s","target":20},{"duration":"2s","target":0}],"preallocated_virtual_users":2,"max_virtual_users":10}',
+                ',"stop_grace":"0s"',
+                ['stop_grace' => '0s', 'load' => ['type' => 'ramping_rate', 'time_unit' => '1m', 'stages' => [['duration' => '1s', 'target' => 20], ['duration' => '2s', 'target' => 0]], 'preallocated_virtual_users' => 2, 'max_virtual_users' => 10]],
+            ],
+            'ramping_rate, zero values read as not set' => [
+                '{"type":"ramping_rate","rate":0,"duration":"","stages":[{"duration":"1s","target":20}],"preallocated_virtual_users":2}',
+                '',
+                ['load' => ['type' => 'ramping_rate', 'stages' => [['duration' => '1s', 'target' => 20]], 'preallocated_virtual_users' => 2]],
+            ],
+            'ramping_rate, a stage without target holds 0' => [
+                '{"type":"ramping_rate","stages":[{"duration":"1s"},{"target":3,"duration":"1s"}],"preallocated_virtual_users":1}',
+                '',
+                ['load' => ['type' => 'ramping_rate', 'stages' => [['duration' => '1s', 'target' => 0], ['duration' => '1s', 'target' => 3]], 'preallocated_virtual_users' => 1]],
+            ],
+        ];
+    }
+
+    /**
+     * @param array<string, mixed> $expected
+     */
+    #[DataProvider('loadObjects')]
+    public function testLoadObjectIsRead(string $load, string $extra, array $expected): void
+    {
+        $out = VoltTest::fromJson($this->loadDefinition($load, $extra))->toArray();
+
+        $this->assertSame('2.0', $out['schema_version']);
+        $this->assertSame($expected, array_diff_key($out, array_flip(['schema_version', 'name', 'scenarios'])));
+    }
+
+    public function testDuplicateLoadKeysResolveLastWins(): void
+    {
+        // Every copy is well typed; a wrong-typed earlier copy is a known gap of json_decode().
+        $out = VoltTest::fromJson($this->loadDefinition(
+            '{"type":"ramping_rate","type":"rate","rate":3,"rate":7,"duration":"1s","duration":"2s","preallocated_virtual_users":1,"preallocated_virtual_users":2}'
+        ))->toArray();
+
+        $this->assertSame('2.0', $out['schema_version']);
+        $this->assertSame(['type' => 'rate', 'rate' => 7, 'duration' => '2s', 'preallocated_virtual_users' => 2], $out['load']);
+    }
+
+    /**
+     * @return array<string, array{string}>
+     */
+    public static function repeatedTopLevelLoads(): array
+    {
+        $rate = '{"type":"rate","rate":3,"duration":"1s","preallocated_virtual_users":1}';
+        $ramping = '{"type":"ramping_rate","stages":[{"duration":"1s","target":2}],"preallocated_virtual_users":1}';
+
+        return [
+            // The definition format merges the copies key by key and accepts the same copy twice and
+            // apart; json_decode() keeps only the last, so fromJson() refuses every repeat.
+            'rate then ramping_rate' => ['"load":' . $rate . ',"load":' . $ramping],
+            'the same copy twice' => ['"load":' . $rate . ',"load":' . $rate],
+            'an escaped copy' => ['"load":' . $rate . ',"lo\u0061d":' . $ramping],
+            'apart, with keys between' => ['"load":' . $rate . ',"description":"d","load":' . $rate],
+        ];
+    }
+
+    #[DataProvider('repeatedTopLevelLoads')]
+    public function testRepeatedTopLevelLoadIsRefused(string $loads): void
+    {
+        $this->expectException(ConfigException::class);
+        $this->expectExceptionMessage("fromJson(): the top-level key 'load' appears more than once; keep one load object");
+
+        VoltTest::fromJson('{"schema_version":"2.0","name":"T",' . $loads
+            . ',"scenarios":[{"name":"S","steps":[{"name":"A","request":{"method":"GET","url":"https://e.example/"}}]}]}');
+    }
+
+    /**
+     * @return array<string, array{string}>
+     */
+    public static function repeatedLoadStages(): array
+    {
+        $two = '"stages":[{"duration":"1s","target":5},{"duration":"1s","target":7}]';
+        $one = '"stages":[{"duration":"1s","target":3}]';
+
+        return [
+            // The definition format decodes the second copy into the first's elements: targets 5 and 7.
+            'a later stage without target' => ['{"type":"ramping_rate",' . $two . ',"stages":[{"duration":"1s","target":5},{"duration":"1s"}],"preallocated_virtual_users":1}'],
+            'complete copies, longer first' => ['{"type":"ramping_rate",' . $two . ',' . $one . ',"preallocated_virtual_users":1}'],
+            'complete copies, shorter first' => ['{"type":"ramping_rate",' . $one . ',' . $two . ',"preallocated_virtual_users":1}'],
+            'an escaped copy, apart' => ['{"type":"ramping_rate",' . $one . ',"preallocated_virtual_users":1,"st\\u0061ges":[{"duration":"1s","target":3}]}'],
+            'empty copies under type rate' => ['{"type":"rate","rate":3,"duration":"1s","stages":[],"stages":[],"preallocated_virtual_users":1}'],
+        ];
+    }
+
+    #[DataProvider('repeatedLoadStages')]
+    public function testRepeatedLoadStagesIsRefused(string $load): void
+    {
+        $this->expectException(ConfigException::class);
+        $this->expectExceptionMessage("fromJson(): the load key 'stages' appears more than once; keep one stages list");
+
+        VoltTest::fromJson($this->loadDefinition($load));
+    }
+
+    public function testStagesOutsideTheTopLevelLoadAreNotCountedAsRepeated(): void
+    {
+        $out = VoltTest::fromJson('{"schema_version":"2.0","name":"T","stages":[],"description":"\\"stages\\":[]",'
+            . '"load":{"type":"ramping_rate","stages":[{"duration":"1s","target":4}],"preallocated_virtual_users":1},"scenarios":['
+            . '{"name":"Own","load":{"type":"stages","stages":[{"duration":"1s","target":1}]},"steps":[{"name":"A","request":{"method":"GET","url":"https://e.example/"}}]},'
+            . '{"name":"S","steps":[{"name":"B","request":{"method":"POST","url":"https://e.example/","headers":{"Content-Type":"application/json"},'
+            . '"body_type":"json","body_json":{"stages":1,"load":{"stages":[],"stages":[]}}}}]}]}')->toArray();
+
+        $this->assertSame('2.0', $out['schema_version']);
+        $this->assertSame(['type' => 'ramping_rate', 'stages' => [['duration' => '1s', 'target' => 4]], 'preallocated_virtual_users' => 1], $out['load']);
+    }
+
+    /**
+     * Strings inside nested values that hold brackets or an escaped quote, placed before the load.
+     *
+     * @return array<string, array{string}>
+     */
+    public static function bracketsInNestedStrings(): array
+    {
+        return [
+            'an unbalanced {' => ['a{b'],
+            'an unbalanced }' => ['a}b'],
+            'an unbalanced [ and ]' => ['a[b]]c'],
+            'an escaped quote and }' => ['a\\"}\\"b'],
+        ];
+    }
+
+    #[DataProvider('bracketsInNestedStrings')]
+    public function testBracketsInNestedStringsDoNotMoveTheLoadCount(string $name): void
+    {
+        $scenarios = '"scenarios":[{"name":"' . $name . '","steps":[{"name":"A","request":{"method":"GET","url":"https://e.example/"}}]}]';
+        $rate = '{"type":"rate","rate":5,"duration":"2s","preallocated_virtual_users":2}';
+        $ramping = '{"type":"ramping_rate","stages":[{"duration":"1s","target":4}],"stages":[{"duration":"1s","target":4}],"preallocated_virtual_users":1}';
+
+        $out = VoltTest::fromJson('{"schema_version":"2.0","name":"T",' . $scenarios . ',"load":' . $rate . '}')->toArray();
+        $this->assertSame('2.0', $out['schema_version']);
+        $this->assertSame(['type' => 'rate', 'rate' => 5, 'duration' => '2s', 'preallocated_virtual_users' => 2], $out['load']);
+
+        foreach (['"load":' . $rate . ',' . $scenarios . ',"load":' . $rate => 'load', $scenarios . ',"load":' . $ramping => 'stages'] as $members => $key) {
+            try {
+                VoltTest::fromJson('{"schema_version":"2.0","name":"T",' . $members . '}');
+                $this->fail('a repeated ' . $key . ' was read');
+            } catch (ConfigException $e) {
+                $this->assertStringContainsString("key '" . $key . "' appears more than once", $e->getMessage());
+            }
+        }
+    }
+
+    public function testLoadKeysBelowTheTopLevelAreNotCountedAsARepeatedLoad(): void
+    {
+        $out = VoltTest::fromJson('{"schema_version":"2.0","name":"T","description":"\"load\":{\"type\":\"rate\"}",'
+            . '"load":{"type":"rate","rate":5,"duration":"2s","preallocated_virtual_users":2},"scenarios":['
+            . '{"name":"Own","load":{"type":"constant","virtual_users":1,"duration":"1s"},"steps":[{"name":"A","request":{"method":"GET","url":"https://e.example/"}}]},'
+            . '{"name":"S","steps":[{"name":"B","request":{"method":"POST","url":"https://e.example/","headers":{"Content-Type":"application/json"},'
+            . '"body_type":"json","body_json":{"load":{"load":1.50}}}}]}]}')->toArray();
+
+        $this->assertSame('2.0', $out['schema_version']);
+        $this->assertSame(['type' => 'rate', 'rate' => 5, 'duration' => '2s', 'preallocated_virtual_users' => 2], $out['load']);
+    }
+
+    /**
+     * @return array<string, array{string, string}>
+     */
+    public static function badStopGraceBesideALoad(): array
+    {
+        return [
+            'not a duration' => ['"zz-sentinel"', "fromJson(): stop_grace must be a duration of zero or more such as '30s'"],
+            'negative' => ['"-1s"', "fromJson(): stop_grace must be a duration of zero or more such as '30s'"],
+            'a number' => ['987654321', 'fromJson(): stop_grace must be a string, got int'],
+            'a float' => ['9876.54321', 'fromJson(): stop_grace must be a string, got float'],
+            'null' => ['null', 'fromJson(): stop_grace must be a string, got null'],
+            'an object' => ['{"zz-sentinel":1}', 'fromJson(): stop_grace must be a string, got stdClass'],
+        ];
+    }
+
+    #[DataProvider('badStopGraceBesideALoad')]
+    public function testBadStopGraceBesideALoadNeverRepeatsAValue(string $stopGrace, string $message): void
+    {
+        try {
+            VoltTest::fromJson($this->loadDefinition('{"type":"rate","rate":5,"duration":"2s","preallocated_virtual_users":2}', ',"stop_grace":' . $stopGrace));
+            $this->fail('the definition was read');
+        } catch (ConfigException $e) {
+            $this->assertSame($message, $e->getMessage());
+            foreach (['zz-sentinel', '987654321', '9876.54321', '-1s'] as $value) {
+                $this->assertStringNotContainsString($value, $e->getMessage());
+            }
+        }
+    }
+
+    /**
+     * @return array<string, array{string, string, string}>
+     */
+    public static function badLoadObjects(): array
+    {
+        $unsupported = "fromJson() does not support the load key '%s'; the top-level load takes type, rate, time_unit, duration, "
+            . 'stages, preallocated_virtual_users and max_virtual_users';
+        $rate = '"type":"rate","rate":5,"duration":"2s","preallocated_virtual_users":2';
+        $ramping = '"type":"ramping_rate","stages":[{"duration":"1s","target":5}],"preallocated_virtual_users":2';
+        $topLevelType = 'fromJson(): load.type must be "rate" or "ramping_rate" at the top level; for a constant or staged load, use virtual_users and duration, or stages';
+
+        return [
+            'null' => ['null', '', 'fromJson(): load must be an object, got null'],
+            'list' => ['[]', '', 'fromJson(): load must be an object, got array'],
+            'string' => ['"rate"', '', 'fromJson(): load must be an object, got string'],
+            'case variant Rate' => ['{"type":"rate","Rate":5,"duration":"2s","preallocated_virtual_users":2}', '', sprintf($unsupported, 'Rate')],
+            'case variant TYPE' => ['{"TYPE":"rate"}', '', sprintf($unsupported, 'TYPE')],
+            'unknown key' => ['{' . $rate . ',"iterations":3}', '', sprintf($unsupported, 'iterations')],
+            'virtual_users inside load' => ['{' . $rate . ',"virtual_users":3}', '', sprintf($unsupported, 'virtual_users')],
+            'initial_virtual_users inside load' => ['{' . $ramping . ',"initial_virtual_users":0}', '', sprintf($unsupported, 'initial_virtual_users')],
+            'ramp_down_grace inside load' => ['{' . $ramping . ',"ramp_down_grace":"1s"}', '', sprintf($unsupported, 'ramp_down_grace')],
+            'load.stop_grace' => ['{' . $rate . ',"stop_grace":"5s"}', '', 'fromJson(): load.stop_grace does not apply to the test-level load; use the top-level stop_grace'],
+            'the first unsupported key in document order' => ['{"type":"rate","vus":1,"stop_grace":"1s"}', '', sprintf($unsupported, 'vus')],
+            'type missing' => ['{"rate":5,"duration":"2s","preallocated_virtual_users":2}', '', 'fromJson(): load.type must be the string "rate" or "ramping_rate", got null'],
+            'type null' => ['{"type":null,"rate":5}', '', 'fromJson(): load.type must be the string "rate" or "ramping_rate", got null'],
+            'type a number' => ['{"type":1}', '', 'fromJson(): load.type must be the string "rate" or "ramping_rate", got int'],
+            'type constant' => ['{"type":"constant","virtual_users":2,"duration":"1s"}', '', sprintf($unsupported, 'virtual_users')],
+            'type constant, rate keys' => ['{"type":"constant","duration":"1s"}', '', $topLevelType],
+            'type stages' => ['{"type":"stages","stages":[{"duration":"1s","target":1}]}', '', $topLevelType],
+            'type case variant' => ['{"type":"Rate","rate":5,"duration":"2s","preallocated_virtual_users":2}', '', $topLevelType],
+            'rate a float' => ['{"type":"rate","rate":5.0,"duration":"2s","preallocated_virtual_users":2}', '', 'fromJson(): load.rate must be an integer, got float'],
+            'rate a fraction' => ['{"type":"rate","rate":0.5,"duration":"2s","preallocated_virtual_users":2}', '', 'fromJson(): load.rate must be an integer, got float'],
+            'rate an exponent' => ['{"type":"rate","rate":1e2,"duration":"2s","preallocated_virtual_users":2}', '', 'fromJson(): load.rate must be an integer, got float'],
+            'rate beyond int64' => ['{"type":"rate","rate":9223372036854775808,"duration":"2s","preallocated_virtual_users":2}', '', 'fromJson(): load.rate must be an integer, got float'],
+            'rate a string' => ['{"type":"rate","rate":"5","duration":"2s","preallocated_virtual_users":2}', '', 'fromJson(): load.rate must be an integer, got string'],
+            'rate null' => ['{"type":"rate","rate":null,"duration":"2s","preallocated_virtual_users":2}', '', 'fromJson(): load.rate must be an integer, got null'],
+            'rate negative' => ['{"type":"rate","rate":-1,"duration":"2s","preallocated_virtual_users":2}', '', 'fromJson(): load.rate must not be negative'],
+            'rate 0' => ['{"type":"rate","rate":0,"duration":"2s","preallocated_virtual_users":2}', '', 'fromJson(): load.rate is required (at least 1) for type rate'],
+            'rate missing' => ['{"type":"rate","duration":"2s","preallocated_virtual_users":2}', '', 'fromJson(): load.rate is required (at least 1) for type rate'],
+            'rate duration missing' => ['{"type":"rate","rate":5,"preallocated_virtual_users":2}', '', 'fromJson(): load.duration is required for type rate'],
+            'rate duration ""' => ['{"type":"rate","rate":5,"duration":"","preallocated_virtual_users":2}', '', 'fromJson(): load.duration is required for type rate'],
+            'rate duration 0s' => ['{"type":"rate","rate":5,"duration":"0s","preallocated_virtual_users":2}', '', "fromJson(): load.duration must be a positive duration such as '30s' or '5m'"],
+            'rate duration a number' => ['{"type":"rate","rate":5,"duration":30,"preallocated_virtual_users":2}', '', 'fromJson(): load.duration must be a string, got int'],
+            'rate with stages' => ['{' . $rate . ',"stages":[{"duration":"1s","target":1}]}', '', 'fromJson(): load.stages does not apply to type rate; use type ramping_rate'],
+            'time_unit 0' => ['{' . $rate . ',"time_unit":"0"}', '', "fromJson(): load.time_unit must be a positive duration such as '30s' or '5m'"],
+            'time_unit -1s' => ['{' . $rate . ',"time_unit":"-1s"}', '', "fromJson(): load.time_unit must be a positive duration such as '30s' or '5m'"],
+            'time_unit null' => ['{' . $rate . ',"time_unit":null}', '', 'fromJson(): load.time_unit must be a string, got null'],
+            'preallocated missing' => ['{"type":"rate","rate":5,"duration":"2s"}', '', 'fromJson(): load.preallocated_virtual_users is required (at least 1)'],
+            'preallocated 0' => ['{"type":"rate","rate":5,"duration":"2s","preallocated_virtual_users":0}', '', 'fromJson(): load.preallocated_virtual_users is required (at least 1)'],
+            'preallocated a float' => ['{"type":"rate","rate":5,"duration":"2s","preallocated_virtual_users":2.0}', '', 'fromJson(): load.preallocated_virtual_users must be an integer, got float'],
+            'preallocated negative' => ['{"type":"rate","rate":5,"duration":"2s","preallocated_virtual_users":-2}', '', 'fromJson(): load.preallocated_virtual_users must not be negative'],
+            'max below preallocated' => ['{' . $rate . ',"max_virtual_users":1}', '', 'fromJson(): load.max_virtual_users must be at least preallocated_virtual_users, or left out'],
+            'max a float' => ['{' . $rate . ',"max_virtual_users":4.0}', '', 'fromJson(): load.max_virtual_users must be an integer, got float'],
+            'max negative' => ['{' . $rate . ',"max_virtual_users":-1}', '', 'fromJson(): load.max_virtual_users must not be negative'],
+            'ramping with rate' => ['{' . $ramping . ',"rate":5}', '', "fromJson(): load.rate does not apply to type ramping_rate; set each stage's target"],
+            'ramping with duration' => ['{' . $ramping . ',"duration":"1m"}', '', 'fromJson(): load.duration does not apply to type ramping_rate; the stages set the length'],
+            'ramping without stages' => ['{"type":"ramping_rate","preallocated_virtual_users":2}', '', 'fromJson(): load.stages is required for type ramping_rate (at least one stage)'],
+            'ramping with empty stages' => ['{"type":"ramping_rate","stages":[],"preallocated_virtual_users":2}', '', 'fromJson(): load.stages is required for type ramping_rate (at least one stage)'],
+            'ramping stages an object' => ['{"type":"ramping_rate","stages":{"0":{"duration":"1s","target":1}},"preallocated_virtual_users":2}', '', 'fromJson(): load.stages must be a list, got stdClass'],
+            'ramping every target 0' => ['{"type":"ramping_rate","stages":[{"duration":"1s","target":0},{"duration":"1s"}],"preallocated_virtual_users":2}', '', 'fromJson(): load never goes above a rate of 0, so the run would do nothing; set a stage target above 0'],
+            'stage target a float' => ['{"type":"ramping_rate","stages":[{"duration":"1s","target":5.0}],"preallocated_virtual_users":2}', '', 'fromJson(): load.stages[0].target must be an integer, got float'],
+            'stage target a fraction' => ['{"type":"ramping_rate","stages":[{"duration":"1s","target":1},{"duration":"1s","target":2.5}],"preallocated_virtual_users":2}', '', 'fromJson(): load.stages[1].target must be an integer, got float'],
+            'stage target negative' => ['{"type":"ramping_rate","stages":[{"duration":"1s","target":-1}],"preallocated_virtual_users":2}', '', 'fromJson(): load.stages[0].target must not be negative'],
+            'stage target null' => ['{"type":"ramping_rate","stages":[{"duration":"1s","target":null}],"preallocated_virtual_users":2}', '', 'fromJson(): load.stages[0].target must be an integer, got null'],
+            'stage duration missing' => ['{"type":"ramping_rate","stages":[{"target":1}],"preallocated_virtual_users":2}', '', 'fromJson(): load.stages[0].duration is required'],
+            'stage duration 0' => ['{"type":"ramping_rate","stages":[{"duration":"0","target":1}],"preallocated_virtual_users":2}', '', "fromJson(): load.stages[0].duration must be a positive duration such as '30s' or '5m'"],
+            'stage case variant' => ['{"type":"ramping_rate","stages":[{"Duration":"1s","target":1}],"preallocated_virtual_users":2}', '', "fromJson() does not support the load.stages[0] key 'Duration'; a stage takes duration and target"],
+            'stage not an object' => ['{"type":"ramping_rate","stages":[5],"preallocated_virtual_users":2}', '', 'fromJson(): load.stages[0] must be an object, got int'],
+            'with flat virtual_users' => ['{' . $rate . '}', ',"virtual_users":5', "fromJson(): load can't be used with virtual_users; the top-level load replaces virtual_users, duration, ramp_up and stages"],
+            'with flat duration' => ['{' . $rate . '}', ',"duration":"1m"', "fromJson(): load can't be used with duration"],
+            'with flat ramp_up' => ['{' . $rate . '}', ',"ramp_up":"1s"', "fromJson(): load can't be used with ramp_up"],
+            'with flat stages' => ['{' . $ramping . '}', ',"stages":[{"duration":"1s","target":1}]', "fromJson(): load can't be used with stages"],
+            'with flat initial_virtual_users' => ['{' . $ramping . '}', ',"initial_virtual_users":0', 'fromJson(): initial_virtual_users needs stages; leave it out with a top-level load'],
+            'with flat ramp_down_grace' => ['{' . $ramping . '}', ',"ramp_down_grace":"1s"', 'fromJson(): ramp_down_grace needs stages; leave it out with a top-level load'],
+            'with a wrongly typed flat virtual_users' => ['{' . $rate . '}', ',"virtual_users":"5"', 'fromJson(): virtual_users must be an integer of 0 or more, got'],
+            'with a null flat virtual_users' => ['{' . $rate . '}', ',"virtual_users":null', 'fromJson(): virtual_users must be an integer of 0 or more, got null'],
+            'with a null flat stages' => ['{' . $rate . '}', ',"stages":null', 'fromJson(): stages must be a list, got null'],
+            'duplicate rate: the last is refused' => ['{"type":"rate","rate":5,"rate":0,"duration":"2s","preallocated_virtual_users":2}', '', 'fromJson(): load.rate is required (at least 1) for type rate'],
+        ];
+    }
+
+    #[DataProvider('badLoadObjects')]
+    public function testBadLoadObjectIsRefused(string $load, string $extra, string $message): void
+    {
+        $this->expectException(ConfigException::class);
+        $this->expectExceptionMessage($message);
+
+        VoltTest::fromJson($this->loadDefinition($load, $extra));
+    }
+
+    public function testCaseVariantLoadIsRefusedAtTheTopLevel(): void
+    {
+        $this->expectException(ConfigException::class);
+        $this->expectExceptionMessage("fromJson() does not support the top-level key 'Load' yet");
+
+        VoltTest::fromJson($this->loadDefinition('{"type":"rate","rate":5,"duration":"2s","preallocated_virtual_users":2}', key: 'Load'));
+    }
+
+    public function testLoadIsRefusedWhenEveryLoadScenarioHasItsOwnLoad(): void
+    {
+        $this->expectException(ConfigException::class);
+        $this->expectExceptionMessage('fromJson(): load applies to no scenario: every load scenario has its own load; leave the top-level load out');
+
+        VoltTest::fromJson('{"schema_version":"2.0","name":"T","load":{"type":"rate","rate":5,"duration":"2s","preallocated_virtual_users":2},"scenarios":['
+            . '{"name":"Setup","run_once":true,"steps":[{"name":"A","request":{"method":"GET","url":"https://e.example/"}}]},'
+            . '{"name":"S","load":{"type":"constant","virtual_users":1,"duration":"1s"},"steps":[{"name":"A","request":{"method":"GET","url":"https://e.example/"}}]}]}');
+    }
+
+    public function testLoadIsReadWhenSomeLoadScenarioHasNoLoadOfItsOwn(): void
+    {
+        $out = VoltTest::fromJson('{"schema_version":"2.0","name":"T","load":{"type":"rate","rate":5,"duration":"2s","preallocated_virtual_users":2},"scenarios":['
+            . '{"name":"Own","load":{"type":"constant","virtual_users":1,"duration":"1s"},"steps":[{"name":"A","request":{"method":"GET","url":"https://e.example/"}}]},'
+            . '{"name":"S","steps":[{"name":"A","request":{"method":"GET","url":"https://e.example/"}}]}]}')->toArray();
+
+        $this->assertSame('2.0', $out['schema_version']);
+        $this->assertIsArray($out['load']);
+        $this->assertSame('rate', $out['load']['type'] ?? null);
+    }
+
+    /**
+     * @return array<string, array{string, string}>
+     */
+    public static function loadValuesNotEchoed(): array
+    {
+        $rate = '"type":"rate","rate":5,"duration":"2s","preallocated_virtual_users":2';
+
+        return [
+            'type' => ['{"type":"zz-sentinel"}', ''],
+            'rate' => ['{"type":"rate","rate":"zz-sentinel"}', ''],
+            'duration' => ['{"type":"rate","rate":5,"duration":"zz-sentinel","preallocated_virtual_users":2}', ''],
+            'time_unit' => ['{' . $rate . ',"time_unit":"zz-sentinel"}', ''],
+            'preallocated_virtual_users' => ['{"type":"rate","preallocated_virtual_users":"zz-sentinel"}', ''],
+            'max_virtual_users' => ['{' . $rate . ',"max_virtual_users":"zz-sentinel"}', ''],
+            'stages' => ['{"type":"ramping_rate","stages":"zz-sentinel"}', ''],
+            'stage duration' => ['{"type":"ramping_rate","stages":[{"duration":"zz-sentinel","target":1}],"preallocated_virtual_users":2}', ''],
+            'stage target' => ['{"type":"ramping_rate","stages":[{"duration":"1s","target":"zz-sentinel"}],"preallocated_virtual_users":2}', ''],
+            'stage itself' => ['{"type":"ramping_rate","stages":["zz-sentinel"],"preallocated_virtual_users":2}', ''],
+            'load.stop_grace' => ['{' . $rate . ',"stop_grace":"zz-sentinel"}', ''],
+            'unsupported key' => ['{' . $rate . ',"vus":"zz-sentinel"}', ''],
+            'case variant' => ['{' . $rate . ',"Rate":"zz-sentinel"}', ''],
+            'load itself' => ['"zz-sentinel"', ''],
+        ];
+    }
+
+    #[DataProvider('loadValuesNotEchoed')]
+    public function testLoadMessagesNeverRepeatAValue(string $load, string $extra): void
+    {
+        try {
+            VoltTest::fromJson($this->loadDefinition($load, $extra));
+            $this->fail('the definition was read');
+        } catch (ConfigException $e) {
+            $this->assertStringContainsString('load', $e->getMessage());
+            $this->assertStringNotContainsString('zz-sentinel', $e->getMessage());
+        }
     }
 
     // --- refusals ---
@@ -1937,6 +2316,16 @@ class VoltTestFromJsonTest extends TestCase
     /**
      * A definition text with $http, written as given, under the top-level $key.
      */
+    /**
+     * A definition text with the top-level load $load and the extra top-level members $extra
+     * (each starting with a comma), written as given.
+     */
+    private function loadDefinition(string $load, string $extra = '', string $key = 'load'): string
+    {
+        return '{"schema_version":"2.0","name":"T","' . $key . '":' . $load . $extra
+            . ',"scenarios":[{"name":"S","steps":[{"name":"A","request":{"method":"GET","url":"https://e.example/"}}]}]}';
+    }
+
     private function httpDefinition(string $http, string $key = 'http'): string
     {
         return '{"schema_version":"2.0","name":"T","virtual_users":1,"duration":"30s","' . $key . '":' . $http

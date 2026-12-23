@@ -47,6 +47,14 @@ final readonly class Constant extends Load
 
     /**
      * @internal
+     */
+    public function type(): string
+    {
+        return 'constant';
+    }
+
+    /**
+     * @internal
      *
      * @return array{virtual_users: int, duration?: string, ramp_up?: string, stop_grace?: string}
      */

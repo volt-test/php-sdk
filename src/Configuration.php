@@ -5,6 +5,8 @@ namespace VoltTest;
 use VoltTest\Exceptions\ConfigException;
 use VoltTest\Exceptions\VoltTestException;
 use VoltTest\Load\Load;
+use VoltTest\Load\RampingRate;
+use VoltTest\Load\Rate;
 use VoltTest\Load\Stages;
 
 class Configuration
@@ -285,7 +287,8 @@ class Configuration
     /**
      * Sets the load model. A later call replaces an earlier one.
      *
-     * @throws VoltTestException when a Load::stages() has no rampTo() or hold() step
+     * @throws VoltTestException when a Load::stages() or Load::rampingRate() has no rampTo() or hold()
+     *                           step, or a Load::rampingRate() never goes above a rate of 0
      */
     public function setLoad(Load $load): self
     {
@@ -294,6 +297,9 @@ class Configuration
                 'Load::stages() needs at least one rampTo() or hold() step. '
                 . 'rampTo() and hold() return a new object, so use the value they return.'
             );
+        }
+        if ($load instanceof RampingRate) {
+            $load->check();
         }
         $this->load = $load;
 
@@ -330,7 +336,18 @@ class Configuration
             $array['description'] = $this->description;
         }
 
-        $array += $this->load === null ? ['virtual_users' => 1] : $this->load->toArray();
+        if ($this->load instanceof Rate || $this->load instanceof RampingRate) {
+            // The definition refuses load.stop_grace at the top level; stop_grace is read flat
+            // with any load model, and comes before load in the definition's key order.
+            $load = $this->load->toArray();
+            if (array_key_exists('stop_grace', $load)) {
+                $array['stop_grace'] = $load['stop_grace'];
+                unset($load['stop_grace']);
+            }
+            $array['load'] = ['type' => $this->load->type()] + $load;
+        } else {
+            $array += $this->load === null ? ['virtual_users' => 1] : $this->load->toArray();
+        }
 
         if ($this->httpTimeout !== null) {
             $array['http_timeout'] = $this->httpTimeout;
