@@ -24,7 +24,8 @@ final class Request
     /** @var array<string, string|non-empty-list<string>> A list is sent once per value, in order. */
     private array $headers = [];
 
-    // Null until json(), form() or body() is called; a body of '' or '0' is still a body.
+    // Null until a body method is called; a body of '' or '0' is still a body. 'binary' is
+    // binaryBody(), written as body_base64 without a body_type.
     private ?string $bodyType = null;
 
     private string $body = '';
@@ -35,7 +36,13 @@ final class Request
     /** @var array<string, string> */
     private array $fields = [];
 
-    // The Content-Type json(string) or body() sends; a Content-Type header replaces it.
+    /** @var array<string, File> Multipart files by form field name. */
+    private array $files = [];
+
+    // binaryBody()'s bytes as standard base64.
+    private string $bodyBase64 = '';
+
+    // The Content-Type json(string), body() or binaryBody() sends; a Content-Type header replaces it.
     private ?string $contentType = null;
 
     // request.timeout, checked by the caller; null means http_timeout applies.
@@ -61,7 +68,7 @@ final class Request
         }
         if ($this->bodyType !== null && in_array($method, self::METHODS_WITHOUT_BODY, true)) {
             throw new InvalidRequestValidationException($this->prefix() . sprintf(
-                '%s() can\'t be used after json(), form() or body(): a %s request has no body',
+                '%s() can\'t be used after a body method (json(), form(), body(), multipart() or binaryBody()): a %s request has no body',
                 strtolower($method),
                 $method
             ));
@@ -88,6 +95,58 @@ final class Request
         $this->contentType = $contentType;
 
         return $this;
+    }
+
+    /**
+     * @throws InvalidRequestValidationException when the method can't have a body, or the content
+     *                                           type is blank or has a line break
+     */
+    public function setBinaryBody(#[\SensitiveParameter] string $bytes, string $contentType): self
+    {
+        $this->checkMethodTakesBody();
+        if (trim($contentType) === '') {
+            throw new InvalidRequestValidationException($this->prefix() . "the content type must not be blank; pass one such as 'image/png'");
+        }
+        $this->checkHeaderValue($contentType);
+        $this->setBodyType('binary');
+        $this->bodyBase64 = base64_encode($bytes);
+        $this->contentType = $contentType;
+
+        return $this;
+    }
+
+    /**
+     * @param array<string, string> $fields
+     * @param array<string, File> $files checked by the caller
+     *
+     * @throws InvalidRequestValidationException when the method can't have a body
+     */
+    public function setMultipartBody(array $fields, array $files): self
+    {
+        $this->checkMethodTakesBody();
+        $this->setBodyType('multipart');
+        $this->fields = $fields;
+        $this->files = $files;
+
+        return $this;
+    }
+
+    /**
+     * The multipart files given by path, as written, by form field name.
+     *
+     * @return array<string, string>
+     */
+    public function filePaths(): array
+    {
+        $paths = [];
+        foreach ($this->files as $name => $file) {
+            $path = $file->localPath();
+            if ($path !== null) {
+                $paths[(string) $name] = $path;
+            }
+        }
+
+        return $paths;
     }
 
     /**
@@ -169,12 +228,17 @@ final class Request
     /**
      * @return array<string, mixed>
      *
-     * @throws ConfigException when no verb was called
+     * @throws ConfigException when no verb was called, or a Content-Type header is set with multipart()
      */
     public function toArray(): array
     {
         if ($this->method === null) {
             throw new ConfigException($this->prefix() . 'no request: call get(), post() or another verb with the URL');
+        }
+        // Here, so the order of header() and multipart() does not matter.
+        if ($this->bodyType === 'multipart' && $this->hasHeader('Content-Type')) {
+            throw new ConfigException($this->prefix()
+                . "a Content-Type header can't be set with multipart(): the engine sets it, with the part boundary; remove the header");
         }
         $array = [
             'method' => $this->method,
@@ -188,7 +252,7 @@ final class Request
             // An object even when every header name is numeric, e.g. "0".
             $array['headers'] = (object) $headers;
         }
-        if ($this->bodyType !== null) {
+        if ($this->bodyType !== null && $this->bodyType !== 'binary') {
             $array['body_type'] = $this->bodyType;
         }
         match ($this->bodyType) {
@@ -196,8 +260,18 @@ final class Request
             'json' => $array['body_json'] = $this->bodyJson,
             // An object even when it is empty or every field name is numeric.
             'form' => $array['fields'] = (object) $this->fields,
+            'binary' => $array['body_base64'] = $this->bodyBase64,
             default => null,
         };
+        if ($this->bodyType === 'multipart') {
+            // Objects even when every name is numeric; an empty one is left out.
+            if ($this->fields !== []) {
+                $array['fields'] = (object) $this->fields;
+            }
+            if ($this->files !== []) {
+                $array['files'] = (object) array_map(static fn (File $file): array => $file->toArray(), $this->files);
+            }
+        }
         if ($this->timeout !== null) {
             $array['timeout'] = $this->timeout;
         }
@@ -293,7 +367,7 @@ final class Request
     {
         if ($this->method !== null && in_array($this->method, self::METHODS_WITHOUT_BODY, true)) {
             throw new InvalidRequestValidationException($this->prefix() . sprintf(
-                'a %s request can\'t have a body; use post(), put(), patch() or delete() with json(), form() or body()',
+                'a %s request can\'t have a body; use post(), put(), patch() or delete() with json(), form(), body(), multipart() or binaryBody()',
                 $this->method
             ));
         }
@@ -305,6 +379,8 @@ final class Request
         $this->body = '';
         $this->bodyJson = [];
         $this->fields = [];
+        $this->files = [];
+        $this->bodyBase64 = '';
         $this->contentType = null;
     }
 

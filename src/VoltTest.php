@@ -619,9 +619,10 @@ class VoltTest
      *
      * @param (callable(Progress): void)|null $onProgress
      *
-     * @throws ConfigException when the test is invalid, a tls() file path is not an existing file,
-     *                         VOLTTEST_BINARY is not an executable file, or the engine is missing,
-     *                         can't be started or can't run 2.0 definitions
+     * @throws ConfigException when the test is invalid, a tls() file path or a multipart file given
+     *                         by path is not an existing file (a relative multipart path is read from
+     *                         the current directory), VOLTTEST_BINARY is not an executable file, or
+     *                         the engine is missing, can't be started or can't run 2.0 definitions
      * @throws EngineException when the engine could not run the test, e.g. it refused the
      *                         definition; the message is the engine's
      * @throws RunStoppedException when a signal stopped the run, or PHP got one during it; result()
@@ -647,6 +648,12 @@ class VoltTest
      * stored cloud test don't hold them. Everything set on the test is, including an inline
      * tls() client key. tls() values must be inline PEM: the cloud refuses file paths. The test's
      * URLs must be public: the cloud refuses localhost and private addresses.
+     *
+     * Multipart files given by File::path() are uploaded with the test when dispatch() runs; the
+     * stored test holds each path as written, so a relative path stays relative. dispatch() fails
+     * before anything is sent when the test has a binaryBody() or a File::bytes(), which the cloud
+     * does not take, more than 10 multipart file parts across its steps, or a file that is empty or
+     * over the cloud's size limits.
      *
      * Example: $result = $test->cloud(regions: ['us-east-1' => 70, 'eu-west-1' => 30])->dispatch()->wait()->result();
      *
@@ -719,7 +726,7 @@ class VoltTest
      * @throws ConfigException when some scenarios have a weight and others don't, a test-level load
      *                         is set while every load scenario has its own load(), the scenarios break a
      *                         runOnce(), teardown(), load() or oncePerVu() rule, or, for a run, a
-     *                         data file is missing
+     *                         data file or a multipart file is missing
      * @throws VoltTestException when a scenario can't be written
      */
     private function withScenarios(#[\SensitiveParameter] array $testLevel, bool $forRun): array
@@ -739,6 +746,9 @@ class VoltTest
         // A loop, not array_map: no frame takes a scenario, with its cookies and steps, as an argument.
         $testLevel['scenarios'] = [];
         foreach ($this->scenarios as $scenario) {
+            if ($forRun && $scenario instanceof ImportedScenario) {
+                $scenario->checkFiles();
+            }
             $testLevel['scenarios'][] = match (true) {
                 $scenario instanceof ImportedScenario => $scenario->definition(),
                 $forRun => $scenario->toRunArray(),

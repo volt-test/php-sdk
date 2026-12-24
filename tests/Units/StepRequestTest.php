@@ -651,6 +651,8 @@ class StepRequestTest extends TestCase
             'json string' => static fn (Step $s) => $s->json('{}'),
             'form' => static fn (Step $s) => $s->form(['a' => 'b']),
             'body' => static fn (Step $s) => $s->body('x', 'text/plain'),
+            'multipart' => static fn (Step $s) => $s->multipart(fields: ['a' => 'b']),
+            'binary body' => static fn (Step $s) => $s->binaryBody("\x00"),
         ];
         $cases = [];
         foreach (['get', 'head', 'options'] as $verb) {
@@ -687,7 +689,7 @@ class StepRequestTest extends TestCase
 
         $this->expectException(InvalidRequestValidationException::class);
         $this->expectExceptionMessage(sprintf(
-            "step 'Home': %s() can't be used after json(), form() or body(): a %s request has no body",
+            "step 'Home': %s() can't be used after a body method (json(), form(), body(), multipart() or binaryBody()): a %s request has no body",
             $verb,
             strtoupper($verb)
         ));

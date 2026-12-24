@@ -16,6 +16,9 @@ use VoltTest\Exceptions\CloudException;
 use VoltTest\Exceptions\ConfigException;
 use VoltTest\Exceptions\ErrorHandler;
 use VoltTest\Exceptions\RunStoppedException;
+use VoltTest\File;
+use VoltTest\Load\Load;
+use VoltTest\OnFail;
 use VoltTest\ProcessManager;
 use VoltTest\Result\CheckResult;
 use VoltTest\Result\Failure;
@@ -55,6 +58,9 @@ class CloudE2ETest extends TestCase
     /** @var list<string> */
     private array $files = [];
 
+    // The directory to go back to when a test changed it.
+    private ?string $cwd = null;
+
     protected function setUp(): void
     {
         parent::setUp();
@@ -90,6 +96,9 @@ class CloudE2ETest extends TestCase
 
     protected function tearDown(): void
     {
+        if ($this->cwd !== null) {
+            chdir($this->cwd);
+        }
         $this->env->restore();
         foreach ($this->files as $file) {
             @unlink($file);
@@ -195,6 +204,58 @@ class CloudE2ETest extends TestCase
             implode(' > ', $names),
             implode(', ', array_map(static fn (StepResult $s): string => sprintf('%s %d req %d failed', $s->name, $s->requests, $s->failedRequests), $steps)),
             implode(', ', array_map(static fn (CheckResult $c): string => sprintf('%s %d/%d', $c->step, $c->passes, $c->passes + $c->fails), $jsonChecks))
+        ));
+    }
+
+    public function testBuilderMultipartUploadsARelativePathFile(): void
+    {
+        $title = 'e2e ' . $this->stamp;
+        $upload = $this->file('note.txt', 'VTHEAD' . str_repeat('b', 32768) . 'VTTAIL');
+        // Looked up before the directory changes, so a relative VOLTTEST_BINARY still resolves.
+        [$binary] = Engine::locate()->resolve();
+        // A relative path: the stored test holds it as written, and the engine reads it from
+        // PHP's current directory when dispatch() uploads it.
+        $this->cwd = (string) getcwd();
+        $this->assertTrue(chdir(dirname($upload)));
+        $relative = basename($upload);
+        $test = VoltTest::create(sprintf('sdk cloud-e2e builder multipart %s', $this->stamp))
+            ->engine(Engine::at($binary))
+            ->load(Load::constant(virtualUsers: 2, duration: '10s'))
+            ->thresholds(['error_rate < 1%', 'requests >= 2']);
+        $test->scenario('Upload')->thinkTime('500ms')->step('Post the form')->post(self::TARGET . '/post')
+            ->multipart(
+                fields: ['title' => $title],
+                files: ['upload' => File::path($relative, filename: 'note.txt', contentType: 'text/plain')],
+            )
+            ->checkStatus(200)
+            // The target echoes each field value and file content, so these prove both parts reached it.
+            ->checkJson('form.title', $title, onFail: OnFail::Fail)
+            ->checkJsonMatches('files.upload', '(?s)^VTHEAD.*VTTAIL$', onFail: OnFail::Fail);
+        $this->assertSame('2.0', $test->toArray()['schema_version']);
+        $this->assertStringContainsString('"path": "' . $relative . '"', $test->toJson());
+
+        $run = $this->dispatch($test->cloud(apiKey: $this->key()));
+        $result = $run->wait('15m')->result();
+
+        $this->assertTrue($result->passed(), 'Failures: ' . self::describe($result->failures()));
+        $this->assertSame('completed', $result->status);
+        $step = $result->scenario('Upload')->steps[0] ?? null;
+        $this->assertNotNull($step);
+        $this->assertGreaterThan(0, $step->requests, 'Post the form sent no request');
+        $this->assertSame(0, $step->failedRequests, 'Post the form had failed requests');
+        $jsonChecks = array_values(array_filter($result->checks, static fn (CheckResult $check): bool => $check->type === 'json'));
+        $this->assertCount(2, $jsonChecks);
+        foreach ($jsonChecks as $check) {
+            $this->assertGreaterThan(0, $check->passes, $check->name . ': json check never passed');
+            $this->assertSame(0, $check->fails, $check->name . ': json check failed');
+        }
+
+        self::log(sprintf(
+            'leg 7: run %s, final status completed, passed true, %d requests %d failed, json checks %s',
+            $run->id,
+            $step->requests,
+            $step->failedRequests,
+            implode(', ', array_map(static fn (CheckResult $c): string => sprintf('%s %d/%d', $c->name, $c->passes, $c->passes + $c->fails), $jsonChecks))
         ));
     }
 
