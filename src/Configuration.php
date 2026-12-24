@@ -62,6 +62,9 @@ class Configuration
     // Null means tls() set nothing.
     private ?Tls $tls = null;
 
+    /** @var array<string, string> Preset cookies by name; empty means none. */
+    private array $cookies = [];
+
     // Null means load() was never called.
     private ?Load $load = null;
 
@@ -272,6 +275,20 @@ class Configuration
     }
 
     /**
+     * Sets the preset cookies, replacing earlier ones; an empty array clears them.
+     *
+     * @param array<string, string> $cookies checked by Cookies::check()
+     *
+     * @internal
+     */
+    public function setCookies(#[\SensitiveParameter] array $cookies): self
+    {
+        $this->cookies = $cookies;
+
+        return $this;
+    }
+
+    /**
      * Sets expected_statuses; an empty list clears it.
      *
      * @param array<array-key, mixed> $statuses a list of ints from 100 to 599
@@ -430,6 +447,10 @@ class Configuration
         }
         if ($this->tls !== null) {
             $array['tls'] = $localRun ? $this->tls->toRunArray() : $this->tls->toArray();
+        }
+        if ($this->cookies !== []) {
+            // An object even when every name is numeric, e.g. "1".
+            $array['cookies'] = (object) $this->cookies;
         }
 
         return $array;

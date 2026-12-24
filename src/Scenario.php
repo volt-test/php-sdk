@@ -26,8 +26,11 @@ final class Scenario
 
     private ?string $thinkTime = null;
 
-    // Null means cookies() was never called, so the engine default applies.
-    private ?bool $cookies = null;
+    // auto_handle_cookies; null means cookies(bool) was never called, so the engine default applies.
+    private ?bool $autoHandleCookies = null;
+
+    /** @var array<string, string> Preset cookies by name, set by cookies(array); empty means none. */
+    private array $cookies = [];
 
     private bool $runOnce = false;
 
@@ -119,13 +122,35 @@ final class Scenario
     }
 
     /**
-     * Turns automatic cookie handling on or off for each virtual user. A later call replaces it.
+     * With a bool, turns off or on the cookies each virtual user keeps from the responses it gets
+     * and sends back; they are on by default. With an array, sets cookies every request of this
+     * scenario sends, by name, as VoltTest::cookies() does: one of the same name replaces the
+     * test's, and a step's cookies() replaces one. Each kind of call replaces only its own
+     * earlier setting, and an empty array removes the scenario's cookies.
      *
      * Example: $scenario->cookies(false)
+     * Example: $scenario->cookies(['locale' => 'de-DE', 'cart' => '${cart_id}'])
+     *
+     * @param array<array-key, mixed>|bool $cookies false or true, or values by cookie name as
+     *                                              VoltTest::cookies() takes them.
+     *
+     * @throws ConfigException naming the scenario and the cookie, never its value, when a name is
+     *                         not a cookie name, or a value is not a string or holds a CR, LF or
+     *                         NUL; nothing is changed then
      */
-    public function cookies(bool $enabled): self
+    public function cookies(#[\SensitiveParameter] array|bool $cookies): self
     {
-        $this->cookies = $enabled;
+        if (is_bool($cookies)) {
+            $this->autoHandleCookies = $cookies;
+
+            return $this;
+        }
+
+        try {
+            $this->cookies = Cookies::check($cookies, 'cookies()');
+        } catch (ConfigException $e) {
+            throw new ConfigException($this->prefix() . $e->getMessage(), 0, $e);
+        }
 
         return $this;
     }
@@ -337,7 +362,7 @@ final class Scenario
      */
     public function firstRelativeUrl(): ?array
     {
-        foreach ($this->steps as $step) {
+        foreach ($this->leafSteps() as $step) {
             $relative = $step->relativeUrl();
             if ($relative !== null) {
                 return $relative;
@@ -389,6 +414,7 @@ final class Scenario
     private function build(?array $dataConfig): array
     {
         $this->checkLifecycle();
+        $this->checkClearCookies();
         $array = [
             'name' => $this->name,
             'description' => $this->description,
@@ -399,10 +425,14 @@ final class Scenario
         if ($this->thinkTime !== null) {
             $array['think_time'] = $this->thinkTime;
         }
-        if ($this->cookies !== null) {
-            $array['auto_handle_cookies'] = $this->cookies;
+        if ($this->autoHandleCookies !== null) {
+            $array['auto_handle_cookies'] = $this->autoHandleCookies;
         }
-        $array['steps'] = array_map(static fn (Step $step): array => $step->toArray(), $this->steps);
+        // A loop, not array_map: no frame takes a step, with its cookies and headers, as an argument.
+        $array['steps'] = [];
+        foreach ($this->steps as $step) {
+            $array['steps'][] = $step->toArray();
+        }
         if ($dataConfig !== null) {
             $array['data_config'] = $dataConfig;
         }
@@ -420,6 +450,10 @@ final class Scenario
         }
         if ($this->startAt !== null) {
             $array['start_at'] = $this->startAt;
+        }
+        if ($this->cookies !== []) {
+            // An object even when every name is numeric, e.g. "1".
+            $array['cookies'] = (object) $this->cookies;
         }
 
         return $array;
@@ -459,10 +493,10 @@ final class Scenario
         if ($this->steps === []) {
             return;
         }
-        // step() adds to both in the same order.
-        $names = array_keys($this->stepNames);
+        $steps = 0;
         $repeated = 0;
-        foreach ($this->steps as $i => $step) {
+        foreach ($this->leafSteps() as $name => $step) {
+            $steps++;
             if (! $step->isOncePerVu()) {
                 continue;
             }
@@ -470,15 +504,51 @@ final class Scenario
                 throw new ConfigException(sprintf(
                     "scenario '%s', step '%s': once_per_vu does not apply to a %s scenario, which runs once",
                     $this->name,
-                    $names[$i],
+                    $name,
                     $kind
                 ));
             }
             $repeated++;
         }
-        if ($repeated === count($this->steps)) {
+        if ($repeated === $steps) {
             throw new ConfigException($this->prefix() . 'steps must have at least one step without once_per_vu, '
                 . 'or later iterations have nothing to run');
+        }
+    }
+
+    /**
+     * The contract's clear_cookies rule: it has no effect when the scenario keeps no cookies.
+     *
+     * @throws ConfigException naming the first step with clearCookies() when cookies(false) is set
+     */
+    private function checkClearCookies(): void
+    {
+        if ($this->autoHandleCookies !== false) {
+            return;
+        }
+        foreach ($this->leafSteps() as $name => $step) {
+            if ($step->clearsCookies()) {
+                throw new ConfigException(sprintf(
+                    "scenario '%s', step '%s': clearCookies() has no effect when the scenario has cookies(false), "
+                        . 'which keeps no cookies from responses; remove one of them',
+                    $this->name,
+                    $name
+                ));
+            }
+        }
+    }
+
+    /**
+     * Every step that sends a request, by name, in order: the one place that walks the steps.
+     *
+     * @return \Generator<string, Step>
+     */
+    private function leafSteps(): \Generator
+    {
+        // step() adds to both in the same order.
+        $names = array_keys($this->stepNames);
+        foreach ($this->steps as $i => $step) {
+            yield (string) $names[$i] => $step;
         }
     }
 

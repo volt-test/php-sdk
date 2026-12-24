@@ -67,6 +67,29 @@ class UpgradeGuideTest extends TestCase
     }
 
     /**
+     * The opening section's cookie and header lines, which state 2.0 behaviour the builder tests pin.
+     */
+    public function testOpeningSectionStatesTheCookieAndHeaderChanges(): void
+    {
+        $guide = (string) file_get_contents(self::GUIDE);
+        $end = strpos($guide, "\n## ");
+        $this->assertNotFalse($end);
+        $opening = substr($guide, 0, $end);
+
+        foreach ([
+            'keeps the cookies its responses set and sends them back, by default; `$scenario->cookies(false)` turns that off',
+            '1.x kept none unless you called `autoHandleCookies()`',
+            "`cookies(['locale' => 'en-GB'])` on the test, a scenario or a step",
+            "`clearCookies()` drops the kept ones",
+            '`header()` replaces an earlier header of the same name in any case',
+            "pass a list: `header('Accept', ['application/json', 'text/plain'])`",
+            "`host('shop.example.com')` sets the Host header",
+        ] as $needle) {
+            $this->assertStringContainsString($needle, $opening);
+        }
+    }
+
+    /**
      * Each 1.x TestResult getter, keyed without "()": the replacement cell as UPGRADE.md writes
      * it, the replacement as code, and what it gives for the threshold-failed sample.
      *

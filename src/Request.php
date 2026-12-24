@@ -21,7 +21,7 @@ final class Request
 
     private string $url = '';
 
-    /** @var array<string, string> */
+    /** @var array<string, string|non-empty-list<string>> A list is sent once per value, in order. */
     private array $headers = [];
 
     // Null until json(), form() or body() is called; a body of '' or '0' is still a body.
@@ -119,18 +119,28 @@ final class Request
     }
 
     /**
-     * Sets a header, replacing one whose name matches in any case.
+     * Sets a header, replacing one whose name matches in any case. A list of values sends the
+     * header once per value, in order.
      *
-     * @throws InvalidRequestValidationException when the name is not a header name or the value has a line break
+     * @param string|array<array-key, mixed> $value a string, or a non-empty list of strings
+     *
+     * @throws InvalidRequestValidationException when the name is not a header name, the value is
+     *                                           not a string or a non-empty list of strings, a
+     *                                           value has a line break, or a Host header has more
+     *                                           than one value
      */
-    public function addHeader(string $name, string $value): self
+    public function addHeader(string $name, string|array $value): self
     {
-        // RFC 7230 token characters.
-        if (! preg_match('/^[a-zA-Z0-9\'`#$%&*+.^_|~!-]+$/', $name)) {
+        // RFC 7230 token characters; \z, as $ would also accept a trailing newline.
+        if (! preg_match('/\A[a-zA-Z0-9\'`#$%&*+.^_|~!-]+\z/', $name)) {
             throw new InvalidRequestValidationException($this->prefix()
                 . 'Invalid header name. Header names should only contain printable US-ASCII characters except delimiters');
         }
-        $this->checkHeaderValue($value);
+        if (is_array($value)) {
+            $value = $this->headerValues($name, $value);
+        } else {
+            $this->checkHeaderValue($value);
+        }
         foreach (array_keys($this->headers) as $existing) {
             if (strcasecmp((string) $existing, $name) === 0) {
                 unset($this->headers[$existing]);
@@ -220,6 +230,50 @@ final class Request
         }
 
         return "must be an absolute http(s) URL, start with \${...}, or be a path starting with '/'";
+    }
+
+    /**
+     * @param array<array-key, mixed> $values
+     *
+     * @return non-empty-list<string>
+     *
+     * @throws InvalidRequestValidationException when $values is not a non-empty list of strings,
+     *                                           a value has a CR or LF, or $name is Host and there
+     *                                           is more than one value
+     */
+    private function headerValues(string $name, array $values): array
+    {
+        if ($values === []) {
+            throw new InvalidRequestValidationException($this->prefix() . sprintf(
+                "header '%s' needs at least one value; pass a string, or a list of strings to send it once per value",
+                $name
+            ));
+        }
+        if (! array_is_list($values)) {
+            throw new InvalidRequestValidationException($this->prefix() . sprintf(
+                "header '%s' takes a string or a list of strings such as ['a', 'b'], not an array with keys",
+                $name
+            ));
+        }
+        foreach ($values as $i => $value) {
+            if (! is_string($value)) {
+                throw new InvalidRequestValidationException($this->prefix() . sprintf(
+                    "header '%s' value [%d] must be a string, got %s",
+                    $name,
+                    $i,
+                    get_debug_type($value)
+                ));
+            }
+            $this->checkHeaderValue($value);
+        }
+        if (count($values) > 1 && strcasecmp($name, 'Host') === 0) {
+            throw new InvalidRequestValidationException($this->prefix() . sprintf(
+                'the Host header takes one value, got %d: a request has one Host',
+                count($values)
+            ));
+        }
+
+        return $values;
     }
 
     /**

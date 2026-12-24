@@ -40,7 +40,7 @@ class VoltTestFromJsonTest extends TestCase
 
     // The rest, with the key the refusal must name.
     private const REFUSED = [
-        'cookies_vars' => "'cookies'",
+        'cookies_vars' => "'vars'",
         'dynamic_steps' => "'vars'",
         'full' => "'region_config'",
     ];
