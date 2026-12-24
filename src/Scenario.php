@@ -389,19 +389,28 @@ final class Scenario
     }
 
     /**
-     * toArray() with the data file resolved to an absolute path, for the engine run.
+     * toArray() with the data file resolved to an absolute path, for the engine run. Multipart
+     * files must exist, and are written as given.
      *
      * @internal
      *
      * @return array<string, mixed>
      *
-     * @throws ConfigException when the data file does not exist, or a runOnce(), teardown(), load(),
-     *                         startAt() or oncePerVu() rule is broken as toArray() describes
+     * @throws ConfigException when the data file or a multipart file does not exist, or a runOnce(),
+     *                         teardown(), load(), startAt() or oncePerVu() rule is broken as toArray()
+     *                         describes
      * @throws VoltTestException when a step can't be written
      */
     public function toRunArray(): array
     {
-        return $this->build($this->data?->toRunArray($this->name));
+        $array = $this->build($this->data?->toRunArray($this->name));
+        foreach ($this->leafSteps() as $name => $step) {
+            foreach ($step->filePaths() as $field => $path) {
+                FileCheck::check($this->name, $name, $field, $path);
+            }
+        }
+
+        return $array;
     }
 
     /**

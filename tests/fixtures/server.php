@@ -34,6 +34,41 @@ if ($path === '/slow') {
     usleep(min(30000, max(0, is_string($ms) ? (int) $ms : 0)) * 1000);
 }
 
+// /multipart logs "multipart: <JSON>" with the form fields and, per file part, its file name,
+// content type, size and SHA-256. /binary-body logs "binary-body: <JSON>" with the body's
+// Content-Type, size and SHA-256. /binary-response answers bytes that are not valid UTF-8, with
+// the ASCII marker VTBINARY among them.
+if ($path === '/multipart') {
+    $files = [];
+    foreach ($_FILES as $name => $file) {
+        if (! is_array($file)) {
+            continue;
+        }
+        $tmp = is_string($file['tmp_name'] ?? null) ? $file['tmp_name'] : '';
+        $files[$name] = [
+            'filename' => $file['name'] ?? null,
+            'content_type' => $file['type'] ?? null,
+            'size' => $tmp !== '' ? filesize($tmp) : null,
+            'sha256' => $tmp !== '' ? hash_file('sha256', $tmp) : null,
+        ];
+    }
+    file_put_contents('php://stderr', 'multipart: ' . json_encode(['fields' => $_POST, 'files' => $files]) . "\n");
+}
+if ($path === '/binary-body') {
+    $body = (string) file_get_contents('php://input');
+    file_put_contents('php://stderr', 'binary-body: ' . json_encode([
+        'content_type' => $_SERVER['CONTENT_TYPE'] ?? null,
+        'size' => strlen($body),
+        'sha256' => hash('sha256', $body),
+    ]) . "\n");
+}
+if ($path === '/binary-response') {
+    header('Content-Type: image/png');
+    echo "\x89PNG\r\n\x1a\n\x00\xff\xfeVTBINARY\xc3\x28\x00";
+
+    return;
+}
+
 $response = ['status' => 'ok'];
 $echo = $_GET['echo'] ?? null;
 if (is_string($echo) && preg_match('/^[a-z0-9-]{1,64}$/', $echo) === 1) {

@@ -55,6 +55,8 @@ class Step
 
     private bool $clearCookies = false;
 
+    private bool $binaryResponse = false;
+
     public function __construct(string $name)
     {
         if (empty($name)) {
@@ -72,8 +74,8 @@ class Step
      * @param string $url An absolute http(s) URL, a URL starting with ${...}, or a path starting
      *                    with '/' that is appended to the base URL set with VoltTest::target().
      *
-     * @throws InvalidRequestValidationException when the URL is not accepted, or json(), form() or
-     *                                           body() was already called (a GET request has no body)
+     * @throws InvalidRequestValidationException when the URL is not accepted, or a body method
+     *                                           was already called (a GET request has no body)
      * @throws ConfigException when called with more than the URL
      */
     public function get(string $url): self
@@ -82,7 +84,7 @@ class Step
     }
 
     /**
-     * Sends a POST request. Set the body with json(), form() or body().
+     * Sends a POST request. Set the body with json(), form(), body(), multipart() or binaryBody().
      *
      * Example: $step->post('/login')->json(['email' => '${email}'])
      *
@@ -97,7 +99,7 @@ class Step
     }
 
     /**
-     * Sends a PUT request. Set the body with json(), form() or body().
+     * Sends a PUT request. Set the body with json(), form(), body(), multipart() or binaryBody().
      *
      * Example: $step->put('/items/1')->json(['name' => 'Lamp'])
      *
@@ -112,7 +114,7 @@ class Step
     }
 
     /**
-     * Sends a PATCH request. Set the body with json(), form() or body().
+     * Sends a PATCH request. Set the body with json(), form(), body(), multipart() or binaryBody().
      *
      * Example: $step->patch('/items/1')->json(['qty' => 2])
      *
@@ -148,8 +150,8 @@ class Step
      *
      * @param string $url See get().
      *
-     * @throws InvalidRequestValidationException when the URL is not accepted, or json(), form() or
-     *                                           body() was already called
+     * @throws InvalidRequestValidationException when the URL is not accepted, or a body method
+     *                                           was already called
      * @throws ConfigException when called with more than the URL
      */
     public function head(string $url): self
@@ -164,8 +166,8 @@ class Step
      *
      * @param string $url See get().
      *
-     * @throws InvalidRequestValidationException when the URL is not accepted, or json(), form() or
-     *                                           body() was already called
+     * @throws InvalidRequestValidationException when the URL is not accepted, or a body method
+     *                                           was already called
      * @throws ConfigException when called with more than the URL
      */
     public function options(string $url): self
@@ -176,7 +178,7 @@ class Step
     /**
      * Sends a JSON body. An array is written into the test as JSON, so numbers, true/false, null
      * and nested arrays keep their type; a string is sent exactly as written. The Content-Type is
-     * application/json unless header() sets one. A later json(), form() or body() replaces it.
+     * application/json unless header() sets one. A later body method replaces it.
      *
      * An empty PHP array is written as [], so use (object) [] for an empty JSON object inside the
      * body, and json('{}') for an empty object body. A string value that is exactly one reference,
@@ -214,7 +216,7 @@ class Step
     /**
      * Sends a form body (application/x-www-form-urlencoded unless header() sets a Content-Type).
      * Values are written as given, ints as strings, and URL-encoded during the run, after any
-     * ${...} reference is replaced. A later json(), form() or body() replaces it.
+     * ${...} reference is replaced. A later body method replaces it.
      *
      * Example: $step->post('/cart')->form(['product_id' => '42', 'qty' => 2, 'email' => '${email}'])
      *
@@ -243,7 +245,7 @@ class Step
 
     /**
      * Sends the string exactly as written, after any ${...} reference is replaced, with this
-     * Content-Type unless header() sets one. A later json(), form() or body() replaces it.
+     * Content-Type unless header() sets one. A later body method replaces it.
      *
      * Example: $step->put('/import')->body('<order id="1"/>', contentType: 'application/xml')
      *
@@ -258,9 +260,102 @@ class Step
     }
 
     /**
+     * Sends a multipart/form-data body, as a browser sends an upload form: each field is one part,
+     * then each file, in field name order. Field values may hold ${...} references; names are sent
+     * as written. A file is a File, or a path string, which means File::path($string). The engine
+     * sets the Content-Type with the part boundary, so toArray(), run() and cloud() throw when
+     * header() sets one. run() and cloud() throw when a file given by path does not exist. A later
+     * body method replaces it.
+     *
+     * Example: $step->post('/profile')->multipart(
+     *     fields: ['name' => '${name}'],
+     *     files: ['avatar' => File::path('fixtures/avatar.png', contentType: 'image/png'), 'cv' => 'fixtures/cv.pdf'],
+     * )
+     *
+     * @param array<array-key, mixed> $fields Field names to string or int values.
+     * @param array<array-key, mixed> $files Form field names to a File or a path string.
+     *
+     * @throws ConfigException when both are empty, a field value is not a string or an int, a file
+     *                         is not a File or a non-blank path, a name has a line break or NUL, or
+     *                         a name is both a field and a file
+     * @throws InvalidRequestValidationException on a GET, HEAD or OPTIONS step
+     */
+    public function multipart(array $fields = [], array $files = []): static
+    {
+        if ($fields === [] && $files === []) {
+            throw new ConfigException($this->prefix() . 'multipart() needs at least one field or file');
+        }
+        $writtenFields = [];
+        foreach ($fields as $name => $value) {
+            $name = (string) $name;
+            $this->checkPartName('field', $name);
+            if (! is_string($value) && ! is_int($value)) {
+                throw new ConfigException($this->prefix() . sprintf(
+                    "multipart() field '%s' must be a string or an int, got %s",
+                    $name,
+                    get_debug_type($value)
+                ));
+            }
+            $writtenFields[$name] = (string) $value;
+        }
+        $writtenFiles = [];
+        foreach ($files as $name => $file) {
+            $name = (string) $name;
+            $this->checkPartName('file', $name);
+            if (array_key_exists($name, $writtenFields)) {
+                throw new ConfigException($this->prefix() . sprintf(
+                    "multipart() name '%s' is both a field and a file; a name is one or the other",
+                    $name
+                ));
+            }
+            if (is_string($file)) {
+                try {
+                    $file = File::path($file);
+                } catch (ConfigException $e) {
+                    throw new ConfigException($this->prefix() . sprintf("multipart() file '%s': %s", $name, $e->getMessage()), 0, $e);
+                }
+            }
+            if (! $file instanceof File) {
+                throw new ConfigException($this->prefix() . sprintf(
+                    "multipart() file '%s' must be a File or a path string, got %s",
+                    $name,
+                    get_debug_type($file)
+                ));
+            }
+            $writtenFiles[$name] = $file;
+        }
+        $this->request->setMultipartBody($writtenFields, $writtenFiles);
+
+        return $this;
+    }
+
+    /**
+     * Sends these bytes as the body, exactly as given, with this Content-Type unless header() sets
+     * one. Nothing in them is replaced. The engine accepts at most 10 MiB of such bytes in one
+     * test, File::bytes() included. VoltTest Cloud does not take a binary body: cloud() dispatch
+     * fails before anything is uploaded. A later body method replaces it.
+     *
+     * Example: $step->put('/images/42')->binaryBody(file_get_contents('photo.jpg'), contentType: 'image/jpeg')
+     *
+     * @throws ConfigException when $bytes is empty
+     * @throws InvalidRequestValidationException on a GET, HEAD or OPTIONS step, or when the content
+     *                                           type is blank or has a line break
+     */
+    public function binaryBody(#[\SensitiveParameter] string $bytes, string $contentType = 'application/octet-stream'): static
+    {
+        if ($bytes === '') {
+            throw new ConfigException($this->prefix() . "binaryBody() needs at least one byte; to send an empty body, use body('', contentType: ...)");
+        }
+        $this->request->setBinaryBody($bytes, $contentType);
+
+        return $this;
+    }
+
+    /**
      * Sets a request header, replacing one with the same name in any case. A list of values sends
      * the header once per value, in order. A Content-Type set here wins over the one json(),
-     * form() or body() sends, in either call order.
+     * form(), body() or binaryBody() sends, in either call order; with multipart(), toArray(), run()
+     * and cloud() throw, since the engine sets it with the part boundary.
      *
      * Example: $step->header('X-Request-Id', '${uuid}')
      * Example: $step->header('Accept', ['application/json', 'text/plain'])
@@ -1316,13 +1411,40 @@ class Step
     }
 
     /**
+     * Marks the response as binary, such as an image or a PDF: the http(debug: true) log shows the
+     * body's size instead of its bytes. checkBody*() checks and extractRegex() read the raw bytes,
+     * as they do without it. It can't be used with checkJson*() or checkHtml*() checks or an
+     * extractJson() or extractHtml() extractor, which read the body as text: toArray(), run() and
+     * cloud() throw.
+     *
+     * Example: $scenario->step('Invoice')->get('/invoices/42.pdf')->binaryResponse()->checkBodyContains('%PDF-')
+     */
+    public function binaryResponse(): static
+    {
+        $this->binaryResponse = true;
+
+        return $this;
+    }
+
+    /**
      * @return array<string, mixed>
      *
-     * @throws ConfigException when no verb was called, or discardBody() is set on a step that
-     *                         reads the body
+     * @throws ConfigException when no verb was called, discardBody() is set on a step that reads
+     *                         the body, binaryResponse() is set on a step with a json or html check
+     *                         or extractor, or a Content-Type header is set with multipart()
      */
     public function toArray(): array
     {
+        // Here, so the order of binaryResponse() and the checks does not matter.
+        if ($this->binaryResponse) {
+            $reader = $this->textReader();
+            if ($reader !== null) {
+                throw new ConfigException($this->prefix() . sprintf(
+                    'binaryResponse() cannot be combined with %s, which reads the body as text; remove one of them',
+                    $reader
+                ));
+            }
+        }
         // Here, so the order of discardBody() and the checks does not matter.
         if ($this->discardBody === true) {
             $reader = $this->bodyReader();
@@ -1361,6 +1483,9 @@ class Step
         if ($this->discardBody !== null) {
             $array['discard_body'] = $this->discardBody;
         }
+        if ($this->binaryResponse) {
+            $array['response_type'] = 'binary';
+        }
         if ($this->cookies !== []) {
             // An object even when every name is numeric, e.g. "1".
             $array['cookies'] = (object) $this->cookies;
@@ -1390,6 +1515,18 @@ class Step
     public function clearsCookies(): bool
     {
         return $this->clearCookies;
+    }
+
+    /**
+     * The multipart files given by path, as written, by form field name.
+     *
+     * @internal
+     *
+     * @return array<string, string>
+     */
+    public function filePaths(): array
+    {
+        return $this->request->filePaths();
     }
 
     /**
@@ -1430,6 +1567,38 @@ class Step
         }
 
         return null;
+    }
+
+    /**
+     * The first json or html check or extractor, which a binary response refuses, as bodyReader()
+     * names it; null when there is none.
+     */
+    private function textReader(): ?string
+    {
+        foreach ($this->checks as $k => $check) {
+            $type = $check->type();
+            if ($type === 'json' || $type === 'html') {
+                return sprintf('checks[%d] (%s check)', $k, self::article($type));
+            }
+        }
+        foreach ($this->extracts as $k => $extract) {
+            $type = $extract->type();
+            if ($type === 'json' || $type === 'html') {
+                return sprintf('extract[%d] (%s extractor)', $k, self::article($type));
+            }
+        }
+
+        return null;
+    }
+
+    /**
+     * @throws ConfigException naming the step when a multipart field or file name has a CR, LF or NUL
+     */
+    private function checkPartName(string $kind, string $name): void
+    {
+        if (strpbrk($name, "\r\n\0") !== false) {
+            throw new ConfigException($this->prefix() . sprintf('multipart() %s name must not contain a line break (CR or LF) or NUL', $kind));
+        }
     }
 
     private static function article(string $type): string
