@@ -2,7 +2,7 @@
 
 namespace VoltTest;
 
-use VoltTest\Data\Csv;
+use VoltTest\Data\Data;
 use VoltTest\Exceptions\ConfigException;
 use VoltTest\Exceptions\VoltTestException;
 use VoltTest\Load\Constant;
@@ -32,6 +32,9 @@ final class Scenario
     /** @var array<string, string> Preset cookies by name, set by cookies(array); empty means none. */
     private array $cookies = [];
 
+    /** @var array<string, string> Vars by name; empty means none. */
+    private array $vars = [];
+
     private bool $runOnce = false;
 
     private bool $teardown = false;
@@ -42,7 +45,7 @@ final class Scenario
     /** @var array<string, true> Step names already used in this scenario. */
     private array $stepNames = [];
 
-    private ?Csv $data = null;
+    private ?Data $data = null;
 
     /** @var list<string|array{expr: string, abort_on_fail: true, delay_abort?: string}> */
     private array $thresholds = [];
@@ -148,6 +151,31 @@ final class Scenario
 
         try {
             $this->cookies = Cookies::check($cookies, 'cookies()');
+        } catch (ConfigException $e) {
+            throw new ConfigException($this->prefix() . $e->getMessage(), 0, $e);
+        }
+
+        return $this;
+    }
+
+    /**
+     * Sets variables for the virtual users running this scenario, read as ${name} in its steps, as
+     * VoltTest::vars() does for the test: one of the same name replaces the test's. They have the
+     * lowest precedence: a CSV column or JSON key, an extracted value or a built-in of the same name
+     * wins. A later call replaces them all, and an empty array removes the scenario's vars.
+     *
+     * Example: $scenario->vars(['currency' => 'CHF'])
+     *
+     * @param array<array-key, mixed> $vars Values by name, as VoltTest::vars() takes them.
+     *
+     * @throws ConfigException naming the scenario and the var, never its value, when a name is not
+     *                         a variable name or is reserved, or a value is not a string; nothing is
+     *                         changed then
+     */
+    public function vars(#[\SensitiveParameter] array $vars): self
+    {
+        try {
+            $this->vars = Vars::check($vars, 'vars()');
         } catch (ConfigException $e) {
             throw new ConfigException($this->prefix() . $e->getMessage(), 0, $e);
         }
@@ -285,11 +313,13 @@ final class Scenario
     }
 
     /**
-     * Sets the data source whose columns the steps read as ${column}. A later call replaces it.
+     * Sets the data file whose rows the steps read: a CSV column or a JSON key is ${name}, and wins
+     * over a var of the same name. A later call replaces it.
      *
      * Example: $scenario->data(Csv::file('users.csv', mode: Csv::UNIQUE))
+     * Example: $scenario->data(Data::json('users.json', mode: Data::UNIQUE))
      */
-    public function data(Csv $data): self
+    public function data(Data $data): self
     {
         $this->data = $data;
 
@@ -463,6 +493,9 @@ final class Scenario
         if ($this->cookies !== []) {
             // An object even when every name is numeric, e.g. "1".
             $array['cookies'] = (object) $this->cookies;
+        }
+        if ($this->vars !== []) {
+            $array['vars'] = (object) $this->vars;
         }
 
         return $array;

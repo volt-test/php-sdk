@@ -67,14 +67,31 @@ class UpgradeGuideTest extends TestCase
     }
 
     /**
+     * The opening section's redirect lines, which state 2.0 behaviour the redirect tests pin.
+     */
+    public function testOpeningSectionStatesTheRedirectChange(): void
+    {
+        $opening = self::opening();
+
+        foreach ([
+            'follow redirects by default, at most 10 per request, and checks and extractors see the final response',
+            '1.x never followed them, so they saw the 3xx',
+            "A 1.x step with `validateStatus('moved', 302)` becomes `followRedirects(false)->checkStatus(302, name: 'moved')`",
+            '`followRedirects(false)` turns following off for one step and `$test->http(followRedirects: false)` for the whole test',
+            "the step's setting wins",
+            '`followRedirects(true, max: 3)` on a step or `$test->http(maxRedirects: 3)`',
+            'a request that needs more fails with `too_many_redirects`',
+        ] as $needle) {
+            $this->assertStringContainsString($needle, $opening);
+        }
+    }
+
+    /**
      * The opening section's cookie and header lines, which state 2.0 behaviour the builder tests pin.
      */
     public function testOpeningSectionStatesTheCookieAndHeaderChanges(): void
     {
-        $guide = (string) file_get_contents(self::GUIDE);
-        $end = strpos($guide, "\n## ");
-        $this->assertNotFalse($end);
-        $opening = substr($guide, 0, $end);
+        $opening = self::opening();
 
         foreach ([
             'keeps the cookies its responses set and sends them back, by default; `$scenario->cookies(false)` turns that off',
@@ -136,6 +153,18 @@ class UpgradeGuideTest extends TestCase
         }
 
         return $rows;
+    }
+
+    /**
+     * The guide up to its first "## " heading.
+     */
+    private static function opening(): string
+    {
+        $guide = (string) file_get_contents(self::GUIDE);
+        $end = strpos($guide, "\n## ");
+        self::assertNotFalse($end);
+
+        return substr($guide, 0, $end);
     }
 
     private static function section(): string

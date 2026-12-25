@@ -1,0 +1,107 @@
+<?php
+
+namespace VoltTest\Data;
+
+use VoltTest\Exceptions\ConfigException;
+
+/**
+ * Test data for a scenario: a CSV or JSON file whose columns or keys the steps read as ${name}.
+ *
+ * Example: Csv::file('users.csv') or Data::json('users.json')
+ */
+abstract readonly class Data
+{
+    public const SEQUENTIAL = 'sequential';
+
+    public const RANDOM = 'random';
+
+    public const UNIQUE = 'unique';
+
+    private const MODES = [self::SEQUENTIAL, self::RANDOM, self::UNIQUE];
+
+    /**
+     * A JSON data source: a file with an array of objects, one per row, whose keys name the
+     * variables. Each value is a string, a number, a boolean or null; the engine refuses a file
+     * with a nested object or array. The file is only looked up when the test runs; a relative
+     * path is resolved against the current directory then.
+     *
+     * A null, or a key only other rows have, reaches the steps as an empty string and still wins
+     * over a var of the same name. For a fallback, write ${name|default:"..."} in the step.
+     *
+     * Example: Data::json('users.json', mode: Data::RANDOM)
+     *
+     * @param string $mode Data::SEQUENTIAL, Data::RANDOM or Data::UNIQUE.
+     *
+     * @throws ConfigException naming data_config.data_source or data_config.mode when the value is not accepted
+     */
+    public static function json(string $path, string $mode = self::SEQUENTIAL): self
+    {
+        if (trim($path) === '') {
+            throw new ConfigException('data_config.data_source must not be blank: pass the JSON file path to Data::json()');
+        }
+        self::checkMode($mode, 'Data');
+
+        return new Json($path, $mode);
+    }
+
+    /**
+     * The data_config definition keys, with the path as given.
+     *
+     * @internal
+     *
+     * @return array{data_source: string, data_format: string, has_header?: bool, mode: string}
+     */
+    abstract public function toArray(): array;
+
+    /**
+     * toArray() with the path resolved to an absolute one, for the engine run.
+     *
+     * @internal
+     *
+     * @return array{data_source: string, data_format: string, has_header?: bool, mode: string}
+     *
+     * @throws ConfigException when the file does not exist
+     */
+    abstract public function toRunArray(string $scenarioName): array;
+
+    /**
+     * @internal
+     *
+     * @param string $class the class whose constants the message names
+     *
+     * @throws ConfigException when $mode is not one of the three modes
+     */
+    protected static function checkMode(string $mode, string $class): void
+    {
+        if (! in_array($mode, self::MODES, true)) {
+            throw new ConfigException(sprintf(
+                "data_config.mode must be 'sequential', 'random' or 'unique', got '%s'; use %s::SEQUENTIAL, %s::RANDOM or %s::UNIQUE",
+                $mode,
+                $class,
+                $class,
+                $class
+            ));
+        }
+    }
+
+    /**
+     * $path as an absolute path.
+     *
+     * @internal
+     *
+     * @throws ConfigException naming the scenario when $path is not an existing file
+     */
+    protected static function resolve(string $path, string $scenarioName): string
+    {
+        $resolved = realpath($path);
+        if ($resolved === false || ! is_file($resolved)) {
+            throw new ConfigException(sprintf(
+                "scenario '%s': data_config.data_source file not found: '%s'",
+                $scenarioName,
+                $path
+            ));
+        }
+
+        return $resolved;
+    }
+}

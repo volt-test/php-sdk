@@ -259,6 +259,27 @@ class EngineSmokeTest extends TestCase
         )), 'every load request carries the value the run_once scenario extracted');
     }
 
+    public function testTeardownReadsAValueTheRunOnceScenarioExtracted(): void
+    {
+        $token = 'sale-' . bin2hex(random_bytes(8));
+        $url = $this->server->url();
+        $test = VoltTest::create('Teardown reads')->engine(self::engine());
+        $test->load(Load::constant(virtualUsers: 2, duration: '1s'));
+        $test->scenario('Create sale')->runOnce()
+            ->step('New sale')->get($url . '/new-sale?echo=' . $token)->extractJson('sale_id', 'echo', required: true);
+        $test->scenario('Buyer')
+            ->step('Home')->get($url . '/home')->thinkTime('20ms');
+        $test->scenario('Clean up')->teardown()
+            ->step('Delete sale')->delete($url . '/delete-sale?id=${sale_id}');
+
+        $result = $test->run();
+
+        $this->assertSame('2.0', $test->toArray()['schema_version']);
+        $this->assertTrue($result->passed());
+        $this->assertNotSame([], $this->queriesTo('/home'), 'the load scenario sent no request');
+        $this->assertSame([['id' => $token]], $this->queriesTo('/delete-sale'), 'the teardown request does not carry the extracted value');
+    }
+
     public function testScenarioPoolsRunTheirOwnLoadAndAStartAtDelaysOne(): void
     {
         $url = $this->server->url();
@@ -306,6 +327,43 @@ class EngineSmokeTest extends TestCase
         $paths = $this->requestPaths();
         $this->assertCount(2, array_filter($paths, static fn (string $p): bool => $p === '/login'), 'one login per virtual user');
         $this->assertGreaterThan(10, count(array_filter($paths, static fn (string $p): bool => $p === '/home')));
+    }
+
+    public function testOncePerVuValuesStayWithTheirVirtualUserOnLaterIterations(): void
+    {
+        $url = $this->server->url();
+        $test = VoltTest::create('Once per VU values')->engine(self::engine());
+        $test->load(Load::constant(virtualUsers: 2, duration: '2s'));
+        $shop = $test->scenario('Shop');
+        // Each login gets a new token, so one that ran again would change the token of its user.
+        $shop->step('Login')->get($url . '/login?vu=${vu_id}&echo=${uuid}')->extractJson('token', 'echo', required: true)->oncePerVu();
+        $shop->step('Home')->get($url . '/home?vu=${vu_id}&token=${token}')->thinkTime('20ms');
+
+        $result = $test->run();
+
+        $this->assertSame('2.0', $test->toArray()['schema_version']);
+        $this->assertTrue($result->passed());
+        $logins = $this->queriesTo('/login');
+        $this->assertCount(2, $logins, 'one login per virtual user');
+        $tokens = [];
+        foreach ($logins as ['vu' => $vu, 'echo' => $token]) {
+            $this->assertIsString($vu);
+            $this->assertIsString($token);
+            $tokens[$vu] = $token;
+        }
+        $this->assertCount(2, $tokens, 'both logins are of one virtual user');
+        $this->assertCount(2, array_unique($tokens), 'both virtual users got the same token');
+        $homes = array_fill_keys(array_keys($tokens), 0);
+        foreach ($this->queriesTo('/home') as $query) {
+            $vu = $query['vu'] ?? null;
+            $this->assertIsString($vu);
+            $this->assertArrayHasKey($vu, $tokens);
+            $this->assertSame($tokens[$vu], $query['token'] ?? null, "virtual user {$vu} sent another token than its login's");
+            $homes[$vu]++;
+        }
+        foreach ($homes as $vu => $count) {
+            $this->assertGreaterThan(1, $count, "virtual user {$vu} ran one iteration only");
+        }
     }
 
     public function testScenarioThinkTimeRangePausesAfterEachStep(): void
@@ -406,6 +464,39 @@ class EngineSmokeTest extends TestCase
         $this->assertSame(3, $hops->redirects);
         $this->assertSame([], $result->errors);
         $this->assertSame(['/hops/3', '/hops/2', '/hops/1', '/hops/0'], $this->redirectPaths());
+    }
+
+    public function testDefaultFollowsTenRedirectsAndAStepMaxFewer(): void
+    {
+        // /hops/<n> needs n redirects, so each failing chain needs one more than its step allows.
+        $url = $this->server->url();
+        $test = VoltTest::create('Redirect limits')->engine(self::engine());
+        $scenario = $test->scenario('Chains');
+        $scenario->step('Default, 10 hops')->get($url . '/hops/10');
+        $scenario->step('Default, 11 hops')->get($url . '/hops/11');
+        $scenario->step('Max 3, 4 hops')->get($url . '/hops/4')->followRedirects(true, max: 3);
+
+        $result = $test->run();
+
+        $steps = $result->scenario('Chains');
+        $ten = $steps->step('Default, 10 hops');
+        $this->assertSame([1, 0, 10], [$ten->requests, $ten->failedRequests, $ten->redirects]);
+        $eleven = $steps->step('Default, 11 hops');
+        $this->assertSame([1, 1, 10], [$eleven->requests, $eleven->failedRequests, $eleven->redirects]);
+        $four = $steps->step('Max 3, 4 hops');
+        $this->assertSame([1, 1, 3], [$four->requests, $four->failedRequests, $four->redirects]);
+        $this->assertCount(2, $result->errors);
+        foreach (['[Default, 11 hops]', '[Max 3, 4 hops]'] as $step) {
+            $errors = array_values(array_filter($result->errors, static fn ($error): bool => str_contains($error->type, $step)));
+            $this->assertCount(1, $errors, $step);
+            $this->assertStringContainsString('too_many_redirects', $errors[0]->type);
+            $this->assertSame(1, $errors[0]->count);
+        }
+        $this->assertSame([
+            ...array_map(static fn (int $n): string => "/hops/{$n}", range(10, 0)),
+            ...array_map(static fn (int $n): string => "/hops/{$n}", range(11, 1)),
+            '/hops/4', '/hops/3', '/hops/2', '/hops/1',
+        ], $this->redirectPaths());
     }
 
     public function testStepTimeoutFailsTheSlowStepAndASiblingWithoutOnePasses(): void
@@ -622,6 +713,24 @@ class EngineSmokeTest extends TestCase
         preg_match_all('/^request: [A-Z]+ (\S+?)\r?$/m', (string) file_get_contents($log), $matches);
 
         return $matches[1];
+    }
+
+    /**
+     * The decoded query of each request to $path, in order.
+     *
+     * @return list<array<array-key, mixed>>
+     */
+    private function queriesTo(string $path): array
+    {
+        $queries = [];
+        foreach ($this->requestPaths() as $target) {
+            if (parse_url($target, PHP_URL_PATH) === $path) {
+                parse_str((string) parse_url($target, PHP_URL_QUERY), $query);
+                $queries[] = $query;
+            }
+        }
+
+        return $queries;
     }
 
     private function assertCheckPassed(Result $result, string $name): void

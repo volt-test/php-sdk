@@ -65,6 +65,9 @@ class Configuration
     /** @var array<string, string> Preset cookies by name; empty means none. */
     private array $cookies = [];
 
+    /** @var array<string, string> Vars by name; empty means none. */
+    private array $vars = [];
+
     // Null means load() was never called.
     private ?Load $load = null;
 
@@ -289,6 +292,20 @@ class Configuration
     }
 
     /**
+     * Sets the test's vars, replacing earlier ones; an empty array clears them.
+     *
+     * @param array<string, string> $vars checked by Vars::check()
+     *
+     * @internal
+     */
+    public function setVars(#[\SensitiveParameter] array $vars): self
+    {
+        $this->vars = $vars;
+
+        return $this;
+    }
+
+    /**
      * Sets expected_statuses; an empty list clears it.
      *
      * @param array<array-key, mixed> $statuses a list of ints from 100 to 599
@@ -451,6 +468,9 @@ class Configuration
         if ($this->cookies !== []) {
             // An object even when every name is numeric, e.g. "1".
             $array['cookies'] = (object) $this->cookies;
+        }
+        if ($this->vars !== []) {
+            $array['vars'] = (object) $this->vars;
         }
 
         return $array;
