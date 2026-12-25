@@ -121,7 +121,36 @@ final readonly class Check
             $short .= '...';
         }
 
-        return (string) json_encode($short, JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE | JSON_INVALID_UTF8_SUBSTITUTE);
+        $quoted = (string) json_encode($short, JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE | JSON_INVALID_UTF8_SUBSTITUTE);
+
+        // Show invisible characters as escapes: a no-break space copied into a
+        // threshold would otherwise look like a normal space in the message.
+        return preg_replace_callback(
+            '/[^\P{Z} ]|\p{Cf}|\x7F|[\x{0080}-\x{009F}]/u',
+            static fn (array $matches): string => self::escapeInvisible($matches[0]),
+            $quoted,
+        ) ?? $quoted;
+    }
+
+    /**
+     * One invisible character as an escape, such as \u00a0 for a no-break space,
+     * \U000e0001 above U+FFFF, or \x7f for DEL.
+     */
+    private static function escapeInvisible(string $char): string
+    {
+        if ($char === "\x7F") {
+            return '\\x7f';
+        }
+        $codePoint = match (strlen($char)) {
+            2 => ((ord($char[0]) & 0x1F) << 6) | (ord($char[1]) & 0x3F),
+            3 => ((ord($char[0]) & 0x0F) << 12) | ((ord($char[1]) & 0x3F) << 6) | (ord($char[2]) & 0x3F),
+            default => ((ord($char[0]) & 0x07) << 18) | ((ord($char[1]) & 0x3F) << 12)
+                | ((ord($char[2]) & 0x3F) << 6) | (ord($char[3]) & 0x3F),
+        };
+
+        return $codePoint > 0xFFFF
+            ? sprintf('\\U%08x', $codePoint)
+            : sprintf('\\u%04x', $codePoint);
     }
 
     private function labelValue(): string

@@ -440,7 +440,7 @@ class StepResponseCheckTest extends TestCase
             $this->fail('accepted');
         } catch (ConfigException $e) {
             $this->assertSame(
-                sprintf('step \'Home\': checkFinalUrl() takes an absolute http(s) URL, got %s%s', json_encode($url, JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE), $hint === '' ? '' : '; ' . $hint),
+                sprintf('step \'Home\': checkFinalUrl() takes an absolute http(s) URL, got %s%s', Check::quoteShort($url), $hint === '' ? '' : '; ' . $hint),
                 $e->getMessage()
             );
         }
