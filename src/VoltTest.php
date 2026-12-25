@@ -2,6 +2,7 @@
 
 namespace VoltTest;
 
+use VoltTest\Checks\Check;
 use VoltTest\Checks\Size;
 use VoltTest\Cloud\CloudArguments;
 use VoltTest\Cloud\CloudClient;
@@ -307,8 +308,9 @@ class VoltTest
      *                                 and a unit (b, kb, mb, gb, kib, mib or gib; kb is 1000 bytes, kib
      *                                 1024), any case. The rest of a longer body is read and dropped.
      * @param bool|null $discardBodies Read and drop every response body without keeping it (engine default
-     *                                 false). A step with a body check or extractor that reads the body
-     *                                 keeps its body, and Step::discardBody() overrides it for one step.
+     *                                 false). A step with an assert(), or a body check or extractor that
+     *                                 reads the body, keeps its body, and Step::discardBody() overrides it
+     *                                 for one step.
      * @param Duration|string|null $connectTimeout Most time to open a TCP connection, greater than zero
      *                                             (engine default '10s').
      * @param Duration|string|null $tlsHandshakeTimeout Most time for the TLS handshake, greater than zero
@@ -577,7 +579,7 @@ class VoltTest
      * @throws ConfigException when some scenarios have a weight and others don't, a step URL is a
      *                         path and target() was not called, a test-level load is set while
      *                         every load scenario has its own load(), or the scenarios break a runOnce(),
-     *                         teardown(), load() or oncePerVu() rule
+     *                         teardown(), load(), oncePerVu(), repeat() or forEach() rule
      * @throws VoltTestException when a scenario or the load can't be written
      */
     public function toArray(): array
@@ -590,8 +592,8 @@ class VoltTest
      *
      * @throws ConfigException when some scenarios have a weight and others don't, a step URL is a
      *                         path and target() was not called, the scenarios break a runOnce(),
-     *                         teardown() or oncePerVu() rule, or the definition can't be encoded
-     *                         (e.g. invalid UTF-8)
+     *                         teardown(), oncePerVu(), repeat() or forEach() rule, or the definition
+     *                         can't be encoded (e.g. invalid UTF-8)
      * @throws VoltTestException when a scenario or the load can't be written
      */
     public function toJson(): string
@@ -757,8 +759,8 @@ class VoltTest
      *
      * @throws ConfigException when some scenarios have a weight and others don't, a test-level load
      *                         is set while every load scenario has its own load(), the scenarios break a
-     *                         runOnce(), teardown(), load() or oncePerVu() rule, or, for a run, a
-     *                         data file or a multipart file is missing
+     *                         runOnce(), teardown(), load(), oncePerVu(), repeat() or forEach() rule,
+     *                         or, for a run, a data file or a multipart file is missing
      * @throws VoltTestException when a scenario can't be written
      */
     private function withScenarios(#[\SensitiveParameter] array $testLevel, bool $forRun): array
@@ -787,8 +789,33 @@ class VoltTest
                 default => $scenario->toArray(),
             };
         }
+        $this->checkForEachVars();
 
         return $testLevel;
+    }
+
+    /**
+     * Checks only scenarios added with scenario(); fromJson() scenarios are kept as written.
+     *
+     * @throws ConfigException when a forEach() sets a variable that vars() has
+     */
+    private function checkForEachVars(): void
+    {
+        foreach ($this->scenarios as $scenario) {
+            if (! $scenario instanceof Scenario) {
+                continue;
+            }
+            foreach ($scenario->forEachVars() as $step => $var) {
+                if ($this->config->hasVar($var)) {
+                    throw new ConfigException(sprintf(
+                        "scenario '%s', step '%s': forEach() var %s is in the test's vars(); use another name",
+                        $scenario->getName(),
+                        $step,
+                        Check::quoteShort($var)
+                    ));
+                }
+            }
+        }
     }
 
     /**

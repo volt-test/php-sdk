@@ -3,7 +3,7 @@
 namespace VoltTest;
 
 /**
- * What a failed check does. Pass it as onFail: to any Step::check...() method.
+ * What a failed check does. Pass it as onFail: to any Step::check...() method or Step::assert().
  *
  * Example: $step->checkStatus(200, onFail: OnFail::Abort)
  */

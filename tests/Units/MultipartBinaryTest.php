@@ -366,6 +366,17 @@ class MultipartBinaryTest extends TestCase
         }
     }
 
+    public function testBinaryResponseIsAllowedWithAnAssert(): void
+    {
+        $test = VoltTest::create('T');
+        $test->scenario('S')->step('A')->get('https://example.com/')->binaryResponse()->assert('len(body) > 0', name: 'has body');
+
+        $array = self::decoded($test->toArray());
+
+        $this->assertSame('2.0', $array['schema_version']);
+        $this->assertSame('binary', self::dig($array, 'scenarios', 0, 'steps', 0)['response_type'] ?? null);
+    }
+
     // --- missing files at run() and cloud() ---
 
     /**

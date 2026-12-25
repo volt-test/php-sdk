@@ -24,6 +24,9 @@ class Step
     // The JSON types a json is check takes.
     private const JSON_TYPES = ['array', 'object', 'string', 'number', 'bool', 'null'];
 
+    // The most times repeat() runs a step, as the definition format allows.
+    private const MAX_REPEAT = 1000;
+
     private string $name;
 
     private Request $request;
@@ -56,6 +59,18 @@ class Step
     private bool $clearCookies = false;
 
     private bool $binaryResponse = false;
+
+    // skip_if and only_if; at most one is set.
+    private ?string $skipIf = null;
+
+    private ?string $onlyIf = null;
+
+    // repeat and foreach; at most one is set.
+    /** @var array{until: string, max: int}|null */
+    private ?array $repeat = null;
+
+    /** @var array{var: string, in: string}|null */
+    private ?array $forEach = null;
 
     public function __construct(string $name)
     {
@@ -1243,6 +1258,37 @@ class Step
     }
 
     /**
+     * Checks that the expression $expr is true for the response. It is written as in skipIf() and
+     * reads the same names, with this response's status and the values this step extracted, and also
+     * body, duration_ms, json('path'), header('name') and cookie('name'). Headers and cookies are
+     * text: a number needs int(), as in int(header('X-Count')) > 0. A data column, extracted value or
+     * forEach() variable named body or duration_ms hides the response's; a vars() entry does not.
+     *
+     * A failed assert is counted in the check rate unless onFail: says otherwise. An $expr that can't
+     * be evaluated, or is not true or false, fails the assert in the same way; in skipIf() it fails
+     * the request. The name is required, and unique in the step.
+     *
+     * Example: $step->assert("status == 200 && len(json('items')) > 0", name: 'has items')
+     * Example: $step->assert('duration_ms < 500', name: 'fast', onFail: OnFail::Fail)
+     *
+     * @param OnFail|null $onFail What a failure does; null means OnFail::Record.
+     *
+     * @throws ConfigException naming the step when $expr is blank, not valid UTF-8, has a NUL or
+     *                         starts with ${, or $name is blank, not valid UTF-8 or already used by
+     *                         another check in the step; nothing is changed then
+     */
+    public function assert(string $expr, string $name, ?OnFail $onFail = null): self
+    {
+        $this->checkExpression('assert() expr', $expr);
+        $this->checkUtf8('assert', 'name', $name);
+        if (Blank::is($name)) {
+            throw new ConfigException($this->prefix() . 'assert() name is blank; pass the name the check has in the result');
+        }
+
+        return $this->addCheck('assert', new Check('assert', null, 'expr', $expr, $name, $onFail));
+    }
+
+    /**
      * Sets the pause after this step, as Scenario::thinkTime() does for every step: a duration, or
      * a range 'MIN-MAX' for a random pause between the two. A later call replaces it.
      *
@@ -1335,6 +1381,162 @@ class Step
     }
 
     /**
+     * Skips this step when the expression $expr is true. It is evaluated before the request is
+     * built, so a skipped step sends nothing; StepResult::$skipped counts it. It can't be used with
+     * onlyIf(). A later call replaces it.
+     *
+     * $expr is an expr-lang expression (https://expr-lang.org), not PHP, written without ${...}. It
+     * goes to the engine as given; the engine checks the syntax before the first request. It reads:
+     * - data columns, extracted values, vars() and forEach() variables, by name. A name with a '-'
+     *   can't be read: '-' is minus.
+     * - status, of the iteration's previous request: 0 when there was none or it got no response.
+     * - iteration (from 0), vu_id (from 1; 0 in a runOnce() or teardown() scenario) and scenario.
+     *
+     * Values from extractJson(), and forEach() elements taken from them, keep their JSON type. Other
+     * variables are text, or a list of text with Pick::All. One that is not set or not found is "".
+     * Text never equals a number: qty == 0 is false and qty > 0 is an error, so write int(qty) > 0,
+     * an error for "" or other text that is not a whole number. An error, or a result that is not
+     * true or false, is a failed request and the step sends nothing.
+     *
+     * A data column, extracted value or forEach() variable named like a built-in hides it: after
+     * extractJson('status', 'state'), status is the extracted value. A vars() entry does not.
+     *
+     * Example: $scenario->step('Add to cart')->skipIf('len(ids) == 0')->post('/cart')
+     *
+     * @throws ConfigException naming the step when $expr is blank, not valid UTF-8, has a NUL or
+     *                         starts with ${, or onlyIf() was called; nothing is changed then
+     */
+    public function skipIf(string $expr): static
+    {
+        if ($this->onlyIf !== null) {
+            throw new ConfigException($this->prefix() . 'skipIf() cannot be combined with onlyIf(); use one of them');
+        }
+        $this->checkExpression('skipIf() expression', $expr);
+        $this->skipIf = $expr;
+
+        return $this;
+    }
+
+    /**
+     * Runs this step only when the expression $expr is true, and skips it otherwise, as skipIf()
+     * does; the expression reads the same names and fails the request in the same cases. It can't be
+     * used with skipIf(). A later call replaces it.
+     *
+     * Example: $scenario->step('Invoices')->onlyIf('plan == "paid"')->get('/invoices')
+     *
+     * @throws ConfigException naming the step when $expr is blank, not valid UTF-8, has a NUL or
+     *                         starts with ${, or skipIf() was called; nothing is changed then
+     */
+    public function onlyIf(string $expr): static
+    {
+        if ($this->skipIf !== null) {
+            throw new ConfigException($this->prefix() . 'onlyIf() cannot be combined with skipIf(); use one of them');
+        }
+        $this->checkExpression('onlyIf() expression', $expr);
+        $this->onlyIf = $expr;
+
+        return $this;
+    }
+
+    /**
+     * Runs this step again until the expression $until is true, at most $max times. $until is
+     * evaluated after each run. It is written as in skipIf() and reads the same names, with this
+     * step's own status and extracted values. The step's think time, or else the scenario's, follows
+     * each run; without one the runs follow each other at once.
+     *
+     * Reaching $max with $until still false fails the step and the run. An $until that can't be
+     * evaluated, or is not true or false, ends the loop at once and fails the same way. Both fail
+     * repeat_max, a check the engine adds to the step, which passes when $until became true: it is in
+     * Result::$checks, and in Result::failures() when it failed. A value the response does not have
+     * yet is "", which can't be compared with a number: check that it is there first, as the second
+     * example does.
+     *
+     * It can't be used with forEach(), nor in a runOnce() or teardown() scenario: toArray(), run() and
+     * cloud() throw. A later call replaces it.
+     *
+     * Example: $scenario->step('Wait for order')->get('/order')->extractJson('state', 'status')->repeat(until: 'state == "ready"', max: 20)->thinkTime('1s')
+     * Example: $scenario->step('Wait for job')->get('/job')->extractJson('progress', 'progress')->repeat(until: 'progress != "" && progress >= 100', max: 20)->thinkTime('1s')
+     *
+     * @param int $max Most runs, from 1 to 1000.
+     *
+     * @throws ConfigException naming the step when $until is blank, not valid UTF-8, has a NUL or
+     *                         starts with ${, $max is not from 1 to 1000, or forEach() was called;
+     *                         nothing is changed then
+     */
+    public function repeat(string $until, int $max): static
+    {
+        if ($this->forEach !== null) {
+            throw new ConfigException($this->prefix() . 'repeat() cannot be combined with forEach(); use one of them');
+        }
+        $this->checkExpression('repeat() until', $until);
+        if ($max < 1 || $max > self::MAX_REPEAT) {
+            throw new ConfigException($this->prefix() . sprintf('repeat() max must be from 1 to %d, got %d', self::MAX_REPEAT, $max));
+        }
+        $this->repeat = ['until' => $until, 'max' => $max];
+
+        return $this;
+    }
+
+    /**
+     * Runs this step once for each element of a list, with the element in ${$var}. The list is a
+     * variable such as one extractJson() gets with pick: Pick::All. At most 1000 elements run.
+     *
+     * An empty list runs nothing and is not a failure. The same goes for "", which an extractor that
+     * found nothing sets: give the extractor required: true to fail the run then. A variable that was
+     * never set, or holds anything else that is not a list, is a failed request.
+     *
+     * It can't be used with repeat(), nor in a runOnce() or teardown() scenario: toArray(), run() and
+     * cloud() throw. A later call replaces it.
+     *
+     * Example: $scenario->step('Product')->forEach('id', in: '${ids}')->get('/products/${id}')
+     *
+     * @param string $var The variable that holds the element: ASCII letters, digits and '_', not
+     *                    starting with a digit, and not 'env' or 'fake'. A name that a step of the
+     *                    scenario extracts, or that is in the test's or the scenario's vars(), is
+     *                    refused by toArray(), run() and cloud().
+     * @param string $in The list: exactly one ${name} reference, to another variable than $var.
+     *
+     * @throws ConfigException naming the step when $var or $in is not as described, or repeat() was
+     *                         called; nothing is changed then
+     */
+    public function forEach(string $var, string $in): static
+    {
+        if ($this->repeat !== null) {
+            throw new ConfigException($this->prefix() . 'forEach() cannot be combined with repeat(); use one of them');
+        }
+        if (preg_match('/\A[a-zA-Z_][a-zA-Z0-9_]*\z/', $var) !== 1) {
+            throw new ConfigException($this->prefix() . sprintf(
+                "forEach() var %s is not a name an expression can read; use ASCII letters, digits and '_', not starting with a digit",
+                Check::quoteShort($var)
+            ));
+        }
+        if (Vars::isReserved($var)) {
+            throw new ConfigException($this->prefix() . sprintf(
+                "forEach() var '%s' is reserved for the \${env.NAME} and \${fake.NAME} built-ins; use another name",
+                $var
+            ));
+        }
+        if (preg_match('/\A\$\{([a-zA-Z0-9_-]+)\}\z/', $in, $match) !== 1) {
+            throw new ConfigException($this->prefix() . "forEach() in must be exactly one \${name} reference to a list, such as '\${ids}'");
+        }
+        if (Vars::isReserved($match[1])) {
+            throw new ConfigException($this->prefix() . sprintf(
+                "forEach() in reads '%s', which is reserved for the \${env.NAME} and \${fake.NAME} built-ins and is never a list",
+                $match[1]
+            ));
+        }
+        if ($match[1] === $var) {
+            throw new ConfigException($this->prefix() . sprintf(
+                "forEach() in reads '%s', the variable var sets; use another name for var",
+                $var
+            ));
+        }
+        $this->forEach = ['var' => $var, 'in' => $in];
+
+        return $this;
+    }
+
+    /**
      * Sets the most time for the whole request, redirects and the body included, overriding
      * http(timeout:) for this step. A request that takes longer fails. A later call replaces it.
      *
@@ -1358,9 +1560,9 @@ class Step
      * http(discardBodies:) for it: false keeps the body. A later call replaces it.
      *
      * true can't be used on a step that reads the body: a checkBodyEquals(), checkBodyContains(),
-     * checkBodyNotContains(), checkBodyMatches(), checkJson*() or checkHtml*() check, or an
-     * extractJson(), extractRegex() or extractHtml() extractor. checkBodySize() and checkBodyEmpty()
-     * still work.
+     * checkBodyNotContains(), checkBodyMatches(), checkJson*() or checkHtml*() check, an assert(),
+     * or an extractJson(), extractRegex() or extractHtml() extractor. checkBodySize() and
+     * checkBodyEmpty() still work.
      *
      * Example: $scenario->step('Download')->get('/report.pdf')->discardBody()->checkStatus(200)
      * Example: $step->get('/cart')->discardBody(false)
@@ -1493,6 +1695,18 @@ class Step
         if ($this->clearCookies) {
             $array['clear_cookies'] = true;
         }
+        if ($this->skipIf !== null) {
+            $array['skip_if'] = $this->skipIf;
+        }
+        if ($this->onlyIf !== null) {
+            $array['only_if'] = $this->onlyIf;
+        }
+        if ($this->repeat !== null) {
+            $array['repeat'] = $this->repeat;
+        }
+        if ($this->forEach !== null) {
+            $array['foreach'] = $this->forEach;
+        }
 
         return $array;
     }
@@ -1515,6 +1729,38 @@ class Step
     public function clearsCookies(): bool
     {
         return $this->clearCookies;
+    }
+
+    /**
+     * Whether repeat() was called.
+     *
+     * @internal
+     */
+    public function isRepeated(): bool
+    {
+        return $this->repeat !== null;
+    }
+
+    /**
+     * The variable forEach() sets, or null when it was not called.
+     *
+     * @internal
+     */
+    public function forEachVar(): ?string
+    {
+        return $this->forEach['var'] ?? null;
+    }
+
+    /**
+     * The names of the variables the step's extractors set.
+     *
+     * @internal
+     *
+     * @return list<string>
+     */
+    public function variableNames(): array
+    {
+        return array_map(static fn (Extract $extract): string => $extract->variable(), $this->extracts);
     }
 
     /**
@@ -1545,14 +1791,14 @@ class Step
 
     /**
      * The first check or extractor that reads the response body, as contract Step.ReadsBody()
-     * decides, e.g. "checks[0] (a body check with contains)"; null when none does. Labels are
-     * left out: they can hold a value.
+     * decides, e.g. "checks[0] (a body check with contains)"; null when none does. An assert always
+     * counts, as its expression may read the body. Labels are left out: they can hold a value.
      */
     private function bodyReader(): ?string
     {
         foreach ($this->checks as $k => $check) {
             $type = $check->type();
-            if ($type === 'json' || $type === 'html') {
+            if ($type === 'json' || $type === 'html' || $type === 'assert') {
                 return sprintf('checks[%d] (%s check)', $k, self::article($type));
             }
             if ($type === 'body' && in_array($check->operator(), ['equals', 'contains', 'not_contains', 'matches'], true)) {
@@ -1757,6 +2003,29 @@ class Step
     {
         if (preg_match('//u', $value) !== 1) {
             throw new ConfigException($this->prefix() . sprintf('%s() %s must be valid UTF-8', $method, $argument));
+        }
+    }
+
+    /**
+     * The definition format's rules for an expression. The rest, such as its syntax and that it has
+     * no comment, is left to the engine.
+     *
+     * @param string $what How the message names the expression, which it never repeats.
+     *
+     * @throws ConfigException naming the step and $what when $expr is blank, not valid UTF-8, has a
+     *                         NUL or starts with ${
+     */
+    private function checkExpression(string $what, string $expr): void
+    {
+        $problem = match (true) {
+            preg_match('//u', $expr) !== 1 => 'must be valid UTF-8',
+            Blank::is($expr) => 'must not be blank',
+            str_contains($expr, "\0") => 'must not contain NUL',
+            Blank::startsWith($expr, '${') => "must not start with '\${'; an expression reads a variable by its name alone, without \${...}",
+            default => null,
+        };
+        if ($problem !== null) {
+            throw new ConfigException($this->prefix() . $what . ' ' . $problem);
         }
     }
 

@@ -28,4 +28,13 @@ final class Blank
     {
         return preg_match('/[' . self::SPACE . ']/u', $text) === 1;
     }
+
+    /**
+     * Whether $text starts with $prefix after the leading characters unicode.IsSpace accepts, which
+     * strings.TrimSpace removes. Check UTF-8 first.
+     */
+    public static function startsWith(string $text, string $prefix): bool
+    {
+        return preg_match('/\A[' . self::SPACE . ']*+' . preg_quote($prefix, '/') . '/u', $text) === 1;
+    }
 }

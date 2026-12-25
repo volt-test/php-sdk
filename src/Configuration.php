@@ -306,6 +306,14 @@ class Configuration
     }
 
     /**
+     * @internal
+     */
+    public function hasVar(string $name): bool
+    {
+        return array_key_exists($name, $this->vars);
+    }
+
+    /**
      * Sets expected_statuses; an empty list clears it.
      *
      * @param array<array-key, mixed> $statuses a list of ints from 100 to 599

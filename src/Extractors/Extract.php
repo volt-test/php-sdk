@@ -29,6 +29,14 @@ final readonly class Extract
     }
 
     /**
+     * The variable that gets the value, as written.
+     */
+    public function variable(): string
+    {
+        return $this->variable;
+    }
+
+    /**
      * json, regex, header, cookie or html.
      */
     public function type(): string
