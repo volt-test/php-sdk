@@ -34,7 +34,7 @@ final readonly class StepResult
      *                                             slightly above max. A cloud run on several load
      *                                             nodes can have only p50, p90, p95 and p99.
      * @param Timing|null $timing Time per request phase; null when the engine left it out.
-     * @param int $skipped Times a skip condition skipped the step. A skipped step sends nothing.
+     * @param int $skipped Times skipIf() or onlyIf() skipped the step. A skipped step sends nothing.
      * @param int $redirects Redirects followed, summed over the step's requests.
      * @param int|null $http2Requests Requests whose final response was HTTP/2; null when the
      *                                engine left it out, e.g. for a step with no requests.

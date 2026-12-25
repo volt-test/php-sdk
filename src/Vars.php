@@ -17,6 +17,14 @@ final class Vars
     private const RESERVED = ['env', 'fake'];
 
     /**
+     * Whether $name is env or fake, which start the built-ins ${env.NAME} and ${fake.NAME}.
+     */
+    public static function isReserved(string $name): bool
+    {
+        return in_array($name, self::RESERVED, true);
+    }
+
+    /**
      * The vars by name, checked: each name ASCII letters, digits, '_' and '-' and not reserved,
      * each value a string. The engine checks the ${...} references in a value.
      *
@@ -40,7 +48,7 @@ final class Vars
                     Check::quoteShort($name)
                 ));
             }
-            if (in_array($name, self::RESERVED, true)) {
+            if (self::isReserved($name)) {
                 throw new ConfigException(sprintf(
                     "%s name '%s' is reserved for the \${env.NAME} and \${fake.NAME} built-ins; use another name",
                     $where,

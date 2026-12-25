@@ -69,7 +69,26 @@ if ($path === '/binary-response') {
     return;
 }
 
+// /list?ids=<a,b,c> returns one item per id, {"items":[{"id":"a"},...]}, and no item without ids.
+// /poll?call=<n>&ready=<m> returns "state":"ready" when the call number n + 1 is a multiple of m,
+// else "pending", so a client that counts its calls from 0 finds every m-th one ready.
+if ($path === '/list') {
+    $ids = $_GET['ids'] ?? null;
+    header('Content-Type: application/json');
+    echo json_encode(['items' => array_map(
+        static fn (string $id): array => ['id' => $id],
+        is_string($ids) && $ids !== '' ? explode(',', $ids) : []
+    )]);
+
+    return;
+}
+
 $response = ['status' => 'ok'];
+if ($path === '/poll') {
+    $call = $_GET['call'] ?? null;
+    $ready = $_GET['ready'] ?? null;
+    $response['state'] = is_string($call) && is_string($ready) && (int) $ready > 0 && ((int) $call + 1) % (int) $ready === 0 ? 'ready' : 'pending';
+}
 $echo = $_GET['echo'] ?? null;
 if (is_string($echo) && preg_match('/^[a-z0-9-]{1,64}$/', $echo) === 1) {
     $response['echo'] = $echo;

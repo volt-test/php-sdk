@@ -2,6 +2,7 @@
 
 namespace VoltTest;
 
+use VoltTest\Checks\Check;
 use VoltTest\Data\Data;
 use VoltTest\Exceptions\ConfigException;
 use VoltTest\Exceptions\VoltTestException;
@@ -286,8 +287,9 @@ final class Scenario
 
     /**
      * Makes this a setup scenario: one virtual user runs it once before the load starts, and the
-     * variables it extracts are readable as ${name} by every virtual user. It takes no weight and
-     * no oncePerVu() step. VoltTest Cloud refuses run_once scenarios for now; run() runs them.
+     * variables it extracts are readable as ${name} by every virtual user. It takes no weight, and
+     * no oncePerVu(), repeat() or forEach() step. VoltTest Cloud refuses run_once scenarios for now;
+     * run() runs them.
      *
      * Example: $test->scenario('Seed')->runOnce()->step('Create')->post('/products')->json(['name' => 'Load test'])
      */
@@ -300,8 +302,8 @@ final class Scenario
 
     /**
      * Makes this a teardown scenario: it runs once after every virtual user has stopped, with the
-     * setup variables readable, e.g. to delete seeded data. It takes no weight and no oncePerVu()
-     * step. VoltTest Cloud refuses teardown scenarios for now; run() runs them.
+     * setup variables readable, e.g. to delete seeded data. It takes no weight, and no oncePerVu(),
+     * repeat() or forEach() step. VoltTest Cloud refuses teardown scenarios for now; run() runs them.
      *
      * Example: $test->scenario('Cleanup')->teardown()->step('Delete')->delete('/products/${product_id}')
      */
@@ -403,14 +405,32 @@ final class Scenario
     }
 
     /**
+     * Each step with forEach(), as its name and the variable it sets.
+     *
+     * @internal
+     *
+     * @return \Generator<string, string>
+     */
+    public function forEachVars(): \Generator
+    {
+        foreach ($this->leafSteps() as $name => $step) {
+            $var = $step->forEachVar();
+            if ($var !== null) {
+                yield $name => $var;
+            }
+        }
+    }
+
+    /**
      * The scenario definition. Keys that are not set are left out; description is always written.
      *
      * @return array<string, mixed>
      *
      * @throws ConfigException when runOnce() and teardown() are both called, a runOnce() or teardown()
-     *                         scenario has a weight, a load() or a oncePerVu() step, a scenario with
-     *                         load() has a weight, startAt() is set without load(), or every step is
-     *                         oncePerVu()
+     *                         scenario has a weight, a load() or a oncePerVu(), repeat() or forEach()
+     *                         step, a scenario with load() has a weight, startAt() is set without
+     *                         load(), every step is oncePerVu(), or a forEach() sets a variable that a
+     *                         step extracts or the scenario's vars() has
      * @throws VoltTestException when a step can't be written
      */
     public function toArray(): array
@@ -427,8 +447,8 @@ final class Scenario
      * @return array<string, mixed>
      *
      * @throws ConfigException when the data file or a multipart file does not exist, or a runOnce(),
-     *                         teardown(), load(), startAt() or oncePerVu() rule is broken as toArray()
-     *                         describes
+     *                         teardown(), load(), startAt(), oncePerVu(), repeat() or forEach() rule
+     *                         is broken as toArray() describes
      * @throws VoltTestException when a step can't be written
      */
     public function toRunArray(): array
@@ -454,6 +474,7 @@ final class Scenario
     {
         $this->checkLifecycle();
         $this->checkClearCookies();
+        $this->checkLoops();
         $array = [
             'name' => $this->name,
             'description' => $this->description,
@@ -511,7 +532,7 @@ final class Scenario
         if ($this->runOnce && $this->teardown) {
             throw new ConfigException($this->prefix() . 'teardown cannot be combined with run_once; call runOnce() or teardown(), not both');
         }
-        $kind = $this->runOnce ? 'run_once' : ($this->teardown ? 'teardown' : null);
+        $kind = $this->kind();
         if ($kind !== null && $this->weight !== null) {
             throw new ConfigException($this->prefix() . sprintf(
                 'weight does not apply to a %s scenario, which is never picked for the load; leave the weight out of scenario()',
@@ -578,6 +599,59 @@ final class Scenario
                 ));
             }
         }
+    }
+
+    /**
+     * The contract's repeat and foreach rules that depend on the rest of the scenario.
+     *
+     * @throws ConfigException naming the first step with repeat() or forEach() in a runOnce() or
+     *                         teardown() scenario, or whose forEach() sets a variable that a step
+     *                         extracts or the scenario's vars() has
+     */
+    private function checkLoops(): void
+    {
+        $kind = $this->kind();
+        $extracted = [];
+        foreach ($this->leafSteps() as $name => $step) {
+            $loop = $step->isRepeated() ? 'repeat' : ($step->forEachVar() !== null ? 'foreach' : null);
+            if ($kind !== null && $loop !== null) {
+                throw new ConfigException(sprintf(
+                    "scenario '%s', step '%s': %s does not apply to a %s scenario, which does not take loops yet",
+                    $this->name,
+                    $name,
+                    $loop,
+                    $kind
+                ));
+            }
+            foreach ($step->variableNames() as $variable) {
+                $extracted[$variable] = true;
+            }
+        }
+        // After the walk, so a later step's extractor counts too.
+        foreach ($this->forEachVars() as $name => $var) {
+            $owner = match (true) {
+                isset($extracted[$var]) => 'is extracted by a step of this scenario',
+                array_key_exists($var, $this->vars) => "is in this scenario's vars()",
+                default => null,
+            };
+            if ($owner !== null) {
+                throw new ConfigException(sprintf(
+                    "scenario '%s', step '%s': forEach() var %s %s; use another name",
+                    $this->name,
+                    $name,
+                    Check::quoteShort($var),
+                    $owner
+                ));
+            }
+        }
+    }
+
+    /**
+     * run_once or teardown, or null for a load scenario.
+     */
+    private function kind(): ?string
+    {
+        return $this->runOnce ? 'run_once' : ($this->teardown ? 'teardown' : null);
     }
 
     /**

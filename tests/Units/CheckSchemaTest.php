@@ -9,20 +9,20 @@ use VoltTest\OnFail;
 use VoltTest\Step;
 
 /**
- * The SDK's check types and operators against contract v0.10.0. Both files are byte-for-byte
- * copies from that tag: schema/test-definition.schema.json and testdata/v2/valid/checks.json.
- * A contract bump in the SDK must refresh them.
+ * The SDK's check types and operators against contract v0.10.0. The files are byte-for-byte
+ * copies from that tag: schema/test-definition.schema.json, and checks.json and dynamic_steps.json,
+ * which has the assert check, from testdata/v2/valid. A contract bump in the SDK must refresh them.
  */
 class CheckSchemaTest extends TestCase
 {
     private const SCHEMA = __DIR__ . '/files/contract-v0.10.0/schema/test-definition.schema.json';
 
-    private const FIXTURE = __DIR__ . '/files/contract-v0.10.0/checks.json';
+    private const FIXTURES = [
+        __DIR__ . '/files/contract-v0.10.0/checks.json',
+        __DIR__ . '/files/contract-v0.10.0/dynamic_steps.json',
+    ];
 
     private const CHECK = ['$defs', 'Check', 'properties'];
-
-    // The contract's assert type and its expr key, which have no SDK method.
-    private const NOT_IN_SDK = ['type' => 'assert', 'key' => 'expr'];
 
     // Check keys that are not operators.
     private const NOT_OPERATORS = ['name', 'type', 'selector', 'on_fail'];
@@ -50,27 +50,28 @@ class CheckSchemaTest extends TestCase
         $this->assertSame(['array', 'object', 'string', 'number', 'bool', 'null'], self::enumBranch($properties, 'is'));
     }
 
-    public function testTheFixtureHas27Pairs(): void
+    public function testTheFixturesHave28Pairs(): void
     {
         $differences = [];
         $pairs = self::fixturePairs(self::fixture(), $differences);
 
         $this->assertSame([], $differences);
-        $this->assertCount(27, $pairs);
+        $this->assertCount(28, $pairs);
         $this->assertContains('status between', $pairs, 'the check with zero values reads as between only');
         $this->assertContains('body equals', $pairs, 'equals "" is a value');
         $this->assertContains('json contains', $pairs, 'contains "" is a value');
+        $this->assertContains('assert expr', $pairs);
     }
 
     public function testEveryCheckMethodIsCalledOnce(): void
     {
         $methods = array_filter(
             (new \ReflectionClass(Step::class))->getMethods(\ReflectionMethod::IS_PUBLIC),
-            static fn (\ReflectionMethod $m): bool => str_starts_with($m->getName(), 'check')
+            static fn (\ReflectionMethod $m): bool => str_starts_with($m->getName(), 'check') || $m->getName() === 'assert'
         );
         $pairs = self::sdkPairs();
 
-        $this->assertCount(27, $methods);
+        $this->assertCount(28, $methods);
         $this->assertCount(count($methods), $pairs);
         $this->assertCount(count($pairs), array_unique($pairs), 'each check method writes its own type and operator');
     }
@@ -165,16 +166,23 @@ class CheckSchemaTest extends TestCase
         $fixture = self::set(self::fixture(), ['scenarios', 0, 'steps', 0, 'checks', 0, 'not_in'], [500]);
 
         $this->assertSame(
-            ['a checks.json check has 2 operators: in, not_in'],
+            ['a fixture check has 2 operators: in, not_in'],
             self::differences(self::schema(), $fixture, self::sdkPairs(), self::onFailValues(), self::sdkJsonTypes())
         );
     }
 
-    public function testAFixtureAssertCheckIsSkipped(): void
+    public function testAMissingAssertIsReported(): void
     {
-        $fixture = self::set(self::fixture(), ['scenarios', 0, 'steps', 0, 'checks', 4], ['name' => 'fast', 'type' => 'assert', 'expr' => 'duration_ms < 500']);
+        $pairs = array_values(array_diff(self::sdkPairs(), ['assert expr']));
 
-        $this->assertSame([], self::differences(self::schema(), $fixture, self::sdkPairs(), self::onFailValues(), self::sdkJsonTypes()));
+        $this->assertSame(
+            [
+                'type "assert" is in the contract, not in the SDK',
+                'operator "expr" is in the contract, not in the SDK',
+                'pair "assert expr" is in the contract, not in the SDK',
+            ],
+            self::differences(self::schema(), self::fixture(), $pairs, self::onFailValues(), self::sdkJsonTypes())
+        );
     }
 
     // --- the comparison ---
@@ -210,7 +218,7 @@ class CheckSchemaTest extends TestCase
         if ($isEnum === null) {
             $differences[] = 'is has no anyOf branch with an enum';
         }
-        $operators = array_diff(array_map(strval(...), array_keys($properties)), self::NOT_OPERATORS, [self::NOT_IN_SDK['key']]);
+        $operators = array_diff(array_map(strval(...), array_keys($properties)), self::NOT_OPERATORS);
         $fixturePairs = self::fixturePairs($fixture, $differences);
 
         $sdkTypes = array_map(static fn (string $pair): string => explode(' ', $pair)[0], $sdkPairs);
@@ -219,7 +227,7 @@ class CheckSchemaTest extends TestCase
         // A list that was not found is reported above, not compared.
         return [
             ...$differences,
-            ...($types === null ? [] : self::compare('type', array_diff($types, [self::NOT_IN_SDK['type']]), $sdkTypes)),
+            ...($types === null ? [] : self::compare('type', $types, $sdkTypes)),
             ...self::compare('operator', $operators, $sdkOperators),
             ...($onFailEnum === null ? [] : self::compare('on_fail', $onFailEnum, $onFail)),
             ...($isEnum === null ? [] : self::compare('is', $isEnum, $jsonTypes)),
@@ -247,7 +255,7 @@ class CheckSchemaTest extends TestCase
     }
 
     /**
-     * The "<type> <operator>" pairs of every check in the fixture, zero values skipped. A check
+     * The "<type> <operator>" pairs of every check in the fixtures, zero values skipped. A check
      * without exactly one operator adds a message to $differences.
      *
      * @param array<mixed> $fixture
@@ -259,9 +267,6 @@ class CheckSchemaTest extends TestCase
     {
         $pairs = [];
         foreach (self::checksIn($fixture) as $check) {
-            if (($check['type'] ?? null) === self::NOT_IN_SDK['type']) {
-                continue;
-            }
             $operators = [];
             foreach ($check as $key => $value) {
                 $key = (string) $key;
@@ -271,7 +276,7 @@ class CheckSchemaTest extends TestCase
                 $operators[] = $key;
             }
             if (count($operators) !== 1 || ! is_string($check['type'] ?? null)) {
-                $differences[] = 'a checks.json check has ' . count($operators) . ' operators: ' . implode(', ', $operators);
+                $differences[] = 'a fixture check has ' . count($operators) . ' operators: ' . implode(', ', $operators);
 
                 continue;
             }
@@ -373,7 +378,8 @@ class CheckSchemaTest extends TestCase
             ->checkFinalUrl('https://shop.example.com/cart')
             ->checkFinalUrlContains('/cart')
             ->checkFinalUrlMatches('^https://shop\.example\.com/')
-            ->checkCookieExists('session_id');
+            ->checkCookieExists('session_id')
+            ->assert('status == 200', name: 'ok');
 
         $checks = $step->toArray()['checks'] ?? null;
         Assert::assertIsArray($checks);
@@ -433,11 +439,18 @@ class CheckSchemaTest extends TestCase
     }
 
     /**
+     * The definitions of FIXTURES as one, with the scenarios of each in turn.
+     *
      * @return array<mixed>
      */
     private static function fixture(): array
     {
-        return self::decode(self::FIXTURE);
+        $scenarios = [];
+        foreach (self::FIXTURES as $file) {
+            $scenarios = [...$scenarios, ...array_values((array) self::get(self::decode($file), ['scenarios']))];
+        }
+
+        return ['scenarios' => $scenarios];
     }
 
     /**
