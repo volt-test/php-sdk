@@ -39,8 +39,23 @@ final class DurationArgument
     public static function positive(string $field, Duration|string $value): string
     {
         $value = $value instanceof Duration ? (string) $value : $value;
-        // Units hold no digits, so any non-zero digit means a part above zero.
-        if (! self::matches($value) || preg_match('/[1-9]/', $value) !== 1) {
+        if (! self::matches($value)) {
+            throw new VoltTestException(sprintf(
+                "%s must be a positive duration like '30s' or '5m', got '%s'",
+                $field,
+                $value
+            ));
+        }
+        $nanoseconds = self::nanoseconds($value);
+        if ($nanoseconds === null) {
+            throw new VoltTestException(sprintf(
+                "%s is longer than the engine accepts (at most %s), got '%s'",
+                $field,
+                self::GO_MAX,
+                $value
+            ));
+        }
+        if ($nanoseconds === 0) {
             throw new VoltTestException(sprintf(
                 "%s must be a positive duration like '30s' or '5m', got '%s'",
                 $field,
@@ -61,6 +76,14 @@ final class DurationArgument
             throw new VoltTestException(sprintf(
                 "%s must be a duration like '0s', '30s' or '5m', got '%s'",
                 $field,
+                $value
+            ));
+        }
+        if (self::nanoseconds($value) === null) {
+            throw new VoltTestException(sprintf(
+                "%s is longer than the engine accepts (at most %s), got '%s'",
+                $field,
+                self::GO_MAX,
                 $value
             ));
         }
