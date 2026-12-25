@@ -584,9 +584,10 @@ class ThresholdExpressionTest extends TestCase
 
     public function testInvalidThresholdMessageEscapesInvisibleCharacters(): void
     {
-        $message = ThresholdExpression::problem("p95 < 500parsecs\u{200B}");
-        $this->assertNotNull($message);
-        $this->assertStringContainsString('invalid threshold "p95 < 500parsecs\\u200b"', $message);
+        $this->assertSame(
+            'invalid threshold "p95 < 500\\u00a0ms": unexpected "\\u00a0" after the value',
+            ThresholdExpression::problem("p95 < 500\u{a0}ms")
+        );
     }
 
     /**
