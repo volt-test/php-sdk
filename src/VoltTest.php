@@ -399,7 +399,8 @@ class VoltTest
      *                                         resolves to one.
      *
      * @throws ConfigException naming the cookie, never its value, when a name is not a cookie name, or
-     *                         a value is not a string or holds a CR, LF or NUL; nothing is changed then
+     *                         a value is not a string, is not valid UTF-8 or holds a CR, LF or NUL;
+     *                         nothing is changed then
      */
     public function cookies(#[\SensitiveParameter] array $cookies): self
     {

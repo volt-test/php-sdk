@@ -104,6 +104,22 @@ class CookiesHeadersTest extends TestCase
      * @param callable(array<array-key, mixed>): mixed $read
      */
     #[DataProvider('levels')]
+    public function testANonAsciiValueIsAccepted(callable $set, callable $read): void
+    {
+        [$test, $scenario, $step] = self::parts();
+        $set($test, $scenario, $step, ['city' => 'München']);
+
+        $array = $test->toArray();
+
+        $this->assertSame('2.0', $array['schema_version']);
+        $this->assertEquals((object) ['city' => 'München'], $read($array));
+    }
+
+    /**
+     * @param callable(VoltTest, Scenario, Step, array<array-key, mixed>): mixed $set
+     * @param callable(array<array-key, mixed>): mixed $read
+     */
+    #[DataProvider('levels')]
     public function testAnEmptyArrayWritesNothingAndClearsEarlierCookies(callable $set, callable $read): void
     {
         [$test, $scenario, $step] = self::parts();
