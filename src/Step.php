@@ -1271,13 +1271,11 @@ class Step
      * Example: $step->assert("status == 200 && len(json('items')) > 0", name: 'has items')
      * Example: $step->assert('duration_ms < 500', name: 'fast', onFail: OnFail::Fail)
      *
-     * @param OnFail|null $onFail What a failure does; null means OnFail::Record.
-     *
      * @throws ConfigException naming the step when $expr is blank, not valid UTF-8, has a NUL or
      *                         starts with ${, or $name is blank, not valid UTF-8 or already used by
      *                         another check in the step; nothing is changed then
      */
-    public function assert(string $expr, string $name, ?OnFail $onFail = null): self
+    public function assert(string $expr, string $name, OnFail $onFail = OnFail::Record): self
     {
         $this->checkExpression('assert() expr', $expr);
         $this->checkUtf8('assert', 'name', $name);
