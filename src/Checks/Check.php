@@ -126,7 +126,7 @@ final readonly class Check
         // Show invisible characters as escapes: a no-break space copied into a
         // threshold would otherwise look like a normal space in the message.
         return preg_replace_callback(
-            '/[^\P{Z} ]|\p{Cf}|\x7F/u',
+            '/[^\P{Z} ]|\p{Cf}|\x7F|[\x{0080}-\x{009F}]/u',
             static fn (array $matches): string => self::escapeInvisible($matches[0]),
             $quoted,
         ) ?? $quoted;
