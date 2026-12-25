@@ -17,6 +17,8 @@ In `extractJson()` the `$.` in front of the path is optional, so `'data.token'` 
 
 A JSON path with chained indexes such as `'rows[0][1]'`, which 1.x accepted, is now refused, as the definition format requires.
 
+Requests now follow redirects by default, at most 10 per request, and checks and extractors see the final response. 1.x never followed them, so they saw the 3xx. A 1.x step with `validateStatus('moved', 302)` becomes `followRedirects(false)->checkStatus(302, name: 'moved')`, or should check the final page instead. `followRedirects(false)` turns following off for one step and `$test->http(followRedirects: false)` for the whole test; the step's setting wins. To follow fewer, use `followRedirects(true, max: 3)` on a step or `$test->http(maxRedirects: 3)`; a request that needs more fails with `too_many_redirects`.
+
 Each virtual user now keeps the cookies its responses set and sends them back, by default; `$scenario->cookies(false)` turns that off. 1.x kept none unless you called `autoHandleCookies()`, which is gone. `cookies(['locale' => 'en-GB'])` on the test, a scenario or a step sets cookies to send, and a step's `clearCookies()` drops the kept ones.
 
 `header()` replaces an earlier header of the same name in any case, so `header('accept', ...)` after `header('Accept', ...)` sends one Accept header; 1.x wrote both into the test. To send a header more than once, pass a list: `header('Accept', ['application/json', 'text/plain'])`. `host('shop.example.com')` sets the Host header.
