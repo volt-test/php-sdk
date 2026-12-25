@@ -2,6 +2,7 @@
 
 namespace VoltTest;
 
+use VoltTest\Checks\Blank;
 use VoltTest\Checks\Check;
 use VoltTest\Data\Data;
 use VoltTest\Exceptions\ConfigException;
@@ -40,11 +41,15 @@ final class Scenario
 
     private bool $teardown = false;
 
-    /** @var list<Step> */
+    /** @var list<Step|StepGroup> */
     private array $steps = [];
 
-    /** @var array<string, true> Step names already used in this scenario. */
+    /** @var array<string, true> Names already used in this scenario by steps, step groups and the steps inside them. */
     private array $stepNames = [];
+
+    // The step group whose closure is running. One at a time, so a refused group can be dropped with
+    // everything added since.
+    private ?StepGroup $openGroup = null;
 
     private ?Data $data = null;
 
@@ -71,25 +76,98 @@ final class Scenario
      *
      * Example: $scenario->step('Home')->get('https://example.com/')
      *
-     * @throws ConfigException when a step with the same name already exists in this scenario
+     * @throws ConfigException when a step or step group of this scenario already has the name, steps
+     *                         inside step groups included
      */
     public function step(string $name): Step
     {
-        if (isset($this->stepNames[$name])) {
-            throw new ConfigException($this->prefix() . sprintf(
-                "step name '%s' is already used; step names must be unique within a scenario",
-                $name
-            ));
-        }
-        $step = new Step($name);
-        $this->stepNames[$name] = true;
+        $step = $this->newStep($name);
         $this->steps[] = $step;
 
         return $step;
     }
 
     /**
+     * A new step under a name of this scenario, which the caller puts among its steps.
+     *
+     * @internal use step() or Steps::step()
+     *
+     * @throws ConfigException when the name is already used in this scenario
+     */
+    public function newStep(string $name): Step
+    {
+        $this->checkUnused('step', $name);
+        $step = new Step($name);
+        $this->stepNames[$name] = true;
+
+        return $step;
+    }
+
+    /**
+     * Adds a step group with the steps the closure creates.
+     *
+     * @internal use Steps::repeat()
+     *
+     * @param \Closure(Steps): mixed $build
+     *
+     * @throws ConfigException as Steps::repeat() describes; the steps are as before then, and also
+     *                         when the closure throws
+     */
+    public function addGroup(string $name, string $until, int $max, \Closure $build): void
+    {
+        if ($this->openGroup !== null) {
+            throw new ConfigException(
+                $this->groupPrefix($this->openGroup->getName()) . 'repeat() cannot be used inside a step group, which only holds steps'
+            );
+        }
+        if (preg_match('//u', $name) !== 1) {
+            throw new ConfigException($this->prefix() . 'repeat() name must be valid UTF-8');
+        }
+        if (Blank::is($name)) {
+            throw new ConfigException($this->prefix() . 'repeat() name is blank; pass a name for the step group');
+        }
+        $this->checkUnused('step group', $name);
+
+        try {
+            $group = new StepGroup($name, Repeat::check($until, $max));
+        } catch (ConfigException $e) {
+            throw new ConfigException($this->groupPrefix($name) . $e->getMessage(), 0, $e);
+        }
+        $steps = count($this->steps);
+        $stepNames = count($this->stepNames);
+        $this->steps[] = $group;
+        $this->stepNames[$name] = true;
+        $this->openGroup = $group;
+
+        try {
+            $build(new Steps($this, $group));
+            if ($group->steps() === []) {
+                throw new ConfigException($this->groupPrefix($name) . 'repeat() needs at least one step; add it to the Steps its closure gets');
+            }
+        } catch (\Throwable $e) {
+            // Both only grow, so this drops what was added since.
+            $this->steps = array_slice($this->steps, 0, $steps);
+            $this->stepNames = array_slice($this->stepNames, 0, $stepNames, preserve_keys: true);
+
+            throw $e;
+        } finally {
+            $this->openGroup = null;
+        }
+    }
+
+    /**
+     * Whether the closure that adds the group's steps is still running.
+     *
+     * @internal
+     */
+    public function isOpen(StepGroup $group): bool
+    {
+        return $this->openGroup === $group;
+    }
+
+    /**
      * Adds the steps the closure creates, after any earlier steps. The closure's return value is ignored.
+     * Steps::repeat() adds a step group: several steps that run again until an expression is true.
      *
      * Example: $scenario->steps(function (Steps $s) { $s->step('Home')->get('https://example.com/'); })
      *
@@ -287,9 +365,9 @@ final class Scenario
 
     /**
      * Makes this a setup scenario: one virtual user runs it once before the load starts, and the
-     * variables it extracts are readable as ${name} by every virtual user. It takes no weight, and
-     * no oncePerVu(), repeat() or forEach() step. VoltTest Cloud refuses run_once scenarios for now;
-     * run() runs them.
+     * variables it extracts are readable as ${name} by every virtual user. It takes no weight, no
+     * oncePerVu(), repeat() or forEach() step, and no step group. VoltTest Cloud refuses run_once
+     * scenarios for now; run() runs them.
      *
      * Example: $test->scenario('Seed')->runOnce()->step('Create')->post('/products')->json(['name' => 'Load test'])
      */
@@ -302,8 +380,9 @@ final class Scenario
 
     /**
      * Makes this a teardown scenario: it runs once after every virtual user has stopped, with the
-     * setup variables readable, e.g. to delete seeded data. It takes no weight, and no oncePerVu(),
-     * repeat() or forEach() step. VoltTest Cloud refuses teardown scenarios for now; run() runs them.
+     * setup variables readable, e.g. to delete seeded data. It takes no weight, no oncePerVu(),
+     * repeat() or forEach() step, and no step group. VoltTest Cloud refuses teardown scenarios for
+     * now; run() runs them.
      *
      * Example: $test->scenario('Cleanup')->teardown()->step('Delete')->delete('/products/${product_id}')
      */
@@ -427,10 +506,11 @@ final class Scenario
      * @return array<string, mixed>
      *
      * @throws ConfigException when runOnce() and teardown() are both called, a runOnce() or teardown()
-     *                         scenario has a weight, a load() or a oncePerVu(), repeat() or forEach()
-     *                         step, a scenario with load() has a weight, startAt() is set without
-     *                         load(), every step is oncePerVu(), or a forEach() sets a variable that a
-     *                         step extracts or the scenario's vars() has
+     *                         scenario has a weight, a load(), a step group or a oncePerVu(), repeat()
+     *                         or forEach() step, a step inside a step group has oncePerVu(), repeat()
+     *                         or forEach(), a scenario with load() has a weight, startAt() is set
+     *                         without load(), every step is oncePerVu(), or a forEach() sets a variable
+     *                         that a step extracts or the scenario's vars() has
      * @throws VoltTestException when a step can't be written
      */
     public function toArray(): array
@@ -447,8 +527,8 @@ final class Scenario
      * @return array<string, mixed>
      *
      * @throws ConfigException when the data file or a multipart file does not exist, or a runOnce(),
-     *                         teardown(), load(), startAt(), oncePerVu(), repeat() or forEach() rule
-     *                         is broken as toArray() describes
+     *                         teardown(), load(), startAt(), oncePerVu(), repeat(), forEach() or step
+     *                         group rule is broken as toArray() describes
      * @throws VoltTestException when a step can't be written
      */
     public function toRunArray(): array
@@ -523,7 +603,7 @@ final class Scenario
     }
 
     /**
-     * The contract's run_once, teardown, load, start_at and once_per_vu rules for one scenario.
+     * The contract's run_once, teardown, load, start_at, once_per_vu and step group rules for one scenario.
      *
      * @throws ConfigException when the scenario breaks one
      */
@@ -556,6 +636,7 @@ final class Scenario
         if ($this->steps === []) {
             return;
         }
+        $this->checkGroups($kind);
         $steps = 0;
         $repeated = 0;
         foreach ($this->leafSteps() as $name => $step) {
@@ -576,6 +657,47 @@ final class Scenario
         if ($repeated === $steps) {
             throw new ConfigException($this->prefix() . 'steps must have at least one step without once_per_vu, '
                 . 'or later iterations have nothing to run');
+        }
+    }
+
+    /**
+     * What a step group can't have or be in. Checked when the test is built, because runOnce(),
+     * teardown() and the methods of its steps can be called after it is added.
+     *
+     * @param string|null $kind as kind() returns it
+     *
+     * @throws ConfigException naming the first step group of a runOnce() or teardown() scenario, or
+     *                         the first step inside one with oncePerVu(), repeat() or forEach()
+     */
+    private function checkGroups(?string $kind): void
+    {
+        foreach ($this->steps as $group) {
+            if (! $group instanceof StepGroup) {
+                continue;
+            }
+            if ($kind !== null) {
+                throw new ConfigException($this->groupPrefix($group->getName()) . sprintf(
+                    'a step group does not apply to a %s scenario, which does not take loops yet',
+                    $kind
+                ));
+            }
+            foreach ($group->steps() as $step) {
+                $refused = match (true) {
+                    $step->isOncePerVu() => 'once_per_vu',
+                    $step->isRepeated() => 'repeat',
+                    $step->forEachVar() !== null => 'foreach',
+                    default => null,
+                };
+                if ($refused !== null) {
+                    throw new ConfigException(sprintf(
+                        "scenario '%s', step '%s': %s does not apply to a step inside step group '%s'; leave it out, or move the step out of the group",
+                        $this->name,
+                        $step->getName(),
+                        $refused,
+                        $group->getName()
+                    ));
+                }
+            }
         }
     }
 
@@ -655,21 +777,43 @@ final class Scenario
     }
 
     /**
-     * Every step that sends a request, by name, in order: the one place that walks the steps.
+     * Every step that sends a request, by name, in order, with each step group replaced by its steps:
+     * the one place that walks the steps.
      *
      * @return \Generator<string, Step>
      */
     private function leafSteps(): \Generator
     {
-        // step() adds to both in the same order.
-        $names = array_keys($this->stepNames);
-        foreach ($this->steps as $i => $step) {
-            yield (string) $names[$i] => $step;
+        foreach ($this->steps as $entry) {
+            foreach ($entry instanceof StepGroup ? $entry->steps() : [$entry] as $step) {
+                yield $step->getName() => $step;
+            }
+        }
+    }
+
+    /**
+     * @param string $what what the name is for: "step" or "step group"
+     *
+     * @throws ConfigException when a step, a step group or a step inside one has the name
+     */
+    private function checkUnused(string $what, string $name): void
+    {
+        if (isset($this->stepNames[$name])) {
+            throw new ConfigException($this->prefix() . sprintf(
+                "%s name '%s' is already used; step names must be unique within a scenario",
+                $what,
+                $name
+            ));
         }
     }
 
     private function prefix(): string
     {
         return sprintf("scenario '%s': ", $this->name);
+    }
+
+    private function groupPrefix(string $group): string
+    {
+        return sprintf("scenario '%s', step group '%s': ", $this->name, $group);
     }
 }

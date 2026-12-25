@@ -24,9 +24,6 @@ class Step
     // The JSON types a json is check takes.
     private const JSON_TYPES = ['array', 'object', 'string', 'number', 'bool', 'null'];
 
-    // The most times repeat() runs a step, as the definition format allows.
-    private const MAX_REPEAT = 1000;
-
     private string $name;
 
     private Request $request;
@@ -1369,6 +1366,9 @@ class Step
      * A step that fails, or misses a value it extracts, runs again on the next iteration. The
      * values it extracts stay set for the later iterations, which skip it.
      *
+     * In a runOnce() or teardown() scenario, or on a step inside a step group, toArray(), run() and
+     * cloud() throw.
+     *
      * Example: $scenario->step('Login')->post('/login')->json(['email' => '${email}'])->extractJson('token', 'token')->oncePerVu()
      */
     public function oncePerVu(): static
@@ -1449,8 +1449,9 @@ class Step
      * yet is "", which can't be compared with a number: check that it is there first, as the second
      * example does.
      *
-     * It can't be used with forEach(), nor in a runOnce() or teardown() scenario: toArray(), run() and
-     * cloud() throw. A later call replaces it.
+     * It can't be used with forEach(). In a runOnce() or teardown() scenario, or on a step inside a
+     * step group, toArray(), run() and cloud() throw. A later call replaces it. To repeat several
+     * steps together, use Steps::repeat().
      *
      * Example: $scenario->step('Wait for order')->get('/order')->extractJson('state', 'status')->repeat(until: 'state == "ready"', max: 20)->thinkTime('1s')
      * Example: $scenario->step('Wait for job')->get('/job')->extractJson('progress', 'progress')->repeat(until: 'progress != "" && progress >= 100', max: 20)->thinkTime('1s')
@@ -1466,11 +1467,12 @@ class Step
         if ($this->forEach !== null) {
             throw new ConfigException($this->prefix() . 'repeat() cannot be combined with forEach(); use one of them');
         }
-        $this->checkExpression('repeat() until', $until);
-        if ($max < 1 || $max > self::MAX_REPEAT) {
-            throw new ConfigException($this->prefix() . sprintf('repeat() max must be from 1 to %d, got %d', self::MAX_REPEAT, $max));
+
+        try {
+            $this->repeat = Repeat::check($until, $max);
+        } catch (ConfigException $e) {
+            throw new ConfigException($this->prefix() . $e->getMessage(), 0, $e);
         }
-        $this->repeat = ['until' => $until, 'max' => $max];
 
         return $this;
     }
@@ -1483,8 +1485,8 @@ class Step
      * found nothing sets: give the extractor required: true to fail the run then. A variable that was
      * never set, or holds anything else that is not a list, is a failed request.
      *
-     * It can't be used with repeat(), nor in a runOnce() or teardown() scenario: toArray(), run() and
-     * cloud() throw. A later call replaces it.
+     * It can't be used with repeat(). In a runOnce() or teardown() scenario, or on a step inside a
+     * step group, toArray(), run() and cloud() throw. A later call replaces it.
      *
      * Example: $scenario->step('Product')->forEach('id', in: '${ids}')->get('/products/${id}')
      *
@@ -1707,6 +1709,16 @@ class Step
         }
 
         return $array;
+    }
+
+    /**
+     * The step name, as passed to the constructor.
+     *
+     * @internal
+     */
+    public function getName(): string
+    {
+        return $this->name;
     }
 
     /**
@@ -2005,25 +2017,16 @@ class Step
     }
 
     /**
-     * The definition format's rules for an expression. The rest, such as its syntax and that it has
-     * no comment, is left to the engine.
-     *
      * @param string $what How the message names the expression, which it never repeats.
      *
-     * @throws ConfigException naming the step and $what when $expr is blank, not valid UTF-8, has a
-     *                         NUL or starts with ${
+     * @throws ConfigException naming the step and $what when Expression::check() refuses $expr
      */
     private function checkExpression(string $what, string $expr): void
     {
-        $problem = match (true) {
-            preg_match('//u', $expr) !== 1 => 'must be valid UTF-8',
-            Blank::is($expr) => 'must not be blank',
-            str_contains($expr, "\0") => 'must not contain NUL',
-            Blank::startsWith($expr, '${') => "must not start with '\${'; an expression reads a variable by its name alone, without \${...}",
-            default => null,
-        };
-        if ($problem !== null) {
-            throw new ConfigException($this->prefix() . $what . ' ' . $problem);
+        try {
+            Expression::check($what, $expr);
+        } catch (ConfigException $e) {
+            throw new ConfigException($this->prefix() . $e->getMessage(), 0, $e);
         }
     }
 

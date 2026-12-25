@@ -12,7 +12,7 @@ final readonly class CheckResult implements Failure
     /**
      * @param string $name The check's name, e.g. "status in [200]".
      * @param string $scenario The scenario of the step the check is on.
-     * @param string $step The step the check is on.
+     * @param string $step The step the check is on; for a step group's repeat_max, the group's name.
      * @param string|null $type The kind of check, e.g. "status" or "json"; null when the engine
      *                          left it out. Newer engines may add values.
      * @param string|null $onFail What a failure does: "record", "fail" or "abort"; null for a

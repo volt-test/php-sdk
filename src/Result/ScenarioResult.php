@@ -13,7 +13,8 @@ final readonly class ScenarioResult
 {
     /**
      * @param string $name The scenario's name.
-     * @param list<StepResult> $steps Every step of the scenario, including steps that never ran.
+     * @param list<StepResult> $steps Every step of the scenario, including steps that never ran and
+     *                                the steps inside step groups, but not the groups.
      * @param int $iterations The scenario's iterations that completed.
      * @param int $droppedIterations Iterations an arrival-rate load could not start because every
      *                               virtual user was busy.
