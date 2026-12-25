@@ -104,6 +104,22 @@ class CookiesHeadersTest extends TestCase
      * @param callable(array<array-key, mixed>): mixed $read
      */
     #[DataProvider('levels')]
+    public function testANonAsciiValueIsAccepted(callable $set, callable $read): void
+    {
+        [$test, $scenario, $step] = self::parts();
+        $set($test, $scenario, $step, ['city' => 'München']);
+
+        $array = $test->toArray();
+
+        $this->assertSame('2.0', $array['schema_version']);
+        $this->assertEquals((object) ['city' => 'München'], $read($array));
+    }
+
+    /**
+     * @param callable(VoltTest, Scenario, Step, array<array-key, mixed>): mixed $set
+     * @param callable(array<array-key, mixed>): mixed $read
+     */
+    #[DataProvider('levels')]
     public function testAnEmptyArrayWritesNothingAndClearsEarlierCookies(callable $set, callable $read): void
     {
         [$test, $scenario, $step] = self::parts();
@@ -154,6 +170,7 @@ class CookiesHeadersTest extends TestCase
             'a CR in the value' => [['a' => "x\ry"], "cookies() value of 'a' must not contain a line break (CR or LF) or NUL"],
             'a LF in the value' => [['a' => "x\ny"], "cookies() value of 'a' must not contain a line break (CR or LF) or NUL"],
             'a NUL in the value' => [['a' => "x\0y"], "cookies() value of 'a' must not contain a line break (CR or LF) or NUL"],
+            'invalid UTF-8 in the value' => [['a' => "\xff"], "cookies() value of 'a' must be valid UTF-8"],
         ];
     }
 
@@ -223,6 +240,7 @@ class CookiesHeadersTest extends TestCase
             'a CR' => [['session' => self::SENTINEL . "\r"]],
             'a LF' => [['session' => "\n" . self::SENTINEL]],
             'a NUL' => [['session' => self::SENTINEL . "\0"]],
+            'invalid UTF-8' => [['session' => self::SENTINEL . "\xff"]],
             'a bad name beside it' => [['session' => self::SENTINEL, 'a b' => self::SENTINEL]],
         ];
     }

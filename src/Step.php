@@ -1382,8 +1382,8 @@ class Step
      * @param array<array-key, mixed> $cookies Values by cookie name, as VoltTest::cookies() takes them.
      *
      * @throws ConfigException naming the step and the cookie, never its value, when a name is not
-     *                         a cookie name, or a value is not a string or holds a CR, LF or NUL;
-     *                         nothing is changed then
+     *                         a cookie name, or a value is not a string, is not valid UTF-8 or holds a
+     *                         CR, LF or NUL; nothing is changed then
      */
     public function cookies(#[\SensitiveParameter] array $cookies): static
     {
