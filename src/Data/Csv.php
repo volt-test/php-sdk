@@ -9,16 +9,8 @@ use VoltTest\Exceptions\ConfigException;
  *
  * Example: Csv::file('users.csv', mode: Csv::UNIQUE, header: true)
  */
-final readonly class Csv
+final readonly class Csv extends Data
 {
-    public const SEQUENTIAL = 'sequential';
-
-    public const RANDOM = 'random';
-
-    public const UNIQUE = 'unique';
-
-    private const MODES = [self::SEQUENTIAL, self::RANDOM, self::UNIQUE];
-
     private function __construct(
         private string $path,
         private string $mode,
@@ -42,12 +34,7 @@ final readonly class Csv
         if (trim($path) === '') {
             throw new ConfigException('data_config.data_source must not be blank: pass the CSV file path to Csv::file()');
         }
-        if (! in_array($mode, self::MODES, true)) {
-            throw new ConfigException(sprintf(
-                "data_config.mode must be 'sequential', 'random' or 'unique', got '%s'; use Csv::SEQUENTIAL, Csv::RANDOM or Csv::UNIQUE",
-                $mode
-            ));
-        }
+        self::checkMode($mode, 'Csv');
 
         return new self($path, $mode, $header);
     }
@@ -75,16 +62,7 @@ final readonly class Csv
      */
     public function toRunArray(string $scenarioName): array
     {
-        $resolved = realpath($this->path);
-        if ($resolved === false || ! is_file($resolved)) {
-            throw new ConfigException(sprintf(
-                "scenario '%s': data_config.data_source file not found: '%s'",
-                $scenarioName,
-                $this->path
-            ));
-        }
-
-        return $this->build($resolved);
+        return $this->build(self::resolve($this->path, $scenarioName));
     }
 
     /**

@@ -26,9 +26,9 @@ class VoltTestFromJsonTest extends TestCase
     // Contract v0.10.0 testdata/v2/valid fixtures that fromJson() reads and writes back unchanged.
     private const ROUND_TRIP = [
         'body_form', 'body_form_empty', 'body_json', 'cloud_body_base64', 'cloud_env_literal', 'cloud_multipart_content',
-        'cloud_multipart_fields', 'cloud_multipart_path', 'http_tier2', 'http_tls', 'load_lifecycle', 'load_ramping_rate', 'load_rate',
-        'minimal', 'multipart', 'once_per_vu', 'run_once', 'scenario_load', 'scenario_load_only', 'setup_teardown', 'staged',
-        'stages_empty_constant', 'templated_base', 'think_time_range', 'thresholds',
+        'cloud_multipart_fields', 'cloud_multipart_path', 'cookies_vars', 'dynamic_steps', 'http_tier2', 'http_tls',
+        'load_lifecycle', 'load_ramping_rate', 'load_rate', 'minimal', 'multipart', 'once_per_vu', 'run_once', 'scenario_load',
+        'scenario_load_only', 'setup_teardown', 'staged', 'stages_empty_constant', 'templated_base', 'think_time_range', 'thresholds',
     ];
 
     // Fixtures read and written back with the same scenarios once each string is decoded: toJson()
@@ -40,8 +40,6 @@ class VoltTestFromJsonTest extends TestCase
 
     // The rest, with the key the refusal must name.
     private const REFUSED = [
-        'cookies_vars' => "'vars'",
-        'dynamic_steps' => "'vars'",
         'full' => "'region_config'",
     ];
 
@@ -1269,9 +1267,9 @@ class VoltTestFromJsonTest extends TestCase
             'scenario not an object' => [['scenarios' => ['S']], 'scenarios[0]'],
             'scenario without name' => [['scenarios' => [['steps' => []]]], 'scenarios[0].name'],
             'float in a scenario' => [['scenarios' => [['name' => 'S', 'x' => [1, 2.5]]]], 'scenarios[0].x[1]'],
-            'body_json string' => [['scenarios' => [['name' => 'S', 'a' => ['b' => ['body_json' => 'x']]]]], "scenarios[0].a.b.body_json must be a JSON object or array, got 'x'"],
+            'body_json string' => [['scenarios' => [['name' => 'S', 'a' => ['b' => ['body_json' => 'x']]]]], "scenarios[0].a.b.body_json must be a JSON object or array, got string"],
             'body_json null' => [['scenarios' => [['name' => 'S', 'body_json' => null]]], 'scenarios[0].body_json must be a JSON object or array, got null'],
-            'body_json number' => [['scenarios' => [['name' => 'S', 'body_json' => 1]]], 'scenarios[0].body_json must be a JSON object or array, got 1'],
+            'body_json number' => [['scenarios' => [['name' => 'S', 'body_json' => 1]]], 'scenarios[0].body_json must be a JSON object or array, got int'],
         ];
     }
 

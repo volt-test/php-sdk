@@ -25,7 +25,7 @@ class VoltTest
     private const IMPORT_KEYS = [
         'schema_version', 'name', 'description', 'virtual_users', 'duration', 'ramp_up', 'stages',
         'initial_virtual_users', 'ramp_down_grace', 'stop_grace', 'http_timeout', 'http_debug', 'target',
-        'expected_statuses', 'thresholds', 'http', 'tls', 'cookies', 'load', 'scenarios',
+        'expected_statuses', 'thresholds', 'http', 'tls', 'cookies', 'vars', 'load', 'scenarios',
     ];
 
     private const IMPORT_TARGET_KEYS = ['url', 'idle_timeout', 'base_url'];
@@ -114,14 +114,13 @@ class VoltTest
      * type, and written back as read; start_at needs a load. When every load scenario has its own
      * load, the test-level load keys apply to none and each that holds a value is refused.
      *
-     * The top-level cookies object is read and checked as cookies() takes it, where {} means not
-     * set; null and a repeated top-level cookies key are refused, and its messages never repeat a
-     * value.
+     * The top-level cookies and vars objects are read and checked as cookies() and vars() take
+     * them, where {} means not set; null and a repeated top-level cookies or vars key are refused,
+     * and their messages never repeat a value.
      *
-     * Not supported yet: the vars and region_config keys, zero http_timeout or
-     * target.idle_timeout, a body_json that is not an object or array, and in scenarios any other
-     * non-integer number outside body_json. A number beyond the range of a 64-bit float, such as
-     * 1e999, is refused.
+     * Not supported yet: the region_config key, zero http_timeout or target.idle_timeout, a
+     * body_json that is not an object or array, and in scenarios any other non-integer number
+     * outside body_json. A number beyond the range of a 64-bit float, such as 1e999, is refused.
      *
      * Example: $test = VoltTest::fromJson(file_get_contents('checkout.json'));
      *
@@ -166,12 +165,18 @@ class VoltTest
         if (array_key_exists('cookies', $fields) && BodyJsonScanner::topLevelKeyCount($json, 'cookies') > 1) {
             throw new ConfigException("fromJson(): the top-level key 'cookies' appears more than once; keep one cookies object");
         }
-        // Taken out first, so the frames of the helpers below that get $fields never hold a tls key or a cookie.
+        // The definition format merges repeated vars objects key by key.
+        if (array_key_exists('vars', $fields) && BodyJsonScanner::topLevelKeyCount($json, 'vars') > 1) {
+            throw new ConfigException("fromJson(): the top-level key 'vars' appears more than once; keep one vars object");
+        }
+        // Taken out first, so the frames of the helpers below that get $fields never hold a tls key, a cookie or a var.
         $hasTls = array_key_exists('tls', $fields);
         $tls = $fields['tls'] ?? null;
         $hasCookies = array_key_exists('cookies', $fields);
         $cookies = $fields['cookies'] ?? null;
-        unset($fields['tls'], $fields['cookies']);
+        $hasVars = array_key_exists('vars', $fields);
+        $vars = $fields['vars'] ?? null;
+        unset($fields['tls'], $fields['cookies'], $fields['vars']);
 
         $version = $fields['schema_version'] ?? null;
         if ($version !== Configuration::SCHEMA_VERSION) {
@@ -226,6 +231,9 @@ class VoltTest
         }
         if ($hasCookies) {
             $test->config->setCookies(self::importCookies($cookies));
+        }
+        if ($hasVars) {
+            $test->config->setVars(self::importVars($vars));
         }
 
         if (array_key_exists('scenarios', $fields)) {
@@ -404,6 +412,29 @@ class VoltTest
     public function cookies(#[\SensitiveParameter] array $cookies): self
     {
         $this->config->setCookies(Cookies::check($cookies, 'cookies()'));
+
+        return $this;
+    }
+
+    /**
+     * Sets variables every virtual user starts with, read as ${name} in the steps. They have the
+     * lowest precedence: a CSV column or JSON key, an extracted value or a built-in of the same
+     * name wins, and a scenario's vars() of the same name replaces one. A later call replaces them
+     * all, and an empty array removes them. The values are part of the test: toArray(), toJson()
+     * and the stored cloud test hold them, so use ${env.NAME} for a secret.
+     *
+     * Example: $test->vars(['currency' => 'EUR', 'api-version' => '2'])
+     *
+     * @param array<array-key, mixed> $vars Values by name. A name is ASCII letters, digits, '_' and '-',
+     *                                      and not 'env' or 'fake'. A value is a string, written as
+     *                                      given; it may hold ${...} references, but not to another var.
+     *
+     * @throws ConfigException naming the var, never its value, when a name is not a variable name or
+     *                         is reserved, or a value is not a string; nothing is changed then
+     */
+    public function vars(#[\SensitiveParameter] array $vars): self
+    {
+        $this->config->setVars(Vars::check($vars, 'vars()'));
 
         return $this;
     }
@@ -1386,6 +1417,23 @@ class VoltTest
     }
 
     /**
+     * Reads the top-level vars object with the checks of vars(); {} is not set. Messages name the
+     * var and the value's type, never the value.
+     *
+     * @return array<string, string>
+     *
+     * @throws ConfigException when vars is not an object, or a name or value is not accepted
+     */
+    private static function importVars(#[\SensitiveParameter] mixed $vars): array
+    {
+        if (! $vars instanceof \stdClass) {
+            throw new ConfigException('fromJson(): vars must be an object of variable names to values, got ' . get_debug_type($vars));
+        }
+
+        return Vars::check(get_object_vars($vars), 'fromJson(): vars');
+    }
+
+    /**
      * @return list<ImportedScenario>
      *
      * @throws ConfigException naming the path of the first value fromJson() can't keep
@@ -1605,13 +1653,14 @@ class VoltTest
         if ($value instanceof \stdClass) {
             foreach (get_object_vars($value) as $key => $child) {
                 $childPath = $path . '.' . $key;
-                if ($key === 'body_json' && ! $child instanceof RawJson) {
+                // In a vars object body_json is a var's name, and its value is a string.
+                if ($key === 'body_json' && ! $child instanceof RawJson && ! str_ends_with($path, '.vars')) {
                     throw new ConfigException(sprintf(
                         $child instanceof \stdClass || is_array($child)
                             ? 'fromJson(): %s could not be kept exactly as written (got %s); please report this with the definition'
                             : 'fromJson(): %s must be a JSON object or array, got %s',
                         $childPath,
-                        self::describe($child)
+                        get_debug_type($child)
                     ));
                 }
                 if ($child === null) {
