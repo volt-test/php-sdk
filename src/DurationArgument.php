@@ -34,13 +34,16 @@ final class DurationArgument
     private const GO_MAX = '2562047h47m16.854775807s';
 
     /**
-     * @throws VoltTestException when the value is not a duration greater than zero
+     * @throws VoltTestException when the value is not a duration greater than zero, up to Go's longest
      */
     public static function positive(string $field, Duration|string $value): string
     {
         $value = $value instanceof Duration ? (string) $value : $value;
-        // Units hold no digits, so any non-zero digit means a part above zero.
-        if (! self::matches($value) || preg_match('/[1-9]/', $value) !== 1) {
+        $nanoseconds = self::matches($value) ? self::nanoseconds($value) : 0;
+        if ($nanoseconds === null) {
+            throw self::tooLong($field, $value);
+        }
+        if ($nanoseconds === 0) {
             throw new VoltTestException(sprintf(
                 "%s must be a positive duration like '30s' or '5m', got '%s'",
                 $field,
@@ -52,7 +55,7 @@ final class DurationArgument
     }
 
     /**
-     * @throws VoltTestException when the value is not a duration of zero or more
+     * @throws VoltTestException when the value is not a duration of zero or more, up to Go's longest
      */
     public static function nonNegative(string $field, Duration|string $value): string
     {
@@ -63,6 +66,9 @@ final class DurationArgument
                 $field,
                 $value
             ));
+        }
+        if (self::nanoseconds($value) === null) {
+            throw self::tooLong($field, $value);
         }
 
         return $value;
@@ -142,15 +148,20 @@ final class DurationArgument
         }
         $nanoseconds = self::nanoseconds($part);
         if ($nanoseconds === null) {
-            throw new VoltTestException(sprintf(
-                "%s is longer than the engine accepts (at most %s), got '%s'",
-                $field,
-                self::GO_MAX,
-                $value
-            ));
+            throw self::tooLong($field, $value);
         }
 
         return $nanoseconds;
+    }
+
+    private static function tooLong(string $field, string $value): VoltTestException
+    {
+        return new VoltTestException(sprintf(
+            "%s is longer than the engine accepts (at most %s), got '%s'",
+            $field,
+            self::GO_MAX,
+            $value
+        ));
     }
 
     private static function thinkTimeSyntax(string $field, string $value): VoltTestException

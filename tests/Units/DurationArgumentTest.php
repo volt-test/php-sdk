@@ -385,6 +385,36 @@ class DurationArgumentTest extends TestCase
         );
     }
 
+    public function testPositiveAndNonNegativeRefuseDurationsOverGoMaximum(): void
+    {
+        $this->assertSame(
+            "duration is longer than the engine accepts (at most 2562047h47m16.854775807s), got '9999999999h'",
+            $this->messageOf(static fn () => DurationArgument::positive('duration', '9999999999h'))
+        );
+        $this->assertSame(
+            "duration is longer than the engine accepts (at most 2562047h47m16.854775807s), got '9999999999h'",
+            $this->messageOf(static fn () => DurationArgument::nonNegative('duration', '9999999999h'))
+        );
+        $this->assertSame(
+            '2562047h47m16.854775807s',
+            DurationArgument::positive('duration', '2562047h47m16.854775807s')
+        );
+        $this->assertSame(
+            '2562047h47m16.854775807s',
+            DurationArgument::nonNegative('duration', '2562047h47m16.854775807s')
+        );
+    }
+
+    public function testPositiveRefusesSubNanosecondDurationThatRoundsToZero(): void
+    {
+        $this->assertSame(
+            "duration must be a positive duration like '30s' or '5m', got '0.5ns'",
+            $this->messageOf(static fn () => DurationArgument::positive('duration', '0.5ns'))
+        );
+        $this->assertSame('0.5ns', DurationArgument::nonNegative('duration', '0.5ns'));
+        $this->assertSame('1ns', DurationArgument::positive('duration', '1ns'));
+    }
+
     /**
      * @param \Closure(): mixed $call
      */
