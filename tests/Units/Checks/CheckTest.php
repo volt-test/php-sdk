@@ -26,6 +26,8 @@ class CheckTest extends TestCase
         self::assertSame('"a\\u200bb"', Check::quoteShort("a\u{200B}b"));
         self::assertSame('"a\\ufeffb"', Check::quoteShort("a\u{FEFF}b"));
         self::assertSame('"a\\x7fb"', Check::quoteShort("a\x7Fb"));
+        self::assertSame('"a\u0085b"', Check::quoteShort("a\u{0085}b"));
+        self::assertSame('"a\u009bb"', Check::quoteShort("a\u{009B}b"));
         self::assertSame('"a\\U000e0001b"', Check::quoteShort("a\u{E0001}b"));
         // A normal space, Arabic, emoji and the ellipsis truncation are unchanged.
         self::assertSame('"a b"', Check::quoteShort('a b'));
