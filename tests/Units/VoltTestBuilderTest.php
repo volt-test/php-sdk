@@ -11,6 +11,7 @@ use VoltTest\Data\Csv;
 use VoltTest\Duration;
 use VoltTest\Engine;
 use VoltTest\Exceptions\ConfigException;
+use VoltTest\Exceptions\EngineInstallException;
 use VoltTest\Exceptions\ErrorHandler;
 use VoltTest\Exceptions\VoltTestException;
 use VoltTest\Load\Load;
@@ -716,6 +717,13 @@ class VoltTestBuilderTest extends TestCase
         $imported = VoltTest::fromJson($test->toJson());
         $this->assertNull((new \ReflectionProperty(VoltTest::class, 'engine'))->getValue($imported));
         $this->assertSame($test->toJson(), $imported->toJson());
+
+        // Nor does cloud(): dispatch() is the first to look the engine up.
+        $client = $imported->cloud('vt_a');
+        $this->expectException(EngineInstallException::class);
+        $this->expectExceptionMessageMatches(self::PLATFORM_FAILURE);
+
+        $client->dispatch();
     }
 
     public function testRunWithoutEngineStillUsesPlatform(): void

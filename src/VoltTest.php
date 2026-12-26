@@ -13,6 +13,7 @@ use VoltTest\Exceptions\EngineException;
 use VoltTest\Exceptions\EngineInstallException;
 use VoltTest\Exceptions\ErrorHandler;
 use VoltTest\Exceptions\RunStoppedException;
+use VoltTest\Exceptions\UnsupportedByEngineException;
 use VoltTest\Exceptions\VoltTestException;
 use VoltTest\Load\Load;
 use VoltTest\Result\Progress;
@@ -656,7 +657,8 @@ class VoltTest
      * @throws ConfigException when the test is invalid, a tls() file path or a multipart file given
      *                         by path is not an existing file (a relative multipart path is read from
      *                         the current directory), VOLTTEST_BINARY is not an executable file, or
-     *                         the engine is missing, can't be started or can't run 2.0 definitions
+     *                         the engine is missing, can't be started or doesn't report its version in time
+     * @throws UnsupportedByEngineException when the engine can't run 2.0 definitions
      * @throws EngineException when the engine could not run the test, e.g. it refused the
      *                         definition; the message is the engine's
      * @throws RunStoppedException when a signal stopped the run, or PHP got one during it; result()
@@ -676,7 +678,9 @@ class VoltTest
     /**
      * A client that runs this test in VoltTest Cloud instead of on this machine. It holds the test
      * as it is now. Nothing is sent before CloudClient::dispatch(), which runs the engine that
-     * engine() sets, looked up as run() describes; it needs protocol_version 3 or higher.
+     * engine() sets, looked up as run() describes. dispatch() throws UnsupportedByEngineException when
+     * that engine can't run 2.0 definitions, or can't run cloud tests, which need protocol_version 3
+     * or higher.
      *
      * The API key and the env values are never part of the test: toArray(), toJson() and the
      * stored cloud test don't hold them. Everything set on the test is, including an inline

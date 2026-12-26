@@ -2,7 +2,8 @@
 
 // A stand-in for the engine binary, run as `php fake-engine.php <script file> <engine arguments>`.
 // <script file> holds JSON:
-//   version:     {"exit": int, "stdout": string} answered to --version (default: a 2.0 engine)
+//   version:     {"exit": int, "stdout": string, "stderr": string} answered to --version
+//                (default: a 2.0 engine)
 //   steps:       list of {"stdout": string} | {"stderr": string} | {"sleep_ms": int}
 //                | {"touch": path} | {"wait_signal_ms": int}, run in order
 //   exit:        the exit code of a run (default 0)
@@ -36,6 +37,7 @@ if (in_array('--version', $arguments, true)) {
         'stdout' => '{"engine_version":"2.0.0-preview.1","protocol_version":2,"supported_schema_versions":["1","2.0"]}' . "\n",
     ]);
     fwrite(STDOUT, $text($version['stdout'] ?? ''));
+    fwrite(STDERR, $text($version['stderr'] ?? ''));
     exit($int($version['exit'] ?? 0));
 }
 

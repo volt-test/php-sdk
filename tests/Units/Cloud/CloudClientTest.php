@@ -11,6 +11,7 @@ use VoltTest\Cloud\CloudRun;
 use VoltTest\Duration;
 use VoltTest\Exceptions\CloudException;
 use VoltTest\Exceptions\ConfigException;
+use VoltTest\Exceptions\UnsupportedByEngineException;
 use VoltTest\Exceptions\VoltTestException;
 use VoltTest\VoltTest;
 
@@ -152,6 +153,8 @@ class CloudClientTest extends CloudTestCase
                 $this->assertStringContainsString('/opt/volt-test (version 2.0.0-preview.1)', $e->getMessage());
                 $this->assertStringContainsString($reported, $e->getMessage());
                 $this->assertStringContainsString('protocol_version 3 or higher', $e->getMessage());
+                $this->assertSame(UnsupportedByEngineException::class, $e::class);
+                $this->assertStringEndsWith('Point VOLTTEST_BINARY or Engine::at() at one.' . self::oldestVersion(), $e->getMessage());
             }
             $this->assertFalse($manager->wasProcessStarted());
 
@@ -483,6 +486,14 @@ class CloudClientTest extends CloudTestCase
             $broken->setMockEngineVersion(0, '{"protocol_version":3,"supported_schema_versions":["2.0"]}');
             $this->assertThrowsWithoutSecrets(fn (): CloudRun => $this->secretClient($broken)->dispatch());
 
+            // An engine the version check refuses.
+            foreach (['{"protocol_version":3,"supported_schema_versions":["1"]}', '{"protocol_version":2,"supported_schema_versions":["1","2.0"]}'] as $report) {
+                $refused = $this->engine(self::fixture('receipt.json'));
+                $refused->setMockEngineVersion(0, $report);
+                $e = $this->assertThrowsWithoutSecrets(fn (): CloudRun => $this->secretClient($refused)->dispatch());
+                $this->assertSame(UnsupportedByEngineException::class, $e::class);
+            }
+
             // Thrown below ProcessManager::termSignal(), whose argument is the process.
             $this->assertThrowsWithoutSecrets(fn (): CloudRun => $this->secretClient($this->failingProcess('hasBeenSignaled'))->dispatch());
 
@@ -601,7 +612,7 @@ class CloudClientTest extends CloudTestCase
         return $definition;
     }
 
-    private function assertThrowsWithoutSecrets(\Closure $call): void
+    private function assertThrowsWithoutSecrets(\Closure $call): VoltTestException
     {
         try {
             $call();
@@ -620,7 +631,7 @@ class CloudClientTest extends CloudTestCase
             }
             $this->assertStringContainsString('SensitiveParameterValue', $arguments, 'The trace has no arguments to check');
 
-            return;
+            return $e;
         }
         $this->fail('Nothing was thrown');
     }

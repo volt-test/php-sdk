@@ -10,6 +10,7 @@ use Symfony\Component\Process\Process;
 use VoltTest\Exceptions\ConfigException;
 use VoltTest\Exceptions\EngineException;
 use VoltTest\Exceptions\RunStoppedException;
+use VoltTest\Exceptions\UnsupportedByEngineException;
 use VoltTest\Result\Progress;
 use VoltTest\Result\Result;
 
@@ -110,7 +111,8 @@ class ProcessManager
      * @param bool $histograms Whether the result holds each step's response time histogram.
      *
      * @throws ConfigException when the definition can't be encoded, or the engine is missing,
-     *                         can't be started or can't run 2.0 definitions
+     *                         can't be started or doesn't report its version in time
+     * @throws UnsupportedByEngineException when the engine can't run 2.0 definitions
      * @throws EngineException when the engine could not run the test or wrote no complete result
      * @throws RunStoppedException when a signal stopped the run (exit code 130), PHP got a stop
      *                             signal during it, or the engine had to be killed
@@ -178,7 +180,8 @@ class ProcessManager
     /**
      * Checks once per instance that the engine can run 2.0 definitions, and that it has the cloud modes.
      *
-     * @throws ConfigException when it can't, or it is missing or can't be started
+     * @throws UnsupportedByEngineException when it can't run 2.0 definitions or cloud tests
+     * @throws ConfigException when it is missing, can't be started or doesn't report its version in time
      *
      * @internal
      */
@@ -186,14 +189,14 @@ class ProcessManager
     {
         $this->checkEngineVersion();
         if ($this->protocolVersion === null || $this->protocolVersion < self::CLOUD_PROTOCOL_VERSION) {
-            throw new ConfigException(sprintf(
+            throw new UnsupportedByEngineException(self::withOldestVersion(sprintf(
                 'The engine at %s (version %s) can\'t run cloud tests: it reports %s, and cloud() needs an engine with '
                 . 'protocol_version %d or higher. Point VOLTTEST_BINARY or Engine::at() at one.',
                 $this->binaryPath,
                 $this->engineVersion,
                 $this->protocolVersion === null ? 'no protocol_version' : 'protocol_version ' . $this->protocolVersion,
                 self::CLOUD_PROTOCOL_VERSION
-            ));
+            )));
         }
     }
 
@@ -546,7 +549,8 @@ class ProcessManager
     }
 
     /**
-     * @throws ConfigException when the engine can't run 2.0 definitions
+     * @throws UnsupportedByEngineException when the engine can't run 2.0 definitions
+     * @throws ConfigException when it is missing, can't be started or doesn't report its version in time
      */
     private function checkEngineVersion(): void
     {
@@ -556,21 +560,21 @@ class ProcessManager
 
         [$exitCode, $output] = $this->readEngineVersion();
         if ($exitCode !== 0) {
-            throw new ConfigException($this->engineVersionMessage(sprintf(
+            throw new UnsupportedByEngineException(self::withOldestVersion($this->engineVersionMessage(sprintf(
                 'The engine at %s exited with code %d on --version --json (%s).',
                 $this->binaryPath,
                 $exitCode,
                 self::firstLine($output)
-            )));
+            ))));
         }
 
         $report = json_decode($output);
         if (! $report instanceof \stdClass) {
-            throw new ConfigException($this->engineVersionMessage(sprintf(
+            throw new UnsupportedByEngineException(self::withOldestVersion($this->engineVersionMessage(sprintf(
                 'The engine at %s answered --version --json with "%s", not a version report.',
                 $this->binaryPath,
                 self::firstLine($output)
-            )));
+            ))));
         }
 
         $version = $report->engine_version ?? null;
@@ -580,13 +584,13 @@ class ProcessManager
 
         $supported = $report->supported_schema_versions ?? null;
         if (! is_array($supported) || ! in_array(self::SCHEMA_VERSION, $supported, true)) {
-            throw new ConfigException($this->engineVersionMessage(sprintf(
+            throw new UnsupportedByEngineException(self::withOldestVersion($this->engineVersionMessage(sprintf(
                 'The engine at %s (version %s) supports schema versions %s, not %s.',
                 $this->binaryPath,
                 $this->engineVersion,
                 is_array($supported) ? self::firstLine(implode(', ', array_filter($supported, 'is_string'))) : 'none',
                 self::SCHEMA_VERSION
-            )));
+            ))));
         }
 
         $this->engineChecked = true;
@@ -602,6 +606,14 @@ class ProcessManager
             null => ' SDK 2.x needs the 2.0 preview engine: run `composer install` (or `composer volt-test`) '
                 . 'to download it, or point Engine::at() at a 2.0 preview binary.',
         };
+    }
+
+    /**
+     * $message with the last sentence of every UnsupportedByEngineException.
+     */
+    private static function withOldestVersion(string $message): string
+    {
+        return $message . ' The oldest engine version that works is ' . Platform::getCurrentVersion() . '.';
     }
 
     /**

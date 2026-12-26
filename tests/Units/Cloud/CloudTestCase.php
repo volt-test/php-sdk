@@ -8,6 +8,7 @@ use VoltTest\Cloud\CloudEngine;
 use VoltTest\Cloud\CloudReceipt;
 use VoltTest\Cloud\CloudRun;
 use VoltTest\Exceptions\ErrorHandler;
+use VoltTest\Platform;
 use VoltTest\ProcessManager;
 use VoltTest\VoltTest;
 
@@ -50,6 +51,18 @@ abstract class CloudTestCase extends TestCase
         self::assertNotFalse($content);
 
         return $content;
+    }
+
+    /**
+     * The end of every UnsupportedByEngineException message. The version is read from the constant,
+     * not through the accessor the message uses.
+     */
+    protected static function oldestVersion(): string
+    {
+        $pin = (new \ReflectionClassConstant(Platform::class, 'ENGINE_CURRENT_VERSION'))->getValue();
+        self::assertIsString($pin);
+
+        return ' The oldest engine version that works is ' . $pin . '.';
     }
 
     /**

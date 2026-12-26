@@ -44,6 +44,8 @@ class TestableProcessManager extends ProcessManager
 
     private string $mockEngineVersionOutput = '{"engine_version":"2.0.0-preview.1","protocol_version":2,"supported_schema_versions":["1","2.0"]}';
 
+    private string $mockEngineVersionStderr = '';
+
     private bool $fakeEngineVersion = false;
 
     private int $engineVersionReads = 0;
@@ -69,12 +71,14 @@ class TestableProcessManager extends ProcessManager
     }
 
     /**
-     * What the engine answers to `--version --json`. By default, a 2.0 preview engine.
+     * What the engine answers to `--version --json`: its exit code, stdout and stderr. By default,
+     * a 2.0 preview engine.
      */
-    public function setMockEngineVersion(int $exitCode, string $output): void
+    public function setMockEngineVersion(int $exitCode, string $output, string $stderr = ''): void
     {
         $this->mockEngineVersionExitCode = $exitCode;
         $this->mockEngineVersionOutput = $output;
+        $this->mockEngineVersionStderr = $stderr;
     }
 
     /**
@@ -222,13 +226,20 @@ class TestableProcessManager extends ProcessManager
             return parent::readEngineVersion();
         }
 
-        return [$this->mockEngineVersionExitCode, $this->mockEngineVersionOutput];
+        return [
+            $this->mockEngineVersionExitCode,
+            trim($this->mockEngineVersionOutput) !== '' ? $this->mockEngineVersionOutput : $this->mockEngineVersionStderr,
+        ];
     }
 
     protected function createProcess(array $arguments): Process
     {
         $script = [
-            'version' => ['exit' => $this->mockEngineVersionExitCode, 'stdout' => $this->mockEngineVersionOutput],
+            'version' => [
+                'exit' => $this->mockEngineVersionExitCode,
+                'stdout' => $this->mockEngineVersionOutput,
+                'stderr' => $this->mockEngineVersionStderr,
+            ],
             'steps' => $this->mockSteps ?? [['stderr' => $this->mockStderr], ['stdout' => $this->mockOutput]],
             'exit' => $this->mockExitCode,
         ] + $this->mockScript;

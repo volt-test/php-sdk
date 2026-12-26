@@ -12,6 +12,7 @@ use VoltTest\Exceptions\ConfigException;
 use VoltTest\Exceptions\EngineException;
 use VoltTest\Exceptions\RunFailedException;
 use VoltTest\Exceptions\RunStoppedException;
+use VoltTest\Exceptions\UnsupportedByEngineException;
 use VoltTest\Exceptions\VoltTestException;
 use VoltTest\Result\Result;
 
@@ -75,7 +76,10 @@ final class CloudRun
      * @throws CloudConnectionException when the cloud can't be reached
      * @throws CloudTimeoutException when the request took too long
      * @throws CloudException when the cloud refuses the request or fails
-     * @throws ConfigException when the engine is missing or can't run cloud tests
+     * @throws ConfigException when the engine is missing, can't be started or doesn't report its
+     *                         version in time
+     * @throws UnsupportedByEngineException when the engine can't run 2.0 definitions or cloud tests;
+     *                                      the run is not stopped
      * @throws RunStoppedException when a signal ended the engine first; the run is not stopped
      * @throws EngineException when the engine wrote no status
      */
@@ -109,8 +113,10 @@ final class CloudRun
      * @throws AuthenticationException when the cloud refuses the API key
      * @throws CloudConnectionException when the cloud can't be reached; the run is not stopped
      * @throws CloudException when the cloud refuses a request or fails; the run is not stopped
-     * @throws ConfigException when the timeout is not valid, or the engine is missing or can't run
-     *                         cloud tests
+     * @throws ConfigException when the timeout is not valid, or the engine is missing, can't be
+     *                         started or doesn't report its version in time
+     * @throws UnsupportedByEngineException when the engine can't run 2.0 definitions or cloud tests;
+     *                                      the run is not stopped
      * @throws EngineException when the engine ended without a complete result
      */
     public function wait(Duration|string|int $timeout = '30m'): self

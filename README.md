@@ -33,7 +33,7 @@ Accurate timing and metrics collection
 
 `cloud()` runs the same test on VoltTest Cloud's load nodes instead of on your machine.
 
-> The engine the SDK installs runs cloud tests. An engine from `VOLTTEST_BINARY` or `PATH` is used before it and needs `protocol_version` 3 or higher (`volt-test --version --json` prints it); otherwise `dispatch()` throws a `ConfigException`.
+> The engine the SDK installs runs cloud tests. An engine from `VOLTTEST_BINARY` or `PATH` is used before it and needs `protocol_version` 3 or higher (`volt-test --version --json` prints it); otherwise `dispatch()` throws an `UnsupportedByEngineException` (a `ConfigException`).
 
 ```php
 use VoltTest\Load\Load;

@@ -123,7 +123,12 @@ class Platform
         return self::getVendorDir() . '/bin';
     }
 
-    private static function getCurrentVersion(): string
+    /**
+     * The engine version the SDK installs; UnsupportedByEngineException names it as the oldest that works.
+     *
+     * @internal
+     */
+    public static function getCurrentVersion(): string
     {
         return self::ENGINE_CURRENT_VERSION;
     }
