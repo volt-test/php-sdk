@@ -4,7 +4,7 @@ namespace VoltTest;
 
 /**
  * The step group Steps::repeat() adds to a scenario: steps that run in order, again until an
- * expression is true. Its rules are checked by Scenario, which keeps the names.
+ * expression is true. Its rules are checked by ScenarioBuilder, which keeps the names.
  *
  * @internal
  */

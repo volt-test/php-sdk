@@ -6,7 +6,7 @@ use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
 use VoltTest\Exceptions\ConfigException;
 use VoltTest\Exceptions\ErrorHandler;
-use VoltTest\Scenario;
+use VoltTest\ScenarioBuilder;
 use VoltTest\Step;
 use VoltTest\ThresholdExpression;
 use VoltTest\VoltTest;
@@ -218,7 +218,7 @@ class StepThresholdsTest extends TestCase
         $all = array_values(self::REFUSED);
 
         $this->assertSame($all, VoltTest::create('T')->thresholds($all)->toArray()['thresholds']);
-        $this->assertSame($all, (new Scenario('S'))->thresholds($all)->toArray()['thresholds']);
+        $this->assertSame($all, (new ScenarioBuilder('S'))->thresholds($all)->toArray()['thresholds']);
     }
 
     /**

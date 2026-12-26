@@ -6,8 +6,8 @@ use VoltTest\Checks\Check;
 use VoltTest\Exceptions\ConfigException;
 
 /**
- * Checks vars for VoltTest::vars(), Scenario::vars() and fromJson(). No message repeats a var's
- * value.
+ * Checks vars for VoltTest::vars(), ScenarioBuilder::vars() and fromJson(). No message repeats a
+ * var's value.
  *
  * @internal
  */

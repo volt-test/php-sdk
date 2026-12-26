@@ -10,6 +10,7 @@ This lists the 1.x calls that changed in 2.0 so far; the full table comes before
 | `->extractFromCookie('session', 'PHPSESSID')` | `->extractCookie('session', 'PHPSESSID')` |
 | `->extractFromRegex('csrf', 'name="_token" value="([^"]+)"')` | `->extractRegex('csrf', 'name="_token" value="([^"]+)"')`, an RE2 pattern without `/…/` delimiters |
 | `->extractFromHtml('id', 'a.product', 'data-id')` | `->extractHtml('id', 'a.product', attribute: 'data-id')` |
+| `VoltTest\Scenario` as a type, or `new Scenario('Buyer')` | `VoltTest\ScenarioBuilder`, which `$test->scenario('Buyer')` returns |
 
 In 2.0 a failed status check fails the run unless you pass `onFail: OnFail::Record`.
 

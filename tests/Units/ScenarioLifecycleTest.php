@@ -7,7 +7,7 @@ use VoltTest\Engine;
 use VoltTest\Exceptions\ConfigException;
 use VoltTest\Exceptions\ErrorHandler;
 use VoltTest\Load\Load;
-use VoltTest\Scenario;
+use VoltTest\ScenarioBuilder;
 use VoltTest\Step;
 use VoltTest\VoltTest;
 
@@ -29,7 +29,7 @@ class ScenarioLifecycleTest extends TestCase
 
     public function testRunOnceWritesRunOnceAfterTheOtherKeys(): void
     {
-        $scenario = (new Scenario('Seed'))->thresholds(['p95 < 1s'])->runOnce();
+        $scenario = (new ScenarioBuilder('Seed'))->thresholds(['p95 < 1s'])->runOnce();
         $scenario->step('Create')->get('https://example.com/');
 
         $array = $scenario->toArray();
@@ -40,7 +40,7 @@ class ScenarioLifecycleTest extends TestCase
 
     public function testTeardownWritesTeardown(): void
     {
-        $scenario = (new Scenario('Cleanup'))->teardown();
+        $scenario = (new ScenarioBuilder('Cleanup'))->teardown();
         $scenario->step('Delete')->delete('https://example.com/items/1');
 
         $array = $scenario->toArray();
@@ -51,7 +51,7 @@ class ScenarioLifecycleTest extends TestCase
 
     public function testNeitherKeyIsWrittenWhenUnset(): void
     {
-        $scenario = new Scenario('Buyer');
+        $scenario = new ScenarioBuilder('Buyer');
         $scenario->step('Home')->get('https://example.com/');
 
         $array = $scenario->toArray();
@@ -73,7 +73,7 @@ class ScenarioLifecycleTest extends TestCase
 
     public function testTheMethodsReturnTheirObject(): void
     {
-        $scenario = new Scenario('S');
+        $scenario = new ScenarioBuilder('S');
         $step = new Step('A');
 
         $this->assertSame($scenario, $scenario->runOnce());

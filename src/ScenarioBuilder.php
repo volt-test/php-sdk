@@ -11,7 +11,10 @@ use VoltTest\Load\Constant;
 use VoltTest\Load\Load;
 use VoltTest\Load\Stages;
 
-final class Scenario
+/**
+ * The inline form of a scenario, which VoltTest::scenario() returns.
+ */
+final class ScenarioBuilder
 {
     // The keys of a scenario's load, in the definition's field order.
     private const LOAD_KEYS = [

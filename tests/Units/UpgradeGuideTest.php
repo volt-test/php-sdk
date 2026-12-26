@@ -106,6 +106,15 @@ class UpgradeGuideTest extends TestCase
         }
     }
 
+    public function testOpeningSectionNamesTheScenarioBuilder(): void
+    {
+        $this->assertStringContainsString(
+            '| `VoltTest\Scenario` as a type, or `new Scenario(\'Buyer\')`'
+                . ' | `VoltTest\ScenarioBuilder`, which `$test->scenario(\'Buyer\')` returns |',
+            self::opening()
+        );
+    }
+
     /**
      * Each 1.x TestResult getter, keyed without "()": the replacement cell as UPGRADE.md writes
      * it, the replacement as code, and what it gives for the threshold-failed sample.

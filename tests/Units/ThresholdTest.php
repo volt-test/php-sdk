@@ -8,7 +8,7 @@ use VoltTest\Duration;
 use VoltTest\Exceptions\ConfigException;
 use VoltTest\Exceptions\ErrorHandler;
 use VoltTest\Exceptions\VoltTestException;
-use VoltTest\Scenario;
+use VoltTest\ScenarioBuilder;
 use VoltTest\Step;
 use VoltTest\Threshold;
 use VoltTest\ThresholdExpression;
@@ -71,8 +71,8 @@ class ThresholdTest extends TestCase
             VoltTest::create('T')->thresholds($typed)->toArray()['thresholds']
         );
         $this->assertSame(
-            (new Scenario('S'))->thresholds($strings)->toArray()['thresholds'],
-            (new Scenario('S'))->thresholds($typed)->toArray()['thresholds']
+            (new ScenarioBuilder('S'))->thresholds($strings)->toArray()['thresholds'],
+            (new ScenarioBuilder('S'))->thresholds($typed)->toArray()['thresholds']
         );
         if (! in_array($metric, ThresholdContractTest::contractNotOnAStep(), true)) {
             $this->assertSame(
@@ -318,7 +318,7 @@ class ThresholdTest extends TestCase
         $this->assertThrows($want, static fn () => self::step()->thresholds(['p95 < 1s', $typed->abortOnFail()]));
         // The test and a scenario still take it.
         $this->assertSame([$string], VoltTest::create('T')->thresholds([$typed])->toArray()['thresholds']);
-        $this->assertSame([$string], (new Scenario('S'))->thresholds([$typed])->toArray()['thresholds']);
+        $this->assertSame([$string], (new ScenarioBuilder('S'))->thresholds([$typed])->toArray()['thresholds']);
     }
 
     /**

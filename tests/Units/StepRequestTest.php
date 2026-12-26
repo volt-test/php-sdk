@@ -10,7 +10,7 @@ use VoltTest\Exceptions\ConfigException;
 use VoltTest\Exceptions\ErrorHandler;
 use VoltTest\Exceptions\InvalidRequestValidationException;
 use VoltTest\Exceptions\VoltTestException;
-use VoltTest\Scenario;
+use VoltTest\ScenarioBuilder;
 use VoltTest\Step;
 use VoltTest\Steps;
 use VoltTest\VoltTest;
@@ -704,13 +704,13 @@ class StepRequestTest extends TestCase
         $this->assertSame('json', $this->request($step)['body_type']);
     }
 
-    // --- thinkTime() takes what Scenario::thinkTime() takes ---
+    // --- thinkTime() takes what ScenarioBuilder::thinkTime() takes ---
 
     #[DataProviderExternal(ScenarioTest::class, 'acceptedThinkTimes')]
     public function testThinkTimeAcceptsWhatAScenarioAccepts(Duration|string $value, string $written): void
     {
         $this->assertSame($written, (new Step('Home'))->get('/a')->thinkTime($value)->toArray()['think_time']);
-        $this->assertSame($written, (new Scenario('S'))->thinkTime($value)->toArray()['think_time']);
+        $this->assertSame($written, (new ScenarioBuilder('S'))->thinkTime($value)->toArray()['think_time']);
     }
 
     #[DataProviderExternal(ScenarioTest::class, 'refusedThinkTimes')]
@@ -747,7 +747,7 @@ class StepRequestTest extends TestCase
     public function testThinkTimeHasTheScenarioSignature(): void
     {
         $step = new \ReflectionMethod(Step::class, 'thinkTime');
-        $scenario = new \ReflectionMethod(Scenario::class, 'thinkTime');
+        $scenario = new \ReflectionMethod(ScenarioBuilder::class, 'thinkTime');
 
         $describe = static fn (\ReflectionMethod $m): array => array_map(
             static fn (\ReflectionParameter $p): string => $p->getName() . ':' . $p->getType(),

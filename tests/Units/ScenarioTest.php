@@ -9,18 +9,18 @@ use VoltTest\Duration;
 use VoltTest\Exceptions\ConfigException;
 use VoltTest\Exceptions\ErrorHandler;
 use VoltTest\Exceptions\VoltTestException;
-use VoltTest\Scenario;
+use VoltTest\ScenarioBuilder;
 use VoltTest\Step;
 use VoltTest\Steps;
 use VoltTest\VoltTest;
 
 class ScenarioTest extends TestCase
 {
-    private Scenario $scenario;
+    private ScenarioBuilder $scenario;
 
     protected function setUp(): void
     {
-        $this->scenario = new Scenario('Buyer', 'Test Description');
+        $this->scenario = new ScenarioBuilder('Buyer', 'Test Description');
     }
 
     protected function tearDown(): void
@@ -42,7 +42,7 @@ class ScenarioTest extends TestCase
 
     public function testDescriptionIsAlwaysWritten(): void
     {
-        $this->assertSame(['name' => 'Buyer', 'description' => '', 'steps' => []], (new Scenario('Buyer'))->toArray());
+        $this->assertSame(['name' => 'Buyer', 'description' => '', 'steps' => []], (new ScenarioBuilder('Buyer'))->toArray());
     }
 
     public function testGetName(): void
@@ -52,7 +52,7 @@ class ScenarioTest extends TestCase
 
     public function testWeightComesFromTheConstructor(): void
     {
-        $scenario = new Scenario('Buyer', '', 70);
+        $scenario = new ScenarioBuilder('Buyer', '', 70);
 
         $this->assertSame(70, $scenario->getWeight());
         $this->assertSame(['name' => 'Buyer', 'description' => '', 'weight' => 70, 'steps' => []], $scenario->toArray());
@@ -60,7 +60,7 @@ class ScenarioTest extends TestCase
 
     public function testEveryKeyInContractOrder(): void
     {
-        $scenario = (new Scenario('Buyer', 'Buys', 70))
+        $scenario = (new ScenarioBuilder('Buyer', 'Buys', 70))
             ->thresholds(['p95 < 800ms'])
             ->data(Csv::file('users.csv', mode: Csv::UNIQUE, header: false))
             ->cookies(true)
@@ -92,15 +92,20 @@ class ScenarioTest extends TestCase
         }));
     }
 
+    public function testScenarioReturnsAScenarioBuilder(): void
+    {
+        $this->assertSame('VoltTest\\ScenarioBuilder', VoltTest::create('Shop')->scenario('Buyer')::class);
+    }
+
     public function testScenarioIsFinal(): void
     {
-        $this->assertTrue((new \ReflectionClass(Scenario::class))->isFinal());
+        $this->assertTrue((new \ReflectionClass(ScenarioBuilder::class))->isFinal());
     }
 
     public function testRemovedMethodsAreGone(): void
     {
         foreach (['setWeight', 'setThinkTime', 'autoHandleCookies', 'setDataSourceConfiguration'] as $method) {
-            $this->assertFalse(method_exists(Scenario::class, $method), "Scenario::{$method}() still exists");
+            $this->assertFalse(method_exists(ScenarioBuilder::class, $method), "ScenarioBuilder::{$method}() still exists");
         }
         $this->assertFalse(class_exists('VoltTest\\DataSourceConfiguration'), 'VoltTest\\DataSourceConfiguration still exists');
     }
@@ -181,7 +186,7 @@ class ScenarioTest extends TestCase
     public function testThinkTimeRefusalIsAConfigExceptionNamingThinkTime(string $value): void
     {
         try {
-            (new Scenario('Buyer'))->thinkTime($value);
+            (new ScenarioBuilder('Buyer'))->thinkTime($value);
             $this->fail("thinkTime('{$value}') was accepted");
         } catch (ConfigException $e) {
             $this->assertStringStartsWith("scenario 'Buyer': think_time ", $e->getMessage());
@@ -277,7 +282,7 @@ class ScenarioTest extends TestCase
         string $quoted
     ): void {
         try {
-            (new Scenario('Buyer'))->thinkTime($min, $max);
+            (new ScenarioBuilder('Buyer'))->thinkTime($min, $max);
             $this->fail("thinkTime('{$min}', '{$max}') was accepted");
         } catch (ConfigException $e) {
             $this->assertSame(
@@ -306,7 +311,7 @@ class ScenarioTest extends TestCase
     public function testThinkTimeWithAShorterMaximumIsRefused(Duration|string $min, Duration|string $max, string $joined): void
     {
         try {
-            (new Scenario('Buyer'))->thinkTime($min, $max);
+            (new ScenarioBuilder('Buyer'))->thinkTime($min, $max);
             $this->fail("thinkTime('{$min}', '{$max}') was accepted");
         } catch (ConfigException $e) {
             $this->assertSame(
@@ -367,7 +372,7 @@ class ScenarioTest extends TestCase
         $this->assertSame('1s-5s', $this->scenario->thinkTime('1s', max: '5s')->toArray()['think_time']);
         $this->assertSame(
             '1s-5s',
-            (new Scenario('Buyer'))->thinkTime(max: Duration::seconds(5), thinkTime: Duration::seconds(1))->toArray()['think_time']
+            (new ScenarioBuilder('Buyer'))->thinkTime(max: Duration::seconds(5), thinkTime: Duration::seconds(1))->toArray()['think_time']
         );
     }
 

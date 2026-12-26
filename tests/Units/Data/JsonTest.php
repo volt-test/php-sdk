@@ -12,7 +12,7 @@ use VoltTest\Exceptions\ErrorHandler;
 use VoltTest\VoltTest;
 
 /**
- * Data::json(), the Data base class, and Scenario::data() with either source.
+ * Data::json(), the Data base class, and ScenarioBuilder::data() with either source.
  */
 class JsonTest extends TestCase
 {

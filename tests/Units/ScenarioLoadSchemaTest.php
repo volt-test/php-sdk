@@ -8,7 +8,7 @@ use VoltTest\Load\Load;
 use VoltTest\VoltTest;
 
 /**
- * Scenario::load() and startAt() against the contract schema copy (contract v0.11.0, in the
+ * ScenarioBuilder::load() and startAt() against the contract schema copy (contract v0.11.0, in the
  * v0.10.0 folder; a contract bump in the SDK must refresh it).
  */
 class ScenarioLoadSchemaTest extends TestCase

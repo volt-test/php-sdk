@@ -1284,7 +1284,7 @@ class Step
     }
 
     /**
-     * Sets the pause after this step, as Scenario::thinkTime() does for every step: a duration, or
+     * Sets the pause after this step, as ScenarioBuilder::thinkTime() does for every step: a duration, or
      * a range 'MIN-MAX' for a random pause between the two. A later call replaces it.
      *
      * Example: $step->thinkTime('1s-3s') or $step->thinkTime(Duration::seconds(1), Duration::seconds(3))

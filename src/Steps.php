@@ -5,8 +5,8 @@ namespace VoltTest;
 use VoltTest\Exceptions\ConfigException;
 
 /**
- * Adds steps and step groups to a scenario from inside Scenario::steps(), or steps to a step group
- * from inside repeat().
+ * Adds steps and step groups to a scenario from inside ScenarioBuilder::steps(), or steps to a
+ * step group from inside repeat().
  */
 final class Steps
 {
@@ -14,7 +14,7 @@ final class Steps
      * @internal
      */
     public function __construct(
-        private readonly Scenario $scenario,
+        private readonly ScenarioBuilder $scenario,
         private readonly ?StepGroup $group = null,
     ) {
     }
