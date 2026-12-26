@@ -6,10 +6,11 @@ use PHPUnit\Framework\TestCase;
 use VoltTest\Exceptions\ConfigException;
 use VoltTest\Exceptions\ErrorHandler;
 use VoltTest\Step;
+use VoltTest\Steps;
 use VoltTest\VoltTest;
 
 /**
- * skipIf(), onlyIf(), repeat(), forEach() and assert() against the contract schema. The schema is a
+ * skipIf(), onlyIf(), repeat(), forEach(), assert() and step groups against the contract schema. The schema is a
  * byte-for-byte copy from contract v0.11.0 (unchanged since v0.10.0, whose folder holds it); a
  * contract bump in the SDK must refresh it.
  */
@@ -68,16 +69,38 @@ class ConditionsLoopsSchemaTest extends TestCase
         $this->assertSame([], array_diff($written, array_keys($check)));
     }
 
-    public function testRepeatTakesExactlyTheMaxTheSchemaTakes(): void
+    public function testAStepGroupHasExactlyTheKeysOfTheSchemasStepGroup(): void
+    {
+        $test = VoltTest::create('T');
+        $test->scenario('S')->steps(fn (Steps $s) => $s->repeat('Poll', 'a', 2, fn (Steps $group) => $group->step('A')->get('https://example.com/')));
+
+        $array = self::decoded($test);
+
+        $this->assertSame('2.0', $array['schema_version']);
+        $group = self::dig($array, 'scenarios', 0, 'steps', 0);
+        $schema = self::dig(self::schema(), '$defs', 'StepGroup');
+        $this->assertSame(['name', 'repeat', 'steps'], array_keys($group));
+        $this->assertSame(array_keys($group), array_keys(self::dig($schema, 'properties')));
+        $this->assertSame(array_keys($group), self::dig($schema, 'required'));
+        $this->assertFalse($schema['additionalProperties'] ?? null);
+        $this->assertSame('#/$defs/Repeat', self::dig($schema, 'properties', 'repeat')['$ref'] ?? null);
+        $this->assertSame(['until', 'max'], array_keys(self::dig($group, 'repeat')));
+        $steps = self::dig($schema, 'properties', 'steps');
+        $this->assertSame(1, $steps['minItems'] ?? null);
+        $this->assertSame('#/$defs/Step', self::dig($steps, 'items', 'allOf', 0)['$ref'] ?? null);
+        $this->assertSame(['repeat', 'foreach', 'once_per_vu'], array_keys(self::dig($steps, 'items', 'allOf', 1, 'properties')), 'what a step in a group cannot have');
+        $this->assertSame(['name', 'request'], array_keys(self::dig($group, 'steps', 0)));
+    }
+
+    public function testBothRepeatMethodsTakeExactlyTheMaxTheSchemaTakes(): void
     {
         $max = self::dig(self::schema(), '$defs', 'Repeat', 'properties', 'max');
         $this->assertSame('integer', $max['type'] ?? null);
         foreach ([PHP_INT_MIN, -1000, -1, 0, 1, 2, 999, 1000, 1001, PHP_INT_MAX] as $value) {
-            $this->assertSame(
-                $value >= $max['minimum'] && $value <= $max['maximum'],
-                self::accepts(static fn () => (new Step('A'))->repeat('a', $value)),
-                "max {$value}"
-            );
+            $allowed = $value >= $max['minimum'] && $value <= $max['maximum'];
+            $this->assertSame($allowed, self::accepts(static fn () => (new Step('A'))->repeat('a', $value)), "max {$value}");
+            $group = static fn (Steps $s) => $s->repeat('Poll', 'a', $value, static fn (Steps $group) => $group->step('A'));
+            $this->assertSame($allowed, self::accepts(static fn () => VoltTest::create('T')->scenario('S')->steps($group)), "group max {$value}");
         }
     }
 

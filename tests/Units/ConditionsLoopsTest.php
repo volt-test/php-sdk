@@ -575,6 +575,17 @@ class ConditionsLoopsTest extends TestCase
         ], self::step($array, 0)['checks']);
     }
 
+    public function testAssertTakesNoNullOnFail(): void
+    {
+        $step = (new Step('A'))->get('https://example.com/');
+
+        $this->expectException(\TypeError::class);
+        $this->expectExceptionMessage('VoltTest\Step::assert(): Argument #3 ($onFail) must be of type VoltTest\OnFail, null given');
+
+        // @phpstan-ignore argument.type
+        $step->assert('status == 200', name: 'ok', onFail: null);
+    }
+
     /**
      * @return array<string, array{\Closure(Step): Step, string}>
      */

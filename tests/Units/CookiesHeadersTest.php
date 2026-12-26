@@ -11,6 +11,7 @@ use VoltTest\Exceptions\InvalidRequestValidationException;
 use VoltTest\Exceptions\VoltTestException;
 use VoltTest\Scenario;
 use VoltTest\Step;
+use VoltTest\Steps;
 use VoltTest\VoltTest;
 
 /**
@@ -422,6 +423,22 @@ class CookiesHeadersTest extends TestCase
                     $test->scenario('T')->step('B');
                 },
                 "step 'B': no request",
+            ],
+            'no request after a step with secrets in a step group' => [
+                static function (VoltTest $test) use ($secrets): void {
+                    $test->scenario('S')->cookies(['sc' => self::SENTINEL])->steps(static fn (Steps $s) => $s->repeat('G', 'a', 2, static function (Steps $group) use ($secrets): void {
+                        $secrets($group->step('A'));
+                        $group->step('B');
+                    }));
+                },
+                "step 'B': no request",
+            ],
+            'oncePerVu() in a step group' => [
+                static function (VoltTest $test) use ($secrets): void {
+                    $test->scenario('S')->cookies(['sc' => self::SENTINEL])
+                        ->steps(static fn (Steps $s) => $s->repeat('G', 'a', 2, static fn (Steps $group) => $secrets($group->step('A'))->oncePerVu()));
+                },
+                "scenario 'S', step 'A': once_per_vu does not apply to a step inside step group 'G'",
             ],
         ];
         $rows = [];

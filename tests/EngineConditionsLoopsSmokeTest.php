@@ -11,13 +11,15 @@ use VoltTest\Load\Load;
 use VoltTest\OnFail;
 use VoltTest\Pick;
 use VoltTest\Result\CheckResult;
+use VoltTest\Result\Failure;
 use VoltTest\Result\Result;
 use VoltTest\Result\StepResult;
+use VoltTest\Steps;
 use VoltTest\VoltTest;
 
 /**
  * Real runs of the engine Composer installed in vendor/bin, against a local `php -S` server that
- * logs each request's target: skipIf(), onlyIf(), repeat(), forEach() and assert().
+ * logs each request's target: skipIf(), onlyIf(), repeat(), forEach(), assert() and step groups.
  *
  * Without load(), the one virtual user runs the scenario once, so every count is exact.
  */
@@ -121,6 +123,60 @@ class EngineConditionsLoopsSmokeTest extends TestCase
         $this->assertSame(['/never', '/never', '/never'], $this->requests());
     }
 
+    public function testAGroupRunsOnceWhenUntilIsTrueAtOnce(): void
+    {
+        $result = $this->execute($this->testWithAGroup(until: 'true', max: 3));
+
+        $this->assertTrue($result->passed());
+        $this->assertSame([1, 0], self::counts($result, 'Inner A'));
+        $this->assertSame([1, 0], self::counts($result, 'Inner B'));
+        $this->assertSame([['Poll', 1, 0, 'fail']], self::repeatMax($result));
+        $this->assertSame(['/poll?call=0&ready=3', '/inner-b', '/after?state=pending'], $this->requests());
+    }
+
+    public function testAGroupRunsItsStepsInOrderUntilUntilIsTrue(): void
+    {
+        $result = $this->execute($this->testWithAGroup(until: 'state == "ready"', max: 10));
+
+        $this->assertTrue($result->passed());
+        $this->assertSame([3, 0], self::counts($result, 'Inner A'));
+        $this->assertSame([3, 0], self::counts($result, 'Inner B'));
+        $this->assertSame([1, 0], self::counts($result, 'After'));
+        $this->assertSame([['Poll', 1, 0, 'fail']], self::repeatMax($result));
+        $this->assertSame(
+            [
+                '/poll?call=0&ready=3', '/inner-b',
+                '/poll?call=1&ready=3', '/inner-b',
+                '/poll?call=2&ready=3', '/inner-b',
+                '/after?state=ready',
+            ],
+            $this->requests()
+        );
+        $steps = array_map(static fn (StepResult $step): string => $step->name, $result->scenario('S')->steps);
+        $this->assertSame(['Inner A', 'Inner B', 'After'], $steps, 'the group itself is not a step of the result');
+    }
+
+    public function testAGroupThatReachesMaxFailsTheRunButNoRequest(): void
+    {
+        $result = $this->execute($this->testWithAGroup(until: 'state == "ready"', max: 2));
+
+        $this->assertFalse($result->passed());
+        foreach (['Inner A', 'Inner B'] as $step) {
+            $this->assertSame([2, 0], self::counts($result, $step));
+            $this->assertSame(0, self::step($result, $step)->failedRequests);
+        }
+        $this->assertSame([['Poll', 0, 1, 'fail']], self::repeatMax($result));
+        $this->assertSame(
+            ['S/Poll: check "repeat_max" failed 1 of 1 (0% passed)'],
+            array_map(static fn (Failure $failure): string => $failure->describe(), $result->failures())
+        );
+        // The scenario goes on.
+        $this->assertSame(
+            ['/poll?call=0&ready=3', '/inner-b', '/poll?call=1&ready=3', '/inner-b', '/after?state=pending'],
+            $this->requests()
+        );
+    }
+
     public function testForEachRunsOncePerElementOfAnExtractedList(): void
     {
         $test = $this->test();
@@ -185,6 +241,24 @@ class EngineConditionsLoopsSmokeTest extends TestCase
         $this->assertSame([0, 1, 'fail'], self::check($result, 'wrong'));
     }
 
+    /**
+     * The group Poll with the steps Inner A, whose state is ready on its third request, and Inner B,
+     * then the step After.
+     */
+    private function testWithAGroup(string $until, int $max): VoltTest
+    {
+        $test = $this->test();
+        $test->scenario('S')->steps(function (Steps $s) use ($until, $max): void {
+            $s->repeat('Poll', $until, $max, function (Steps $group): void {
+                $group->step('Inner A')->get($this->url('/poll?call=${counter}&ready=3'))->extractJson('state', 'state');
+                $group->step('Inner B')->get($this->url('/inner-b'));
+            });
+            $s->step('After')->get($this->url('/after?state=${state}'));
+        });
+
+        return $test;
+    }
+
     private function execute(VoltTest $test): Result
     {
         $this->assertSame('2.0', $test->toArray()['schema_version']);
@@ -241,6 +315,18 @@ class EngineConditionsLoopsSmokeTest extends TestCase
         self::assertSame('assert', $checks[0]->type);
 
         return [$checks[0]->passes, $checks[0]->fails, $checks[0]->onFail];
+    }
+
+    /**
+     * The step, passes, fails and onFail of each repeat_max check.
+     *
+     * @return list<array{string, int, int, string|null}>
+     */
+    private static function repeatMax(Result $result): array
+    {
+        $checks = array_values(array_filter($result->checks, static fn (CheckResult $c): bool => $c->name === 'repeat_max'));
+
+        return array_map(static fn (CheckResult $c): array => [$c->step, $c->passes, $c->fails, $c->onFail], $checks);
     }
 
     private function test(): VoltTest
