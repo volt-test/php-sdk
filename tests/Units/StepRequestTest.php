@@ -23,7 +23,8 @@ class StepRequestTest extends TestCase
 {
     private const BASE = 'https://shop.example.com';
 
-    private const VERBS = ['get', 'post', 'put', 'patch', 'delete', 'head', 'options'];
+    private const VERBS = ['get', 'post', 'put', 'patch', 'delete', 'head', 'options'];    
+    private const SENTINEL = 'zzSENTINELheadervalue';
 
     protected function tearDown(): void
     {
@@ -907,4 +908,28 @@ class StepRequestTest extends TestCase
 
         return $request;
     }
+    
+        public function testMessagesAndTracesNeverHoldAHeaderValue(): void
+    {
+        $calls = [
+            'header string' => static fn (Step $s): Step => $s->header('X-Token', self::SENTINEL . "\n"),
+            'header list' => static fn (Step $s): Step => $s->header('X-Token', [self::SENTINEL, "bad\n"]),
+            'bearer' => static fn (Step $s): Step => $s->bearer(self::SENTINEL . "\n"),
+            'basicAuth' => static fn (Step $s): Step => $s->basicAuth(self::SENTINEL . ':user', self::SENTINEL),
+        ];
+
+        foreach ($calls as $label => $call) {
+            try {
+                $call(new Step('Login'));
+                $this->fail("$label: expected an exception");
+            } catch (ConfigException|InvalidRequestValidationException $e) {
+                $this->assertStringNotContainsString(self::SENTINEL, $e->getMessage(), $label);
+                $trace = print_r($e->getTrace(), true);
+                $this->assertStringNotContainsString(self::SENTINEL, $trace, $label);
+                $this->assertStringContainsString('SensitiveParameterValue', $trace, $label);
+            }
+        }
+    }
 }
+
+    
