@@ -23,7 +23,7 @@ class StepRequestTest extends TestCase
 {
     private const BASE = 'https://shop.example.com';
 
-    private const VERBS = ['get', 'post', 'put', 'patch', 'delete', 'head', 'options'];    
+    private const VERBS = ['get', 'post', 'put', 'patch', 'delete', 'head', 'options'];   
     private const SENTINEL = 'zzSENTINELheadervalue';
 
     protected function tearDown(): void
@@ -908,8 +908,8 @@ class StepRequestTest extends TestCase
 
         return $request;
     }
-    
-        public function testMessagesAndTracesNeverHoldAHeaderValue(): void
+
+    public function testMessagesAndTracesNeverHoldAHeaderValue(): void
     {
         $calls = [
             'header string' => static fn (Step $s): Step => $s->header('X-Token', self::SENTINEL . "\n"),
