@@ -6,7 +6,7 @@ use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
 use VoltTest\Exceptions\ConfigException;
 use VoltTest\Exceptions\ErrorHandler;
-use VoltTest\Scenario;
+use VoltTest\ScenarioBuilder;
 use VoltTest\Step;
 use VoltTest\ThresholdExpression;
 use VoltTest\VoltTest;
@@ -526,7 +526,7 @@ class ThresholdExpressionTest extends TestCase
     {
         $this->assertNull(ThresholdExpression::problem($expr));
         $this->assertSame([$expr], VoltTest::create('T')->thresholds([$expr])->toArray()['thresholds']);
-        $this->assertSame([$expr], (new Scenario('S'))->thresholds([$expr])->toArray()['thresholds']);
+        $this->assertSame([$expr], (new ScenarioBuilder('S'))->thresholds([$expr])->toArray()['thresholds']);
     }
 
     public function testFromJsonChecksTopLevelStrings(): void
@@ -598,7 +598,7 @@ class ThresholdExpressionTest extends TestCase
         try {
             match ($level) {
                 'test' => VoltTest::create('T')->thresholds($thresholds),
-                'scenario' => (new Scenario('S'))->thresholds($thresholds),
+                'scenario' => (new ScenarioBuilder('S'))->thresholds($thresholds),
                 default => (new Step('Products'))->get('https://example.com/products')->thresholds($thresholds),
             };
         } catch (ConfigException $e) {

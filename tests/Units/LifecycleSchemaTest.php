@@ -3,7 +3,7 @@
 namespace Tests\Units;
 
 use PHPUnit\Framework\TestCase;
-use VoltTest\Scenario;
+use VoltTest\ScenarioBuilder;
 use VoltTest\Step;
 
 /**
@@ -75,9 +75,9 @@ class LifecycleSchemaTest extends TestCase
         return array_diff_key($after, $before);
     }
 
-    private static function scenario(): Scenario
+    private static function scenario(): ScenarioBuilder
     {
-        $scenario = new Scenario('S');
+        $scenario = new ScenarioBuilder('S');
         $scenario->step('A')->get('https://example.com/');
 
         return $scenario;

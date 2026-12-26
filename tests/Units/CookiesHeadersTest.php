@@ -9,7 +9,7 @@ use VoltTest\Exceptions\ConfigException;
 use VoltTest\Exceptions\ErrorHandler;
 use VoltTest\Exceptions\InvalidRequestValidationException;
 use VoltTest\Exceptions\VoltTestException;
-use VoltTest\Scenario;
+use VoltTest\ScenarioBuilder;
 use VoltTest\Step;
 use VoltTest\Steps;
 use VoltTest\VoltTest;
@@ -63,28 +63,28 @@ class CookiesHeadersTest extends TestCase
     }
 
     /**
-     * @return array<string, array{callable(VoltTest, Scenario, Step, array<array-key, mixed>): mixed, callable(array<array-key, mixed>): mixed}>
+     * @return array<string, array{callable(VoltTest, ScenarioBuilder, Step, array<array-key, mixed>): mixed, callable(array<array-key, mixed>): mixed}>
      */
     public static function levels(): array
     {
         return [
             'test' => [
-                static fn (VoltTest $t, Scenario $sc, Step $st, array $c): VoltTest => $t->cookies($c),
+                static fn (VoltTest $t, ScenarioBuilder $sc, Step $st, array $c): VoltTest => $t->cookies($c),
                 static fn (array $a): mixed => $a['cookies'] ?? null,
             ],
             'scenario' => [
-                static fn (VoltTest $t, Scenario $sc, Step $st, array $c): Scenario => $sc->cookies($c),
+                static fn (VoltTest $t, ScenarioBuilder $sc, Step $st, array $c): ScenarioBuilder => $sc->cookies($c),
                 static fn (array $a): mixed => self::firstScenario($a)['cookies'] ?? null,
             ],
             'step' => [
-                static fn (VoltTest $t, Scenario $sc, Step $st, array $c): Step => $st->cookies($c),
+                static fn (VoltTest $t, ScenarioBuilder $sc, Step $st, array $c): Step => $st->cookies($c),
                 static fn (array $a): mixed => self::firstStep($a)['cookies'] ?? null,
             ],
         ];
     }
 
     /**
-     * @param callable(VoltTest, Scenario, Step, array<array-key, mixed>): mixed $set
+     * @param callable(VoltTest, ScenarioBuilder, Step, array<array-key, mixed>): mixed $set
      * @param callable(array<array-key, mixed>): mixed $read
      */
     #[DataProvider('levels')]
@@ -101,7 +101,7 @@ class CookiesHeadersTest extends TestCase
     }
 
     /**
-     * @param callable(VoltTest, Scenario, Step, array<array-key, mixed>): mixed $set
+     * @param callable(VoltTest, ScenarioBuilder, Step, array<array-key, mixed>): mixed $set
      * @param callable(array<array-key, mixed>): mixed $read
      */
     #[DataProvider('levels')]
@@ -117,7 +117,7 @@ class CookiesHeadersTest extends TestCase
     }
 
     /**
-     * @param callable(VoltTest, Scenario, Step, array<array-key, mixed>): mixed $set
+     * @param callable(VoltTest, ScenarioBuilder, Step, array<array-key, mixed>): mixed $set
      * @param callable(array<array-key, mixed>): mixed $read
      */
     #[DataProvider('levels')]
@@ -137,7 +137,7 @@ class CookiesHeadersTest extends TestCase
     }
 
     /**
-     * @param callable(VoltTest, Scenario, Step, array<array-key, mixed>): mixed $set
+     * @param callable(VoltTest, ScenarioBuilder, Step, array<array-key, mixed>): mixed $set
      * @param callable(array<array-key, mixed>): mixed $read
      */
     #[DataProvider('levels')]
@@ -212,7 +212,7 @@ class CookiesHeadersTest extends TestCase
     }
 
     /**
-     * @param callable(VoltTest, Scenario, Step, array<array-key, mixed>): mixed $set
+     * @param callable(VoltTest, ScenarioBuilder, Step, array<array-key, mixed>): mixed $set
      * @param callable(array<array-key, mixed>): mixed $read
      */
     #[DataProvider('levels')]
@@ -267,7 +267,7 @@ class CookiesHeadersTest extends TestCase
 
     public function testCookiesParametersAreSensitive(): void
     {
-        foreach ([[VoltTest::class, 'cookies'], [Scenario::class, 'cookies'], [Step::class, 'cookies']] as [$class, $method]) {
+        foreach ([[VoltTest::class, 'cookies'], [ScenarioBuilder::class, 'cookies'], [Step::class, 'cookies']] as [$class, $method]) {
             $parameter = (new \ReflectionMethod($class, $method))->getParameters()[0];
             $this->assertCount(1, $parameter->getAttributes(\SensitiveParameter::class), "{$class}::{$method}()");
         }
@@ -292,7 +292,7 @@ class CookiesHeadersTest extends TestCase
         $this->assertTrue(self::firstStep($payload)['clear_cookies']);
     }
 
-    // --- Scenario::cookies(bool) and cookies(array) ---
+    // --- ScenarioBuilder::cookies(bool) and cookies(array) ---
 
     public function testScenarioCookiesBoolAndArrayAreTwoSettings(): void
     {
@@ -692,7 +692,7 @@ class CookiesHeadersTest extends TestCase
     /**
      * A test with one scenario 'S' and its step 'A'.
      *
-     * @return array{VoltTest, Scenario, Step}
+     * @return array{VoltTest, ScenarioBuilder, Step}
      */
     private static function parts(): array
     {
