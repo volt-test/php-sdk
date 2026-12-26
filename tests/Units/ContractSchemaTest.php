@@ -17,9 +17,9 @@ use VoltTest\VoltTest;
  */
 class ContractSchemaTest extends TestCase
 {
-    private const DIRECTORY = __DIR__ . '/files/contract-v0.10.0';
+    private const FIXTURES = __DIR__ . '/files/contract-v0.10.0';
 
-    private const SCHEMA = self::DIRECTORY . '/schema/test-definition.schema.json';
+    private const SCHEMA = self::FIXTURES . '/schema/test-definition.schema.json';
 
     private static ?object $schema = null;
 
@@ -107,7 +107,7 @@ class ContractSchemaTest extends TestCase
 
     public function testAOneXStepKeyFailsTheSchema(): void
     {
-        $minimal = file_get_contents(self::DIRECTORY . '/minimal.json');
+        $minimal = file_get_contents(self::FIXTURES . '/minimal.json');
         $this->assertIsString($minimal);
 
         $definition = json_decode($minimal, false, 512, JSON_THROW_ON_ERROR);
@@ -186,8 +186,9 @@ class ContractSchemaTest extends TestCase
      */
     private static function validExamples(): array
     {
-        $files = glob(self::DIRECTORY . '/*.json');
+        $files = glob(self::FIXTURES . '/*.json');
         self::assertIsArray($files);
+        self::assertCount(30, $files);
         sort($files);
 
         $examples = [];
