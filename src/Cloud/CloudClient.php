@@ -11,6 +11,7 @@ use VoltTest\Exceptions\EngineException;
 use VoltTest\Exceptions\EngineInstallException;
 use VoltTest\Exceptions\PlanLimitException;
 use VoltTest\Exceptions\RunStoppedException;
+use VoltTest\Exceptions\UnsupportedByEngineException;
 
 /**
  * Starts cloud runs of one test; VoltTest::cloud() creates it. It holds the test as it was at that
@@ -61,8 +62,10 @@ final class CloudClient
      *
      * Example: $run = $test->cloud()->dispatch(); echo $run->dashboardUrl();
      *
-     * @throws ConfigException when the engine can't run cloud tests, or it refuses the test, e.g.
-     *                         a ${env.NAME} has no value or a file is missing
+     * @throws ConfigException when the engine is missing, can't be started or doesn't report its
+     *                         version in time, or it refuses the test, e.g. a ${env.NAME} has no
+     *                         value or a file is missing
+     * @throws UnsupportedByEngineException when the engine can't run 2.0 definitions or cloud tests
      * @throws AuthenticationException when the cloud refuses the API key
      * @throws PlanLimitException when the plan does not allow the run now
      * @throws CloudConnectionException when the cloud can't be reached

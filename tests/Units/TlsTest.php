@@ -13,6 +13,7 @@ use VoltTest\Data\Csv;
 use VoltTest\Exceptions\ConfigException;
 use VoltTest\Exceptions\ErrorHandler;
 use VoltTest\Exceptions\RunStoppedException;
+use VoltTest\Exceptions\UnsupportedByEngineException;
 use VoltTest\Exceptions\VoltTestException;
 use VoltTest\VoltTest;
 
@@ -343,13 +344,15 @@ class TlsTest extends TestCase
     }
 
     /**
-     * @return array<string, array{\Closure(): mixed}>
+     * The failing call, and the exact exception class where it matters.
+     *
+     * @return array<string, array{0: \Closure(): mixed, 1?: class-string}>
      */
     public static function failuresWithAnInlineKey(): array
     {
-        $engine = static function (VoltTest $test, string $version = TestableProcessManager::PASSED_DOCUMENT): VoltTest {
+        $engine = static function (VoltTest $test, string $version = TestableProcessManager::PASSED_DOCUMENT, int $exit = 0): VoltTest {
             $manager = new TestableProcessManager('/never/used');
-            $manager->setMockEngineVersion(0, $version);
+            $manager->setMockEngineVersion($exit, $version);
             (new \ReflectionProperty(VoltTest::class, 'processManager'))->setValue($test, $manager);
 
             return $test;
@@ -369,7 +372,22 @@ class TlsTest extends TestCase
         };
 
         return [
-            'the engine version check in execute()' => [static fn () => $engine($keyed(), '{"protocol_version":2,"supported_schema_versions":["1"]}')->run()],
+            'the engine version check in execute()' => [
+                static fn () => $engine($keyed(), '{"protocol_version":2,"supported_schema_versions":["1"]}')->run(),
+                UnsupportedByEngineException::class,
+            ],
+            'a 1.x engine, which refuses --json' => [
+                static fn () => $engine($keyed(), "flag provided but not defined: -json\n", 2)->run(),
+                UnsupportedByEngineException::class,
+            ],
+            'the engine version check in dispatch()' => [
+                static fn () => $engine($keyed(), '{"protocol_version":3,"supported_schema_versions":["1"]}')->cloud('vt_' . str_repeat('a', 32))->dispatch(),
+                UnsupportedByEngineException::class,
+            ],
+            'an engine without the cloud modes in dispatch()' => [
+                static fn () => $engine($keyed(), '{"protocol_version":2,"supported_schema_versions":["2.0"]}')->cloud('vt_' . str_repeat('a', 32))->dispatch(),
+                UnsupportedByEngineException::class,
+            ],
             'a definition run() cannot encode' => [static fn () => $engine($keyed("bad \xff"))->run()],
             'a definition toJson() cannot encode' => [static fn () => $keyed("bad \xff")->toJson()],
             'a definition cloud() cannot encode' => [static fn () => $engine($keyed("bad \xff"), '{"protocol_version":3,"supported_schema_versions":["2.0"]}')->cloud('vt_' . str_repeat('a', 32))],
@@ -418,10 +436,17 @@ class TlsTest extends TestCase
         ];
     }
 
+    /**
+     * @param class-string|null $class
+     */
     #[DataProvider('failuresWithAnInlineKey')]
-    public function testTracesOfFailuresDoNotHoldTheKey(\Closure $call): void
+    public function testTracesOfFailuresDoNotHoldTheKey(\Closure $call, ?string $class = null): void
     {
-        $this->assertThrowsWithoutTheKey($call);
+        $e = $this->assertThrowsWithoutTheKey($call);
+
+        if ($class !== null) {
+            $this->assertSame($class, $e::class);
+        }
     }
 
     #[Group('posix-signals')]

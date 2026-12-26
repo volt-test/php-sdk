@@ -30,11 +30,13 @@ class EngineLocateTest extends TestCase
 
     private const ENGINE_1 = '{"engine_version":"1.2.0","supported_schema_versions":["1"]}';
 
+    private const OLDEST = ' The oldest engine version that works is ' . self::VERSION . '.';
+
     private const PATH_FIX = ' It was found on PATH. SDK 2.x needs the 2.0 preview engine: upgrade or remove the engine on '
-        . 'PATH, or point VOLTTEST_BINARY or Engine::at() at a 2.0 preview binary.';
+        . 'PATH, or point VOLTTEST_BINARY or Engine::at() at a 2.0 preview binary.' . self::OLDEST;
 
     private const ENV_FIX = ' It is the binary VOLTTEST_BINARY names. SDK 2.x needs the 2.0 preview engine: point '
-        . 'VOLTTEST_BINARY or Engine::at() at a 2.0 preview binary, or unset VOLTTEST_BINARY.';
+        . 'VOLTTEST_BINARY or Engine::at() at a 2.0 preview binary, or unset VOLTTEST_BINARY.' . self::OLDEST;
 
     private string $tempRoot;
 

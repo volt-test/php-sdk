@@ -25,7 +25,7 @@ Each virtual user now keeps the cookies its responses set and sends them back, b
 
 Extractor errors are now `ConfigException` (a `VoltTestException`), thrown when you call the method; `InvalidJsonPathException` and `InvalidRegexException` are gone.
 
-Without `engine()`, `run()` now looks for the engine in this order: the `VOLTTEST_BINARY` environment variable, then the first `volt-test` (`volt-test.exe` on Windows) on `PATH` outside Composer's bin directory, then the engine the SDK installs in Composer's bin directory. 1.x used only the last one. An engine from `VOLTTEST_BINARY` or `PATH` that can't run 2.0 definitions fails the run with a `ConfigException` that says where it was found.
+Without `engine()`, `run()` now looks for the engine in this order: the `VOLTTEST_BINARY` environment variable, then the first `volt-test` (`volt-test.exe` on Windows) on `PATH` outside Composer's bin directory, then the engine the SDK installs in Composer's bin directory. 1.x used only the last one. An engine from `VOLTTEST_BINARY` or `PATH` that can't run 2.0 definitions fails the run with an `UnsupportedByEngineException` (a `ConfigException`) that says where it was found and names the oldest engine version that works.
 
 Engine install failures (unsupported platform, failed download, SHA-256 mismatch, a binary that can't be written) are now `EngineInstallException`, a `VoltTestException`, instead of `\RuntimeException`:
 
@@ -121,4 +121,4 @@ echo $result->status, ' ', $run->dashboardUrl();
 - The API key is no longer part of the definition, nor are the 1.x keys `cloud`, `api_key`, `cloud_timeout`, `existing_test_id` and `skip_lookup`.
 - Values for `${env.NAME}` go to `cloud(env: ['NAME' => '...'])`. They are sent with each run and never stored with the test.
 - A run stopped from the dashboard no longer throws: `wait()` returns, and the result has status `stopped` and `passed()` false. A run that aborted on a threshold has status `aborted`.
-- `cloud()` needs an engine with `protocol_version` 3 or higher. The engine the SDK installs has it; an engine from `VOLTTEST_BINARY` or `PATH`, which is used first, needs it too, or `dispatch()` throws a `ConfigException`.
+- `cloud()` needs an engine with `protocol_version` 3 or higher. The engine the SDK installs has it; an engine from `VOLTTEST_BINARY` or `PATH`, which is used first, needs it too, or `dispatch()` throws an `UnsupportedByEngineException` (a `ConfigException`).
