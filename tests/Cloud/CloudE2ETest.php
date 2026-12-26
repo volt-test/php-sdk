@@ -11,6 +11,7 @@ use VoltTest\Cloud\CloudClient;
 use VoltTest\Cloud\CloudEngine;
 use VoltTest\Cloud\CloudReceipt;
 use VoltTest\Cloud\CloudRun;
+use VoltTest\Data\Data;
 use VoltTest\Engine;
 use VoltTest\Exceptions\CloudException;
 use VoltTest\Exceptions\ConfigException;
@@ -22,6 +23,7 @@ use VoltTest\OnFail;
 use VoltTest\ProcessManager;
 use VoltTest\Result\CheckResult;
 use VoltTest\Result\Failure;
+use VoltTest\Result\Result;
 use VoltTest\Result\ScenarioResult;
 use VoltTest\Result\StepResult;
 use VoltTest\Result\ThresholdResult;
@@ -259,6 +261,108 @@ class CloudE2ETest extends TestCase
         ));
     }
 
+    public function testBuilderJsonDataFileReachesTheTarget(): void
+    {
+        $rows = [];
+        for ($i = 0; $i < 3; $i++) {
+            $rows[] = ['sku' => bin2hex(random_bytes(6)), 'qty' => random_int(1, 999)];
+        }
+        // The checks compare with these texts, never with ${sku} or ${qty}: if nothing were
+        // substituted, both sides would be the same text.
+        $items = array_map(static fn (array $row): string => $row['sku'] . '-' . $row['qty'], $rows);
+        $test = VoltTest::create(sprintf('sdk cloud-e2e builder json data %s', $this->stamp))
+            ->load(Load::constant(virtualUsers: 2, duration: '10s'))
+            ->thresholds(['error_rate < 1%', 'requests >= 2']);
+        $step = $test->scenario('Shop')->thinkTime('500ms')
+            ->data(Data::json($this->file('items.json', json_encode($rows, JSON_THROW_ON_ERROR))))
+            ->step('Get the item')->get(self::TARGET . '/get?item=${sku}-${qty}')
+            ->checkStatus(200)
+            ->checkJsonMatches('args.item', '^(' . implode('|', $items) . ')$', name: 'a row of the file', onFail: OnFail::Fail);
+        // A request carries one row, so each of these fails on the requests with the other rows.
+        foreach ($items as $i => $item) {
+            $step->checkJson('args.item', $item, name: 'row ' . ($i + 1), onFail: OnFail::Record);
+        }
+
+        $run = $this->dispatch($test->cloud(apiKey: $this->key()));
+        $result = $run->wait('15m')->result();
+
+        $sent = $this->passedStep($result, 'Shop');
+        $anyRow = $this->check($result, 'a row of the file');
+        $this->assertGreaterThan(0, $anyRow->passes, 'No request carried a row of the file');
+        $this->assertSame(0, $anyRow->fails, 'A request carried something other than a row of the file');
+        $counts = [];
+        foreach (array_keys($items) as $i) {
+            $row = $this->check($result, 'row ' . ($i + 1));
+            $this->assertGreaterThan(0, $row->passes, $row->name . ' of the file reached no request');
+            $counts[] = $row->name . ' ' . $row->passes;
+        }
+
+        self::log(sprintf(
+            'leg 8: run %s, final status completed, passed true, %d requests %d failed, %s %d/%d, requests by row: %s',
+            $run->id,
+            $sent->requests,
+            $sent->failedRequests,
+            $anyRow->name,
+            $anyRow->passes,
+            $anyRow->passes + $anyRow->fails,
+            implode(', ', $counts)
+        ));
+    }
+
+    public function testBuilderEnvValueReachesTheTargetAndIsNotStored(): void
+    {
+        $token = 'e2e-' . bin2hex(random_bytes(16));
+        $name = sprintf('sdk cloud-e2e builder env %s', $this->stamp);
+        $test = VoltTest::create($name)
+            ->load(Load::constant(virtualUsers: 2, duration: '10s'))
+            ->thresholds(['error_rate < 1%', 'requests >= 2']);
+        $test->scenario('Send')->thinkTime('500ms')->step('Post the token')->post(self::TARGET . '/post')
+            // Not in an Authorization header or a cookie: the API masks those when it returns a
+            // stored test, so a stored value would not show. It never masks a JSON body.
+            ->json(['token' => '${env.API_TOKEN}'])
+            ->checkStatus(200)
+            // The definition must not hold the token, so this has only its shape and its last 12
+            // characters, which are new in each run.
+            ->checkJsonMatches('json.token', '^e2e-[0-9a-f]{20}' . substr($token, -12) . '$', name: 'env value', onFail: OnFail::Fail);
+
+        $run = $this->dispatch($test->cloud(apiKey: $this->key(), env: ['API_TOKEN' => $token]));
+        $result = $run->wait('15m')->result();
+
+        $sent = $this->passedStep($result, 'Send');
+        $check = $this->check($result, 'env value');
+        $this->assertGreaterThan(0, $check->passes, 'No request carried the env value');
+        $this->assertSame(0, $check->fails, 'A request carried something other than the env value');
+
+        $lookup = $this->apiGet('/tests/lookup?name=' . rawurlencode($name));
+        $this->assertIsArray($lookup);
+        $tests = $lookup['tests'] ?? null;
+        $this->assertIsArray($tests);
+        $this->assertCount(1, $tests);
+        $stored = $tests[0] ?? null;
+        $this->assertIsArray($stored);
+        $this->assertSame($run->testId, $stored['id'] ?? null);
+        $config = $stored['test_config'] ?? null;
+        $this->assertIsArray($config);
+        $definition = $config['String'] ?? null;
+        $this->assertIsString($definition);
+        // The API returns a JSON body as stored, so the reference here means the value was not
+        // written in its place. assertTrue and assertFalse, since a failed string assertion prints
+        // the text.
+        $this->assertTrue(str_contains($definition, '${env.API_TOKEN}'), 'The stored test does not hold the reference as written');
+        $this->assertFalse(str_contains(json_encode($lookup, JSON_THROW_ON_ERROR), $token), 'The stored test holds the env value');
+
+        self::log(sprintf(
+            'leg 9: run %s, final status completed, passed true, %d requests %d failed, %s %d/%d, test %s holds the reference and not the value',
+            $run->id,
+            $sent->requests,
+            $sent->failedRequests,
+            $check->name,
+            $check->passes,
+            $check->passes + $check->fails,
+            $run->testId
+        ));
+    }
+
     public function testFailedThresholdReadsCompletedAndNotPassed(): void
     {
         $test = VoltTest::fromJson($this->definition('threshold', [
@@ -469,6 +573,30 @@ class CloudE2ETest extends TestCase
                 sleep(2);
             }
         }
+    }
+
+    /**
+     * Asserts that the run passed and that the first step of $scenario sent requests with none
+     * failed, and returns that step.
+     */
+    private function passedStep(Result $result, string $scenario): StepResult
+    {
+        $this->assertTrue($result->passed(), 'Failures: ' . self::describe($result->failures()));
+        $this->assertSame('completed', $result->status);
+        $step = $result->scenario($scenario)->steps[0] ?? null;
+        $this->assertNotNull($step);
+        $this->assertGreaterThan(0, $step->requests, $step->name . ' sent no request');
+        $this->assertSame(0, $step->failedRequests, $step->name . ' had failed requests');
+
+        return $step;
+    }
+
+    private function check(Result $result, string $name): CheckResult
+    {
+        $checks = array_values(array_filter($result->checks, static fn (CheckResult $check): bool => $check->name === $name));
+        $this->assertCount(1, $checks, sprintf('The result must have one check named "%s"', $name));
+
+        return $checks[0];
     }
 
     private function waitUntilRunning(CloudRun $run): void
