@@ -11,11 +11,11 @@ use VoltTest\Duration;
 use VoltTest\Exceptions\ConfigException;
 use VoltTest\Exceptions\ErrorHandler;
 use VoltTest\Load\Load;
-use VoltTest\Scenario;
+use VoltTest\ScenarioBuilder;
 use VoltTest\VoltTest;
 
 /**
- * Scenario::load() and Scenario::startAt(), and the test-level load when every load scenario has its own.
+ * ScenarioBuilder::load() and ScenarioBuilder::startAt(), and the test-level load when every load scenario has its own.
  */
 class ScenarioLoadTest extends TestCase
 {
@@ -328,7 +328,7 @@ class ScenarioLoadTest extends TestCase
      */
     public function testEveryLoadTypeWritesOnlyKeysAScenarioLoadLists(): void
     {
-        $constant = (new \ReflectionClassConstant(Scenario::class, 'LOAD_KEYS'))->getValue();
+        $constant = (new \ReflectionClassConstant(ScenarioBuilder::class, 'LOAD_KEYS'))->getValue();
         $this->assertIsArray($constant);
         $known = [];
         foreach ($constant as $key) {
@@ -355,7 +355,7 @@ class ScenarioLoadTest extends TestCase
      */
     public function testALoadKeyAScenarioLoadDoesNotListFailsLoudly(): void
     {
-        $order = new \ReflectionMethod(Scenario::class, 'inLoadKeyOrder');
+        $order = new \ReflectionMethod(ScenarioBuilder::class, 'inLoadKeyOrder');
         $this->assertSame(['type' => 'rate', 'rate' => 1], $order->invoke(null, 'rate', ['rate' => 1, 'type' => 'rate']));
 
         $this->expectException(\LogicException::class);

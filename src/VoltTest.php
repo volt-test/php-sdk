@@ -55,7 +55,7 @@ class VoltTest
         'ramping_rate' => ['time_unit', 'stages', 'preallocated_virtual_users', 'max_virtual_users'],
     ];
 
-    /** @var list<Scenario|ImportedScenario> In the order they were added; fromJson() scenarios come first. */
+    /** @var list<ScenarioBuilder|ImportedScenario> In the order they were added; fromJson() scenarios come first. */
     private array $scenarios = [];
 
     // Created by the first run(), so building a test never looks up or downloads the engine.
@@ -542,7 +542,7 @@ class VoltTest
      *
      * @throws ConfigException when the name is blank or already used, or the weight is below 1
      */
-    public function scenario(string $name, ?int $weight = null, string $description = ''): Scenario
+    public function scenario(string $name, ?int $weight = null, string $description = ''): ScenarioBuilder
     {
         if (trim($name) === '') {
             throw new ConfigException('name must not be blank: pass the scenario name to scenario()');
@@ -562,7 +562,7 @@ class VoltTest
                 $weight
             ));
         }
-        $scenario = new Scenario($name, $description, $weight);
+        $scenario = new ScenarioBuilder($name, $description, $weight);
         $this->scenarios[] = $scenario;
 
         return $scenario;
@@ -806,7 +806,7 @@ class VoltTest
     private function checkForEachVars(): void
     {
         foreach ($this->scenarios as $scenario) {
-            if (! $scenario instanceof Scenario) {
+            if (! $scenario instanceof ScenarioBuilder) {
                 continue;
             }
             foreach ($scenario->forEachVars() as $step => $var) {
@@ -833,7 +833,7 @@ class VoltTest
             return;
         }
         foreach ($this->scenarios as $scenario) {
-            $relative = $scenario instanceof Scenario ? $scenario->firstRelativeUrl() : null;
+            $relative = $scenario instanceof ScenarioBuilder ? $scenario->firstRelativeUrl() : null;
             if ($relative !== null) {
                 throw new ConfigException(sprintf(
                     "scenario '%s', step '%s': the URL '%s' is a path, so set the base URL with target() first, "
@@ -856,7 +856,7 @@ class VoltTest
     {
         $built = array_filter(
             $this->scenarios,
-            static fn (Scenario|ImportedScenario $s): bool => $s instanceof Scenario && $s->isLoad() && ! $s->hasOwnLoad()
+            static fn (ScenarioBuilder|ImportedScenario $s): bool => $s instanceof ScenarioBuilder && $s->isLoad() && ! $s->hasOwnLoad()
         );
         $unweighted = [];
         foreach ($built as $scenario) {
@@ -884,7 +884,7 @@ class VoltTest
             return;
         }
         foreach ($this->scenarios as $scenario) {
-            $load = $scenario instanceof Scenario
+            $load = $scenario instanceof ScenarioBuilder
                 ? $scenario->isLoad()
                 : ($scenario->definition()->run_once ?? null) !== true && ($scenario->definition()->teardown ?? null) !== true;
             if ($load) {
@@ -1233,13 +1233,13 @@ class VoltTest
      * Whether there is a load scenario and every one has its own load, so the test-level load
      * applies to none. Built and fromJson() scenarios both count.
      *
-     * @param list<Scenario|ImportedScenario> $scenarios
+     * @param list<ScenarioBuilder|ImportedScenario> $scenarios
      */
     private static function ownLoadOnly(array $scenarios): bool
     {
         $loadScenarios = 0;
         foreach ($scenarios as $scenario) {
-            if ($scenario instanceof Scenario) {
+            if ($scenario instanceof ScenarioBuilder) {
                 [$load, $ownLoad] = [$scenario->isLoad(), $scenario->hasOwnLoad()];
             } else {
                 $definition = $scenario->definition();

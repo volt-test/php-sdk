@@ -6,7 +6,7 @@ use VoltTest\Checks\Check;
 use VoltTest\Exceptions\ConfigException;
 
 /**
- * Checks preset cookies for VoltTest::cookies(), Scenario::cookies(), Step::cookies() and
+ * Checks preset cookies for VoltTest::cookies(), ScenarioBuilder::cookies(), Step::cookies() and
  * fromJson(). No message repeats a cookie value.
  *
  * @internal

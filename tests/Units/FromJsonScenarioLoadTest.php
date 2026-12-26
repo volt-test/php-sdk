@@ -382,7 +382,7 @@ class FromJsonScenarioLoadTest extends TestCase
     public function testFromJsonReadsTheScenarioLoadKeysTheBuilderWrites(): void
     {
         $this->assertSame(
-            (new \ReflectionClassConstant(\VoltTest\Scenario::class, 'LOAD_KEYS'))->getValue(),
+            (new \ReflectionClassConstant(\VoltTest\ScenarioBuilder::class, 'LOAD_KEYS'))->getValue(),
             (new \ReflectionClassConstant(VoltTest::class, 'SCENARIO_LOAD_KEYS'))->getValue()
         );
     }

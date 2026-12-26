@@ -7,7 +7,7 @@ use PHPUnit\Framework\TestCase;
 use Tests\Support\TestableProcessManager;
 use VoltTest\Exceptions\ConfigException;
 use VoltTest\Exceptions\ErrorHandler;
-use VoltTest\Scenario;
+use VoltTest\ScenarioBuilder;
 use VoltTest\VoltTest;
 
 /**
@@ -63,24 +63,24 @@ class VarsTest extends TestCase
     }
 
     /**
-     * @return array<string, array{callable(VoltTest, Scenario, array<array-key, mixed>): mixed, callable(array<array-key, mixed>): mixed}>
+     * @return array<string, array{callable(VoltTest, ScenarioBuilder, array<array-key, mixed>): mixed, callable(array<array-key, mixed>): mixed}>
      */
     public static function levels(): array
     {
         return [
             'test' => [
-                static fn (VoltTest $t, Scenario $s, array $vars): VoltTest => $t->vars($vars),
+                static fn (VoltTest $t, ScenarioBuilder $s, array $vars): VoltTest => $t->vars($vars),
                 static fn (array $a): mixed => $a['vars'] ?? null,
             ],
             'scenario' => [
-                static fn (VoltTest $t, Scenario $s, array $vars): Scenario => $s->vars($vars),
+                static fn (VoltTest $t, ScenarioBuilder $s, array $vars): ScenarioBuilder => $s->vars($vars),
                 static fn (array $a): mixed => self::firstScenario($a)['vars'] ?? null,
             ],
         ];
     }
 
     /**
-     * @param callable(VoltTest, Scenario, array<array-key, mixed>): mixed $set
+     * @param callable(VoltTest, ScenarioBuilder, array<array-key, mixed>): mixed $set
      * @param callable(array<array-key, mixed>): mixed $read
      */
     #[DataProvider('levels')]
@@ -97,7 +97,7 @@ class VarsTest extends TestCase
     }
 
     /**
-     * @param callable(VoltTest, Scenario, array<array-key, mixed>): mixed $set
+     * @param callable(VoltTest, ScenarioBuilder, array<array-key, mixed>): mixed $set
      * @param callable(array<array-key, mixed>): mixed $read
      */
     #[DataProvider('levels')]
@@ -118,7 +118,7 @@ class VarsTest extends TestCase
     }
 
     /**
-     * @param callable(VoltTest, Scenario, array<array-key, mixed>): mixed $set
+     * @param callable(VoltTest, ScenarioBuilder, array<array-key, mixed>): mixed $set
      * @param callable(array<array-key, mixed>): mixed $read
      */
     #[DataProvider('levels')]
@@ -135,7 +135,7 @@ class VarsTest extends TestCase
     }
 
     /**
-     * @param callable(VoltTest, Scenario, array<array-key, mixed>): mixed $set
+     * @param callable(VoltTest, ScenarioBuilder, array<array-key, mixed>): mixed $set
      * @param callable(array<array-key, mixed>): mixed $read
      */
     #[DataProvider('levels')]
@@ -212,7 +212,7 @@ class VarsTest extends TestCase
     }
 
     /**
-     * @param callable(VoltTest, Scenario, array<array-key, mixed>): mixed $set
+     * @param callable(VoltTest, ScenarioBuilder, array<array-key, mixed>): mixed $set
      * @param callable(array<array-key, mixed>): mixed $read
      */
     #[DataProvider('levels')]
@@ -306,7 +306,7 @@ class VarsTest extends TestCase
     /**
      * A test with one scenario that has a step.
      *
-     * @return array{VoltTest, Scenario}
+     * @return array{VoltTest, ScenarioBuilder}
      */
     private static function parts(): array
     {

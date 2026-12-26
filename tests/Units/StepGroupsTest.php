@@ -9,7 +9,7 @@ use VoltTest\Exceptions\ConfigException;
 use VoltTest\Exceptions\ErrorHandler;
 use VoltTest\Exceptions\VoltTestException;
 use VoltTest\OnFail;
-use VoltTest\Scenario;
+use VoltTest\ScenarioBuilder;
 use VoltTest\Step;
 use VoltTest\Steps;
 use VoltTest\VoltTest;
@@ -422,14 +422,14 @@ class StepGroupsTest extends TestCase
     }
 
     /**
-     * @return array<string, array{\Closure(Scenario): mixed, bool, string}>
+     * @return array<string, array{\Closure(ScenarioBuilder): mixed, bool, string}>
      */
     public static function setupScenarios(): array
     {
         $rows = [];
         foreach ([
-            'run_once' => static fn (Scenario $s): Scenario => $s->runOnce(),
-            'teardown' => static fn (Scenario $s): Scenario => $s->teardown(),
+            'run_once' => static fn (ScenarioBuilder $s): ScenarioBuilder => $s->runOnce(),
+            'teardown' => static fn (ScenarioBuilder $s): ScenarioBuilder => $s->teardown(),
         ] as $kind => $set) {
             foreach (['before' => true, 'after' => false] as $when => $before) {
                 $rows["{$kind}, set {$when} the group"] = [$set, $before, $kind];
@@ -440,7 +440,7 @@ class StepGroupsTest extends TestCase
     }
 
     /**
-     * @param \Closure(Scenario): mixed $set
+     * @param \Closure(ScenarioBuilder): mixed $set
      */
     #[DataProvider('setupScenarios')]
     public function testARunOnceOrTeardownScenarioTakesNoGroup(\Closure $set, bool $before, string $kind): void
@@ -666,7 +666,7 @@ class StepGroupsTest extends TestCase
     /**
      * A test whose scenario S has the steps 7 and Step, a step group Group that holds Inner, and the step Last.
      *
-     * @return array{VoltTest, Scenario}
+     * @return array{VoltTest, ScenarioBuilder}
      */
     private static function testWithAGroup(): array
     {
@@ -689,7 +689,7 @@ class StepGroupsTest extends TestCase
      *
      * @return array<string, Step> by name
      */
-    private static function addAround(Scenario $scenario, ?\Closure $inside = null): array
+    private static function addAround(ScenarioBuilder $scenario, ?\Closure $inside = null): array
     {
         $steps = ['Before' => $scenario->step('Before')->get(self::URL)];
         // Not an arrow function, which would copy $steps.
