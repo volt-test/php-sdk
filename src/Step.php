@@ -379,7 +379,7 @@ class Step
      *                                           value has a line break, or a Host header has more
      *                                           than one value
      */
-    public function header(string $name, string|array $value): self
+    public function header(string $name, #[\SensitiveParameter] string|array $value): self
     {
         $this->request->addHeader($name, $value);
 
@@ -415,7 +415,7 @@ class Step
      *
      * @throws InvalidRequestValidationException when the token has a line break
      */
-    public function bearer(string $token): self
+    public function bearer(#[\SensitiveParameter] string $token): self
     {
         $this->request->addHeader('Authorization', 'Bearer ' . $token);
 
@@ -431,7 +431,7 @@ class Step
      *
      * @throws ConfigException when either value contains ${, or the user contains ':'
      */
-    public function basicAuth(string $user, string $password): self
+    public function basicAuth(#[\SensitiveParameter] string $user, #[\SensitiveParameter] string $password): self
     {
         if (str_contains($user, '${') || str_contains($password, '${')) {
             throw new ConfigException($this->prefix() . 'basicAuth() can\'t take a ${...} value, because the SDK encodes the '

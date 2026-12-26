@@ -188,7 +188,7 @@ final class Request
      *                                           value has a line break, or a Host header has more
      *                                           than one value
      */
-    public function addHeader(string $name, string|array $value): self
+    public function addHeader(string $name, #[\SensitiveParameter] string|array $value): self
     {
         // RFC 7230 token characters; \z, as $ would also accept a trailing newline.
         if (! preg_match('/\A[a-zA-Z0-9\'`#$%&*+.^_|~!-]+\z/', $name)) {
@@ -315,7 +315,7 @@ final class Request
      *                                           a value has a CR or LF, or $name is Host and there
      *                                           is more than one value
      */
-    private function headerValues(string $name, array $values): array
+    private function headerValues(string $name, #[\SensitiveParameter] array $values): array
     {
         if ($values === []) {
             throw new InvalidRequestValidationException($this->prefix() . sprintf(
@@ -353,7 +353,7 @@ final class Request
     /**
      * @throws InvalidRequestValidationException when the value has a CR or LF
      */
-    private function checkHeaderValue(string $value): void
+    private function checkHeaderValue(#[\SensitiveParameter] string $value): void
     {
         if (preg_match('/[\r\n]/', $value)) {
             throw new InvalidRequestValidationException($this->prefix() . 'Header value cannot contain CR or LF characters');
