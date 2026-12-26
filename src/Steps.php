@@ -5,18 +5,27 @@ namespace VoltTest;
 use VoltTest\Exceptions\ConfigException;
 
 /**
- * Adds steps and step groups to a scenario from inside ScenarioBuilder::steps(), or steps to a
- * step group from inside repeat().
+ * Adds steps and step groups to a scenario from inside ScenarioBuilder::steps() or Scenario::steps(),
+ * or steps to a step group from inside repeat().
  */
 final class Steps
 {
+    // Wrapped: exception traces print this object, and the scenario holds cookies, headers and vars.
+    private readonly \SensitiveParameterValue $scenario;
+
+    private readonly ?\SensitiveParameterValue $group;
+
     /**
      * @internal
      */
     public function __construct(
-        private readonly ScenarioBuilder $scenario,
-        private readonly ?StepGroup $group = null,
+        #[\SensitiveParameter]
+        ScenarioBuilder $scenario,
+        #[\SensitiveParameter]
+        ?StepGroup $group = null,
     ) {
+        $this->scenario = new \SensitiveParameterValue($scenario);
+        $this->group = $group === null ? null : new \SensitiveParameterValue($group);
     }
 
     /**
@@ -30,11 +39,12 @@ final class Steps
     public function step(string $name): Step
     {
         $this->checkOpen();
-        if ($this->group === null) {
-            return $this->scenario->step($name);
+        $group = $this->group();
+        if ($group === null) {
+            return $this->scenario()->step($name);
         }
-        $step = $this->scenario->newStep($name);
-        $this->group->add($step);
+        $step = $this->scenario()->newStep($name);
+        $group->add($step);
 
         return $step;
     }
@@ -76,10 +86,10 @@ final class Steps
      *                         step, or this is called inside a step group. The scenario's steps are
      *                         as before then, and also when the closure throws.
      */
-    public function repeat(string $name, string $until, int $max, \Closure $steps): void
+    public function repeat(string $name, string $until, int $max, #[\SensitiveParameter] \Closure $steps): void
     {
         $this->checkOpen();
-        $this->scenario->addGroup($name, $until, $max, $steps);
+        $this->scenario()->addGroup($name, $until, $max, $steps);
     }
 
     /**
@@ -87,12 +97,29 @@ final class Steps
      */
     private function checkOpen(): void
     {
-        if ($this->group !== null && ! $this->scenario->isOpen($this->group)) {
+        $group = $this->group();
+        if ($group !== null && ! $this->scenario()->isOpen($group)) {
             throw new ConfigException(sprintf(
                 "scenario '%s', step group '%s': the closure given to repeat() has ended; add every step inside it",
-                $this->scenario->getName(),
-                $this->group->getName()
+                $this->scenario()->getName(),
+                $group->getName()
             ));
         }
+    }
+
+    private function scenario(): ScenarioBuilder
+    {
+        /** @var ScenarioBuilder $scenario */
+        $scenario = $this->scenario->getValue();
+
+        return $scenario;
+    }
+
+    private function group(): ?StepGroup
+    {
+        /** @var StepGroup|null $group */
+        $group = $this->group?->getValue();
+
+        return $group;
     }
 }
