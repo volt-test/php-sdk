@@ -23,7 +23,7 @@ class StepRequestTest extends TestCase
 {
     private const BASE = 'https://shop.example.com';
 
-    private const VERBS = ['get', 'post', 'put', 'patch', 'delete', 'head', 'options'];   
+    private const VERBS = ['get', 'post', 'put', 'patch', 'delete', 'head', 'options'];  
     private const SENTINEL = 'zzSENTINELheadervalue';
 
     protected function tearDown(): void
@@ -934,4 +934,3 @@ class StepRequestTest extends TestCase
     }
 }
 
-    
