@@ -15,6 +15,7 @@ abstract class Scenario
      * form. Runs before steps(). The default sets nothing.
      *
      * Example: $c->thinkTime('1s-3s')->weight(70);
+     * Example: $c->data(Csv::file('users.csv')) reads the users.csv next to this class file.
      */
     public function configure(ScenarioConfig $c): void
     {

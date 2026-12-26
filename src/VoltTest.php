@@ -607,7 +607,7 @@ class VoltTest
             $class = UserClass::label($scenario::class);
             // Only the name of an anonymous class has more than its label.
             $anonymous = $class !== $scenario::class;
-            $builder = new ScenarioBuilder($anonymous ? $class : UserClass::shortName($class));
+            $builder = new ScenarioBuilder($anonymous ? $class : UserClass::shortName($class), folder: UserClass::folder($scenario));
             $config = new ScenarioConfig($builder);
 
             // Called from here, not from a helper: no frame takes the object or the builder as an argument.
@@ -648,6 +648,13 @@ class VoltTest
     {
         if ($weight === null || (is_int($weight) && $weight >= 1)) {
             return $weight;
+        }
+        // A scenario as the value, so the key was meant as its name.
+        if (($weight instanceof Scenario || (is_string($weight) && class_exists($weight))) && ! class_exists($class)) {
+            throw new ConfigException(sprintf(
+                "scenarios(): '%s' is not a class, so it can't be a key; to name a scenario, call \$c->name() in its configure()",
+                UserClass::label($class)
+            ));
         }
 
         throw new ConfigException(sprintf(
@@ -786,10 +793,11 @@ class VoltTest
      *
      * @param (callable(Progress): void)|null $onProgress
      *
-     * @throws ConfigException when the test is invalid, a tls() file path or a multipart file given
-     *                         by path is not an existing file (a relative multipart path is read from
-     *                         the current directory), VOLTTEST_BINARY is not an executable file, or
-     *                         the engine is missing, can't be started or doesn't report its version in time
+     * @throws ConfigException when the test is invalid, a data file, a tls() file path or a multipart
+     *                         file given by path is not an existing file (a relative multipart path is
+     *                         read from the current directory), VOLTTEST_BINARY is not an executable
+     *                         file, or the engine is missing, can't be started or doesn't report its
+     *                         version in time
      * @throws UnsupportedByEngineException when the engine can't run 2.0 definitions
      * @throws EngineException when the engine could not run the test, e.g. it refused the
      *                         definition; the message is the engine's

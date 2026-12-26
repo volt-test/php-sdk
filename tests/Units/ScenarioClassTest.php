@@ -237,6 +237,8 @@ class ScenarioClassTest extends TestCase
         $weight = "scenarios(): the weight of 'Tests\Scenarios\BuyerScenario' must be a whole number of 1 or more, or null for none, got %s";
         $key = 'scenarios(): the key %d is neither a class name nor the next list position, %d; '
             . 'to set a weight, use class name => weight or configure(); if this is a filtered list, pass it through array_values()';
+        $name = "scenarios(): '%s' is not a class, so it can't be a key; to name a scenario, call \$c->name() in its configure()";
+        $named = "scenarios(): the weight of 'Buyer' must be a whole number of 1 or more, or null for none, got %s";
 
         return [
             'an int' => [[5], sprintf($entry, 0, 'int')],
@@ -251,6 +253,20 @@ class ScenarioClassTest extends TestCase
             'a float weight' => [[BuyerScenario::class => 1.5], sprintf($weight, 'float')],
             'a bool weight' => [[BuyerScenario::class => true], sprintf($weight, 'bool')],
             'an object as a weight' => [[BuyerScenario::class => new BuyerScenario()], sprintf($weight, 'Tests\Scenarios\BuyerScenario')],
+            'a class name as a weight' => [[BuyerScenario::class => VisitorScenario::class], sprintf($weight, 'string')],
+            'name => class name' => [['Buyer' => BuyerScenario::class], sprintf($name, 'Buyer')],
+            'name => object' => [['Buyer' => new BuyerScenario()], sprintf($name, 'Buyer')],
+            'name => class name, between good entries' => [
+                [VisitorScenario::class => 1, 'Buyer' => BuyerScenario::class, WeightedScenario::class => 2],
+                sprintf($name, 'Buyer'),
+            ],
+            'name => a class that is not a scenario' => [['Buyer' => \stdClass::class], sprintf($name, 'Buyer')],
+            'name => an object that is not a scenario' => [['Buyer' => new \stdClass()], sprintf($named, 'stdClass')],
+            'name => a string that is not a class' => [['Buyer' => 'App\Nope'], sprintf($named, 'string')],
+            'name => weight' => [
+                ['Buyer' => 70],
+                "scenarios(): class 'Buyer' was not found; pass a class name such as BuyerScenario::class, and check that Composer can load it",
+            ],
             'weight => class name' => [[70 => BuyerScenario::class, 30 => VisitorScenario::class], sprintf($key, 70, 0)],
             'weight => class name, the same weight twice: PHP keeps the last' => [[50 => VisitorScenario::class], sprintf($key, 50, 0)],
             'weight => class name, with weight 0' => [[100 => BuyerScenario::class, 0 => VisitorScenario::class], sprintf($key, 100, 0)],
@@ -603,6 +619,10 @@ class ScenarioClassTest extends TestCase
                 static fn () => self::add(self::test(), ["App\Shop@anonymous\0" . __FILE__ . ':1$0']),
                 "scenarios(): class 'App\Shop@anonymous' was not found",
             ],
+            'an anonymous class that is not loaded, as the key of a class' => [
+                static fn () => self::add(self::test(), ["App\Shop@anonymous\0" . __FILE__ . ':1$0' => BuyerScenario::class]),
+                "scenarios(): 'App\Shop@anonymous' is not a class, so it can't be a key",
+            ],
         ];
     }
 
@@ -640,6 +660,8 @@ class ScenarioClassTest extends TestCase
             'the name' => [[self::scenario(static fn (ScenarioConfig $c) => $c->name('Inline'))], "scenario name 'Inline' is already used"],
             'the weight in configure()' => [[self::scenario(static fn (ScenarioConfig $c) => $c->weight(0))], "scenario 'S': weight must be 1 or more"],
             'the weight in scenarios()' => [[BuyerScenario::class => 0], 'scenarios(): the weight of'],
+            'a name as the key of a class name' => [['Buyer' => BuyerScenario::class], "scenarios(): 'Buyer' is not a class"],
+            'a name as the key of an object' => [['Buyer' => new BuyerScenario()], "scenarios(): 'Buyer' is not a class"],
             'the class name' => [['App\Nope'], "scenarios(): class 'App\Nope' was not found"],
             'an exception of the class' => [
                 [self::scenario(steps: static fn () => throw new \DomainException('no items'))],

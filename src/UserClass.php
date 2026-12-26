@@ -5,7 +5,7 @@ namespace VoltTest;
 use VoltTest\Exceptions\ConfigException;
 
 /**
- * Creates the classes users pass by name, and names them in messages.
+ * Creates the classes users pass by name, names them in messages and finds their folder.
  *
  * @internal
  */
@@ -97,6 +97,18 @@ final class UserClass
     public static function label(string $class): string
     {
         return explode("\0", $class, 2)[0];
+    }
+
+    /**
+     * The folder of the file that declares the object's own class, not a parent or a trait of it.
+     * Null for a class without a file, such as one from eval().
+     */
+    public static function folder(#[\SensitiveParameter] object $object): ?string
+    {
+        $file = (new \ReflectionObject($object))->getFileName();
+
+        // For a class from eval(), PHP gives "<file>(<line>) : eval()'d code".
+        return $file !== false && is_file($file) ? dirname($file) : null;
     }
 
     private static function withoutNamespace(string $class): string

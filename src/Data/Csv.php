@@ -19,8 +19,8 @@ final readonly class Csv extends Data
     }
 
     /**
-     * A CSV data source. The file is only looked up when the test runs; a relative path is
-     * resolved against the current directory then.
+     * A CSV data source. The file is only looked up when the test runs. A relative path is read
+     * from the current directory then, or, in a scenario class, from the folder of the class file.
      *
      * Example: Csv::file('users.csv', mode: Csv::RANDOM, header: false)
      *
@@ -56,13 +56,15 @@ final readonly class Csv extends Data
      *
      * @internal
      *
+     * @param string|null $folder where a relative path is read from; null for the current directory
+     *
      * @return array{data_source: string, data_format: string, has_header: bool, mode: string}
      *
      * @throws ConfigException when the file does not exist
      */
-    public function toRunArray(string $scenarioName): array
+    public function toRunArray(string $scenarioName, ?string $folder = null): array
     {
-        return $this->build(self::resolve($this->path, $scenarioName));
+        return $this->build(self::resolve($this->path, $scenarioName, $folder));
     }
 
     /**

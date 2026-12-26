@@ -182,6 +182,10 @@ final class SecretBuilds
                 static fn () => self::add(new RegionScenario(self::SECRET), BuyerScenario::class),
                 "scenarios(): the weight of 'Tests\Scenarios\BuyerScenario' must be a whole number of 1 or more, or null for none, got Tests\Scenarios\RegionScenario",
             ],
+            'an object that holds a secret, passed under a name' => [
+                static fn () => self::add(new RegionScenario(self::SECRET), 'Buyer'),
+                "scenarios(): 'Buyer' is not a class, so it can't be a key; to name a scenario, call \$c->name() in its configure()",
+            ],
         ];
     }
 

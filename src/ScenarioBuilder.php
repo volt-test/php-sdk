@@ -66,9 +66,15 @@ final class ScenarioBuilder
 
     /**
      * @internal use VoltTest::scenario()
+     *
+     * @param string|null $folder where a relative data file path is read from; null for the current directory
      */
-    public function __construct(string $name, string $description = '', ?int $weight = null)
-    {
+    public function __construct(
+        string $name,
+        string $description = '',
+        ?int $weight = null,
+        private readonly ?string $folder = null,
+    ) {
         $this->name = $name;
         $this->description = $description;
         $this->weight = $weight;
@@ -575,7 +581,7 @@ final class ScenarioBuilder
      */
     public function toRunArray(): array
     {
-        $array = $this->build($this->data?->toRunArray($this->name));
+        $array = $this->build($this->data?->toRunArray($this->name, $this->folder));
         foreach ($this->leafSteps() as $name => $step) {
             foreach ($step->filePaths() as $field => $path) {
                 FileCheck::check($this->name, $name, $field, $path);

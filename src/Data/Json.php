@@ -27,9 +27,9 @@ final readonly class Json extends Data
     /**
      * @return array{data_source: string, data_format: string, mode: string}
      */
-    public function toRunArray(string $scenarioName): array
+    public function toRunArray(string $scenarioName, ?string $folder = null): array
     {
-        return $this->build(self::resolve($this->path, $scenarioName));
+        return $this->build(self::resolve($this->path, $scenarioName, $folder));
     }
 
     /**
