@@ -918,6 +918,7 @@ class StepRequestTest extends TestCase
             'basicAuth' => static fn (Step $s): Step => $s->basicAuth(self::SENTINEL . ':user', self::SENTINEL),
         ];
 
+        $previous = ini_set('zend.exception_ignore_args', '0');
         foreach ($calls as $label => $call) {
             try {
                 $call(new Step('Login'));
@@ -929,6 +930,7 @@ class StepRequestTest extends TestCase
                 $this->assertStringContainsString('SensitiveParameterValue', $trace, $label);
             }
         }
+        ini_set('zend.exception_ignore_args', (string) $previous);
     }
 }
 
