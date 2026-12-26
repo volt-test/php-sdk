@@ -277,6 +277,7 @@ class ScenarioClassFilesTest extends TestCase
             // Dots in a name are not a '..' or '.' folder.
             sprintf($notFound, '..data/users..csv') . $relative => ['data_source' => '..data/users..csv', 'data_format' => 'csv'],
             sprintf($notFound, 'data/users.') . $relative => ['data_source' => 'data/users.', 'data_format' => 'csv'],
+            sprintf($notFound, 'data/.hidden.csv') . $relative => ['data_source' => 'data/.hidden.csv', 'data_format' => 'csv'],
             // The engine reads "" as no content, and never downloads data_download_url.
             sprintf($notFound, 'empty.csv') . $relative => ['data_source' => 'empty.csv', 'data_content' => ''],
             sprintf($notFound, 'url.csv') . $relative => ['data_source' => 'url.csv', 'data_download_url' => 'https://example.com/url.csv'],

@@ -62,7 +62,11 @@ final readonly class ImportedScenario
             return;
         }
         // The engine removes '..' and a last '.' from the path as text, so it can open a file that PHP doesn't find.
-        if (preg_match('~(?:\A|[/\\\\])\.\.(?:[/\\\\]|\z)|[/\\\\]\.\z~', $path) === 1 || file_exists($path)) {
+        if (preg_match('~(?:\A|[/\\\\])\.\.(?:[/\\\\]|\z)|[/\\\\]\.\z~', $path) === 1) {
+            return;
+        }
+        // From PHP 8.6, file_exists() throws a ValueError for a path with a NUL byte.
+        if (! str_contains($path, "\0") && file_exists($path)) {
             return;
         }
 
