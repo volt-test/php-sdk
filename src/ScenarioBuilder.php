@@ -75,6 +75,45 @@ final class ScenarioBuilder
     }
 
     /**
+     * @internal use ScenarioConfig::name()
+     *
+     * @throws ConfigException when the name is blank or not valid UTF-8
+     */
+    public function rename(string $name): void
+    {
+        if (preg_match('//u', $name) !== 1) {
+            throw new ConfigException($this->prefix() . 'name() must be valid UTF-8');
+        }
+        if (trim($name) === '') {
+            throw new ConfigException($this->prefix() . 'name() must not be blank');
+        }
+        $this->name = $name;
+    }
+
+    /**
+     * @internal use ScenarioConfig::description()
+     */
+    public function describe(string $description): void
+    {
+        $this->description = $description;
+    }
+
+    /**
+     * @internal use ScenarioConfig::weight()
+     *
+     * @param int|null $weight null for no weight
+     *
+     * @throws ConfigException when the weight is below 1
+     */
+    public function weigh(?int $weight): void
+    {
+        if ($weight !== null && $weight < 1) {
+            throw new ConfigException($this->prefix() . sprintf('weight must be 1 or more, got %d; leave it out for no weight', $weight));
+        }
+        $this->weight = $weight;
+    }
+
+    /**
      * Adds a step after the earlier steps.
      *
      * Example: $scenario->step('Home')->get('https://example.com/')
@@ -116,7 +155,7 @@ final class ScenarioBuilder
      * @throws ConfigException as Steps::repeat() describes; the steps are as before then, and also
      *                         when the closure throws
      */
-    public function addGroup(string $name, string $until, int $max, \Closure $build): void
+    public function addGroup(string $name, string $until, int $max, #[\SensitiveParameter] \Closure $build): void
     {
         if ($this->openGroup !== null) {
             throw new ConfigException(
@@ -176,7 +215,7 @@ final class ScenarioBuilder
      *
      * @param \Closure(Steps): mixed $build
      */
-    public function steps(\Closure $build): self
+    public function steps(#[\SensitiveParameter] \Closure $build): self
     {
         $build(new Steps($this));
 
@@ -435,7 +474,7 @@ final class ScenarioBuilder
     }
 
     /**
-     * The scenario name, as passed to VoltTest::scenario().
+     * The scenario name, as passed to VoltTest::scenario() or set by the scenario class.
      */
     public function getName(): string
     {
@@ -618,7 +657,7 @@ final class ScenarioBuilder
         $kind = $this->kind();
         if ($kind !== null && $this->weight !== null) {
             throw new ConfigException($this->prefix() . sprintf(
-                'weight does not apply to a %s scenario, which is never picked for the load; leave the weight out of scenario()',
+                'weight does not apply to a %s scenario, which is never picked for the load; leave the weight out',
                 $kind
             ));
         }
@@ -631,7 +670,7 @@ final class ScenarioBuilder
             }
             if ($this->weight !== null) {
                 throw new ConfigException($this->prefix() . 'weight does not apply to a scenario with its own load, '
-                    . 'which is never picked by weight; leave the weight out of scenario()');
+                    . 'which is never picked by weight; leave the weight out');
             }
         } elseif ($this->startAt !== null) {
             throw new ConfigException($this->prefix() . 'start_at needs a load on this scenario; call load() too, or leave startAt() out');

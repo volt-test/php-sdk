@@ -1,0 +1,27 @@
+<?php
+
+namespace VoltTest;
+
+/**
+ * A scenario as a class: extend it, add the steps in steps(), and pass the class to
+ * VoltTest::scenarios(). It writes the same definition as the inline form, VoltTest::scenario().
+ *
+ * Example: final class BuyerScenario extends Scenario { public function steps(Steps $s): void { $s->step('Home')->get('/'); } }
+ */
+abstract class Scenario
+{
+    /**
+     * Sets the scenario's name, weight, think time, data file and the other settings of the inline
+     * form. Runs before steps(). The default sets nothing.
+     *
+     * Example: $c->thinkTime('1s-3s')->weight(70);
+     */
+    public function configure(ScenarioConfig $c): void
+    {
+    }
+
+    /**
+     * Adds the steps, as the closure given to ScenarioBuilder::steps() does.
+     */
+    abstract public function steps(Steps $s): void;
+}

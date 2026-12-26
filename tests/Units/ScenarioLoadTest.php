@@ -210,7 +210,7 @@ class ScenarioLoadTest extends TestCase
             ],
             'a weight with load' => [
                 static fn (VoltTest $t) => $t->scenario('Pool', weight: 2)->load($constant())->step('A')->get(self::URL),
-                "scenario 'Pool': weight does not apply to a scenario with its own load, which is never picked by weight; leave the weight out of scenario()",
+                "scenario 'Pool': weight does not apply to a scenario with its own load, which is never picked by weight; leave the weight out",
             ],
             'startAt without load' => [
                 static fn (VoltTest $t) => $t->scenario('Pool')->startAt('1m')->step('A')->get(self::URL),

@@ -547,13 +547,11 @@ class VoltTest
         if (trim($name) === '') {
             throw new ConfigException('name must not be blank: pass the scenario name to scenario()');
         }
-        foreach ($this->scenarios as $existing) {
-            if ($existing->getName() === $name) {
-                throw new ConfigException(sprintf(
-                    "scenario name '%s' is already used; scenario names must be unique",
-                    $name
-                ));
-            }
+        if ($this->isNameUsed($name)) {
+            throw new ConfigException(sprintf(
+                "scenario name '%s' is already used; scenario names must be unique",
+                $name
+            ));
         }
         if ($weight !== null && $weight < 1) {
             throw new ConfigException(sprintf(
@@ -566,6 +564,140 @@ class VoltTest
         $this->scenarios[] = $scenario;
 
         return $scenario;
+    }
+
+    /**
+     * Adds scenario classes after the scenarios already added. Each entry is a class name, an object,
+     * or a class name => weight. Pass an object when the constructor needs arguments; its weight
+     * comes from its configure(). To use one class twice, pass two objects that set different names:
+     * PHP keeps only the last entry when an array has the same class name twice as a key.
+     * Entries without a class name as key must be a list, with the keys 0, 1, 2 and so on: pass a
+     * filtered list through array_values().
+     *
+     * A weight given here wins over the one configure() sets, and null removes that one. The rules of
+     * scenario() apply to the names and weights. When this throws, none of its scenarios is added.
+     *
+     * Example: $test->scenarios([BuyerScenario::class => 70, VisitorScenario::class => 30])
+     * Example: $test->scenarios([new BuyerScenario('de'), VisitorScenario::class])
+     *
+     * @param array<int|class-string<Scenario>, class-string<Scenario>|Scenario|int|null> $items
+     *
+     * @throws ConfigException when an entry is not one of these, an integer key is not the next list
+     *                         position, a class can't be created from its name, a weight is below 1,
+     *                         a scenario name is already used, or configure() or steps() sets
+     *                         something that is not accepted
+     */
+    public function scenarios(#[\SensitiveParameter] array $items): self
+    {
+        $added = [];
+        $entry = 0;
+        $position = 0;
+        foreach ($items as $key => $item) {
+            // Otherwise weight => class name would be read as a list, and its weights lost.
+            if (is_int($key) && $key !== $position++) {
+                throw new ConfigException(sprintf(
+                    'scenarios(): the key %d is neither a class name nor the next list position, %d; '
+                        . 'to set a weight, use class name => weight or configure(); if this is a filtered list, pass it through array_values()',
+                    $key,
+                    $position - 1
+                ));
+            }
+            $weight = is_string($key) ? self::itemWeight($key, $item) : null;
+            $scenario = self::itemScenario(is_string($key) ? $key : $item, $entry++);
+            $class = UserClass::label($scenario::class);
+            // Only the name of an anonymous class has more than its label.
+            $anonymous = $class !== $scenario::class;
+            $builder = new ScenarioBuilder($anonymous ? $class : UserClass::shortName($class));
+            $config = new ScenarioConfig($builder);
+
+            // Called from here, not from a helper: no frame takes the object or the builder as an argument.
+            try {
+                $scenario->configure($config);
+            } finally {
+                $config->close();
+            }
+            if (is_string($key)) {
+                $builder->weigh($weight);
+            }
+            $name = $builder->getName();
+            if ($anonymous && $name === $class) {
+                throw new ConfigException('scenarios(): an anonymous class has no name of its own; set one with $c->name() in configure()');
+            }
+            if ($this->isNameUsed($name, $added)) {
+                throw new ConfigException(sprintf(
+                    "scenario name '%s' is already used; scenario names must be unique. "
+                        . 'It is the name of %s; set another with $c->name() in configure()',
+                    $name,
+                    $class
+                ));
+            }
+            $scenario->steps(new Steps($builder));
+            $added[] = $builder;
+        }
+        array_push($this->scenarios, ...$added);
+
+        return $this;
+    }
+
+    /**
+     * The weight of a class name => weight entry of scenarios().
+     *
+     * @throws ConfigException when it is neither null nor a whole number of 1 or more
+     */
+    private static function itemWeight(string $class, #[\SensitiveParameter] mixed $weight): ?int
+    {
+        if ($weight === null || (is_int($weight) && $weight >= 1)) {
+            return $weight;
+        }
+
+        throw new ConfigException(sprintf(
+            "scenarios(): the weight of '%s' must be a whole number of 1 or more, or null for none, got %s",
+            UserClass::label($class),
+            is_int($weight) ? $weight : get_debug_type($weight)
+        ));
+    }
+
+    /**
+     * The scenario object of an entry of scenarios(), created when the entry is a class name.
+     *
+     * @param int $entry the entry's position, from 0
+     *
+     * @throws ConfigException when the entry is not a scenario class or object, or the class can't
+     *                         be created from its name
+     */
+    private static function itemScenario(#[\SensitiveParameter] mixed $item, int $entry): Scenario
+    {
+        if (is_string($item)) {
+            return UserClass::create($item, Scenario::class, 'scenarios()');
+        }
+        if (! is_object($item)) {
+            throw new ConfigException(sprintf(
+                'scenarios() entry %d must be a class name, an object or a class name => weight, got %s',
+                $entry,
+                get_debug_type($item)
+            ));
+        }
+        if (! $item instanceof Scenario) {
+            throw new ConfigException(sprintf('scenarios(): %s must extend %s', UserClass::label($item::class), Scenario::class));
+        }
+
+        return $item;
+    }
+
+    /**
+     * Whether a scenario of the test, or one of $added, has the name.
+     *
+     * @param list<ScenarioBuilder> $added
+     */
+    private function isNameUsed(string $name, #[\SensitiveParameter] array $added = []): bool
+    {
+        foreach ([...$this->scenarios, ...$added] as $scenario) {
+            if ($scenario->getName() === $name) {
+                return true;
+            }
+        }
+
+        return false;
     }
 
     /**
@@ -799,7 +931,7 @@ class VoltTest
     }
 
     /**
-     * Checks only scenarios added with scenario(); fromJson() scenarios are kept as written.
+     * Checks only scenarios added with scenario() or scenarios(); fromJson() scenarios are kept as written.
      *
      * @throws ConfigException when a forEach() sets a variable that vars() has
      */
@@ -823,7 +955,7 @@ class VoltTest
     }
 
     /**
-     * Checks only scenarios added with scenario(); fromJson() scenarios are kept as written.
+     * Checks only scenarios added with scenario() or scenarios(); fromJson() scenarios are kept as written.
      *
      * @throws ConfigException when a step URL is a path and target() was not called
      */
@@ -847,8 +979,8 @@ class VoltTest
     }
 
     /**
-     * Counts only load scenarios added with scenario(); fromJson() scenarios are kept as written,
-     * and runOnce(), teardown() and own load() scenarios take no weight.
+     * Counts only load scenarios added with scenario() or scenarios(); fromJson() scenarios are kept
+     * as written, and runOnce(), teardown() and own load() scenarios take no weight.
      *
      * @throws ConfigException when some scenarios have a weight and others don't
      */
