@@ -4,6 +4,7 @@ namespace Tests\Units;
 
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
+use VoltTest\ProcessManager;
 use VoltTest\TestableProcessManager;
 
 class ProcessManagerTest extends TestCase
@@ -194,5 +195,29 @@ EOT;
 
         $this->assertEquals('some output', $output);
         $this->assertStringNotContainsString('Error:', $printed);
+    }
+
+    public function testBinaryPathWithSpaceIsStarted(): void
+    {
+        if (PHP_OS_FAMILY === 'Windows') {
+            $this->markTestSkipped('The stand-in binary is a shell script.');
+        }
+
+        $directory = sys_get_temp_dir() . '/volt test ' . uniqid();
+        $binary = $directory . '/engine';
+        mkdir($directory);
+        file_put_contents($binary, "#!/bin/sh\ncat > /dev/null\necho started\n");
+        chmod($binary, 0755);
+
+        try {
+            ob_start();
+            $output = (new ProcessManager($binary))->execute(['test' => true], false);
+            ob_end_clean();
+
+            $this->assertEquals("started\n", $output);
+        } finally {
+            unlink($binary);
+            rmdir($directory);
+        }
     }
 }
