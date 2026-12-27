@@ -37,12 +37,7 @@ final class FileCheck
             $field,
             $problem,
             $path,
-            self::isAbsolute($path) ? '' : '; a relative path is read from the current directory'
+            Paths::isAbsolute($path) ? '' : '; a relative path is read from the current directory'
         ));
-    }
-
-    private static function isAbsolute(string $path): bool
-    {
-        return str_starts_with($path, '/') || str_starts_with($path, '\\') || preg_match('/\A[A-Za-z]:[\\\\\/]/', $path) === 1;
     }
 }

@@ -3,6 +3,7 @@
 namespace VoltTest\Data;
 
 use VoltTest\Exceptions\ConfigException;
+use VoltTest\Paths;
 
 /**
  * Test data for a scenario: a CSV or JSON file whose columns or keys the steps read as ${name}.
@@ -22,8 +23,9 @@ abstract readonly class Data
     /**
      * A JSON data source: a file with an array of objects, one per row, whose keys name the
      * variables. Each value is a string, a number, a boolean or null; the engine refuses a file
-     * with a nested object or array. The file is only looked up when the test runs; a relative
-     * path is resolved against the current directory then.
+     * with a nested object or array. The file is only looked up when the test runs. A relative path
+     * is read from the current directory then, or, in a scenario class, from the folder of the class
+     * file.
      *
      * A null, or a key only other rows have, reaches the steps as an empty string and still wins
      * over a var of the same name. For a fallback, write ${name|default:"..."} in the step.
@@ -58,11 +60,13 @@ abstract readonly class Data
      *
      * @internal
      *
+     * @param string|null $folder where a relative path is read from; null for the current directory
+     *
      * @return array{data_source: string, data_format: string, has_header?: bool, mode: string}
      *
      * @throws ConfigException when the file does not exist
      */
-    abstract public function toRunArray(string $scenarioName): array;
+    abstract public function toRunArray(string $scenarioName, ?string $folder = null): array;
 
     /**
      * @internal
@@ -89,16 +93,22 @@ abstract readonly class Data
      *
      * @internal
      *
+     * @param string|null $folder the folder of the scenario class; null for the current directory
+     *
      * @throws ConfigException naming the scenario when $path is not an existing file
      */
-    protected static function resolve(string $path, string $scenarioName): string
+    protected static function resolve(string $path, string $scenarioName, ?string $folder): string
     {
-        $resolved = realpath($path);
+        // realpath() throws a ValueError for a path with a NUL byte.
+        $resolved = str_contains($path, "\0") ? false : realpath(Paths::in($folder, $path));
         if ($resolved === false || ! is_file($resolved)) {
             throw new ConfigException(sprintf(
-                "scenario '%s': data_config.data_source file not found: '%s'",
+                "scenario '%s': data_config.data_source file not found: '%s'%s",
                 $scenarioName,
-                $path
+                str_replace("\0", '\0', $path),
+                $folder === null || Paths::isAbsolute($path)
+                    ? ''
+                    : sprintf("; a relative path in a class is read from the folder of its file, '%s'", $folder)
             ));
         }
 

@@ -33,15 +33,49 @@ final readonly class ImportedScenario
     }
 
     /**
-     * Checks that each multipart file given by path exists, in every step, steps inside step
-     * groups included. A value that is not a non-blank path without a line break or NUL is left
-     * to the engine, which reports it with its path in the definition.
+     * Checks that the data file exists, and each multipart file given by path, in every step, steps
+     * inside step groups included. A multipart value that is not a non-blank path without a line
+     * break or NUL is left to the engine, which reports it with its path in the definition.
      *
-     * @throws ConfigException naming the scenario, step and form field of the first missing file
+     * @throws ConfigException naming the scenario, and the step and form field of a multipart file, of
+     *                         the first missing file
      */
     public function checkFiles(): void
     {
+        $this->checkDataFile($this->definition->data_config ?? null);
         $this->checkStepFiles($this->definition->steps ?? null);
+    }
+
+    /**
+     * Leaves a data_config with data_content to the engine, which then never opens data_source, and a
+     * data_source that is missing, blank or not a string.
+     *
+     * @throws ConfigException when the data file does not exist
+     */
+    private function checkDataFile(#[\SensitiveParameter] mixed $config): void
+    {
+        if (! $config instanceof \stdClass || ($config->data_content ?? '') !== '') {
+            return;
+        }
+        $path = $config->data_source ?? null;
+        if (! is_string($path) || Blank::is($path)) {
+            return;
+        }
+        // The engine removes '..' and a last '.' from the path as text, so it can open a file that PHP doesn't find.
+        if (preg_match('~(?:\A|[/\\\\])\.\.(?:[/\\\\]|\z)|[/\\\\]\.\z~', $path) === 1) {
+            return;
+        }
+        // From PHP 8.6, file_exists() throws a ValueError for a path with a NUL byte.
+        if (! str_contains($path, "\0") && file_exists($path)) {
+            return;
+        }
+
+        throw new ConfigException(sprintf(
+            "scenario '%s': data_config.data_source file not found: '%s'%s",
+            $this->name,
+            str_replace("\0", '\0', $path),
+            Paths::isAbsolute($path) ? '' : '; a relative path is read from the current directory'
+        ));
     }
 
     /**

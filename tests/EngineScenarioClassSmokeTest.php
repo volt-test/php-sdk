@@ -2,29 +2,38 @@
 
 namespace Tests;
 
+use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\Attributes\Group;
 use PHPUnit\Framework\TestCase;
 use Tests\Scenarios\BuyerScenario;
+use Tests\Scenarios\ShopperScenario;
 use Tests\Scenarios\VisitorScenario;
 use Tests\Support\LocalServer;
+use VoltTest\Data\Data;
 use VoltTest\Engine;
 use VoltTest\Exceptions\ErrorHandler;
 use VoltTest\Load\Load;
+use VoltTest\Scenario;
 use VoltTest\VoltTest;
 
 /**
- * A real run of the engine Composer installed in vendor/bin, against a local `php -S` server:
- * scenario classes and an inline scenario in one test.
+ * Real runs of the engine Composer installed in vendor/bin, against a local `php -S` server that logs
+ * each request's target: scenario classes and an inline scenario in one test, and where data comes from.
  */
 #[Group('engine-smoke')]
 class EngineScenarioClassSmokeTest extends TestCase
 {
     private LocalServer $server;
 
+    private string $cwd;
+
+    private ?string $dir = null;
+
     protected function setUp(): void
     {
         parent::setUp();
         ErrorHandler::register();
+        $this->cwd = (string) getcwd();
 
         $this->server = new LocalServer();
         $this->server->start();
@@ -32,6 +41,10 @@ class EngineScenarioClassSmokeTest extends TestCase
 
     protected function tearDown(): void
     {
+        chdir($this->cwd);
+        if ($this->dir !== null) {
+            rmdir($this->dir);
+        }
         $this->server->stop();
         ErrorHandler::unregister();
         parent::tearDown();
@@ -56,6 +69,89 @@ class EngineScenarioClassSmokeTest extends TestCase
                 $this->assertGreaterThan(0, $result->scenario($scenario)->step($step)->requests, "{$scenario}, {$step}");
             }
         }
+    }
+
+    /**
+     * @return array<string, array{class-string<Scenario>|Scenario, string}>
+     */
+    public static function dataFiles(): array
+    {
+        return [
+            'CSV' => [ShopperScenario::class, 'csv-user@example.com'],
+            'JSON' => [new ShopperScenario(Data::json('users.json')), 'json-user@example.com'],
+        ];
+    }
+
+    /**
+     * @param class-string<Scenario>|Scenario $scenario
+     */
+    #[DataProvider('dataFiles')]
+    public function testADataFileIsReadFromTheClassFolder(string|Scenario $scenario, string $email): void
+    {
+        $this->inEmptyDir();
+        $test = VoltTest::create('Data next to the class')->engine(self::engine())->target($this->server->url());
+        $test->load(Load::constant(virtualUsers: 1, duration: '1s'))->scenarios([$scenario]);
+
+        $result = $test->run();
+
+        $this->assertSame('2.0', $test->toArray()['schema_version']);
+        $this->assertTrue($result->passed());
+        $this->assertSame([$email], $this->emails());
+        $this->assertStringNotContainsString('users.', $result->toJson(), 'The result names the data file');
+    }
+
+    public function testAnImportedTestRunsFromItsDataContent(): void
+    {
+        $this->inEmptyDir();
+        $test = VoltTest::fromJson(json_encode([
+            'schema_version' => '2.0',
+            'name' => 'Imported with its data',
+            'virtual_users' => 1,
+            'duration' => '1s',
+            'scenarios' => [[
+                'name' => 'Buyer',
+                'data_config' => [
+                    'data_source' => 'users.csv',
+                    'data_format' => 'csv',
+                    'has_header' => true,
+                    'mode' => 'sequential',
+                    'data_content' => base64_encode("email\nstored-user@example.com\n"),
+                ],
+                'think_time' => '10ms',
+                'steps' => [['name' => 'Buy', 'request' => ['method' => 'GET', 'url' => $this->server->url() . '/buy?email=${email}']]],
+            ]],
+        ], JSON_THROW_ON_ERROR))->engine(self::engine());
+
+        $this->assertTrue($test->run()->passed());
+        $this->assertSame(['stored-user@example.com'], $this->emails());
+    }
+
+    /**
+     * Makes a new, empty directory the current one.
+     */
+    private function inEmptyDir(): void
+    {
+        $dir = sys_get_temp_dir() . '/volt-test-no-data-' . bin2hex(random_bytes(6));
+        $this->assertTrue(mkdir($dir));
+        $this->dir = (string) realpath($dir);
+        $this->assertTrue(chdir($this->dir));
+        $this->assertFileDoesNotExist('users.csv');
+        $this->assertFileDoesNotExist('users.json');
+    }
+
+    /**
+     * The different e-mails in the requests to /buy.
+     *
+     * @return list<string>
+     */
+    private function emails(): array
+    {
+        $log = $this->server->logFile();
+        $this->assertNotNull($log);
+        clearstatcache(true, $log);
+        preg_match_all('/^request: GET \/buy\?email=(\S*?)\r?$/m', (string) file_get_contents($log), $matches);
+
+        return array_values(array_unique(array_map(rawurldecode(...), $matches[1])));
     }
 
     /**
