@@ -364,6 +364,8 @@ class ScenarioClassFilesTest extends TestCase
 
             $this->assertSame(self::outside('Upload', self::folder(), $current), self::refusal(static fn () => self::cloudDefinition($test)));
         }
+        $absolute = self::fixture('avatar.txt');
+        $this->assertSame($absolute, self::uploadPath(self::cloudDefinition(self::test()->scenarios([new UploadScenario($absolute)]))));
         $this->assertTrue($test->run()->passed());
     }
 
@@ -892,7 +894,8 @@ class ScenarioClassFilesTest extends TestCase
     private static function outside(string $scenario, string $folder, string $current): string
     {
         return "scenario '{$scenario}', step 'Send': multipart file 'doc' ('avatar.txt') is in '{$folder}', which is not in or below the current "
-            . "directory '{$current}'. cloud() stores the path from there to the file, so start PHP in your project's folder, or call chdir() first";
+            . "directory '{$current}'. cloud() stores the path from there to the file, so start PHP in your project's folder, or call chdir() first; "
+            . 'an absolute path also works, and is stored in the test as written';
     }
 
     /**
