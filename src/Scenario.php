@@ -26,6 +26,7 @@ abstract class Scenario
      *
      * Example: $s->step('Upload')->post('/profile')->multipart(files: ['avatar' => 'avatar.png']) sends
      * the avatar.png next to this class file.
+     * Example: $s->include(LoginSteps::class, prefix: 'Auth') adds the steps of a SharedSteps class.
      */
     abstract public function steps(Steps $s): void;
 }

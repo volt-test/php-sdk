@@ -5,7 +5,8 @@ namespace VoltTest;
 use VoltTest\Exceptions\ConfigException;
 
 /**
- * Checks the multipart files given by path for run() and cloud(), and finds the ones of a scenario class.
+ * Checks the multipart files given by path for run() and cloud(), and finds the ones of a scenario
+ * class or a SharedSteps class.
  *
  * @internal
  */

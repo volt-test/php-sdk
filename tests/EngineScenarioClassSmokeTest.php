@@ -6,6 +6,8 @@ use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\Attributes\Group;
 use PHPUnit\Framework\TestCase;
 use Tests\Scenarios\BuyerScenario;
+use Tests\Scenarios\ClosureScenario;
+use Tests\Scenarios\Shared\LoginSteps;
 use Tests\Scenarios\ShopperScenario;
 use Tests\Scenarios\UploadScenario;
 use Tests\Scenarios\VisitorScenario;
@@ -14,7 +16,9 @@ use VoltTest\Data\Data;
 use VoltTest\Engine;
 use VoltTest\Exceptions\ErrorHandler;
 use VoltTest\Load\Load;
+use VoltTest\Result\StepResult;
 use VoltTest\Scenario;
+use VoltTest\Steps;
 use VoltTest\VoltTest;
 
 /**
@@ -122,6 +126,36 @@ class EngineScenarioClassSmokeTest extends TestCase
         $this->assertStringNotContainsString('avatar.txt', $result->toJson(), 'The result names the upload file');
     }
 
+    public function testIncludedStepNamesAreInTheResult(): void
+    {
+        $this->inEmptyDir();
+        $include = static fn (Steps $s) => $s->include(LoginSteps::class, prefix: 'Auth');
+        $test = VoltTest::create('Shared steps')->engine(self::engine())->target($this->server->url());
+        $test->load(Load::constant(virtualUsers: 2, duration: '2s'))->scenarios([new ClosureScenario($include, 'Class')]);
+        $test->scenario('Inline')->thinkTime('10ms')->steps($include);
+
+        $result = $test->run();
+
+        $this->assertSame('2.0', $test->toArray()['schema_version']);
+        $this->assertTrue($result->passed());
+        $this->assertSame(0, $result->summary->failedRequests);
+        foreach (['Class', 'Inline'] as $scenario) {
+            $steps = $result->scenario($scenario)->steps;
+            $this->assertSame(['Auth: Login', 'Auth: Poll'], array_map(static fn (StepResult $step): string => $step->name, $steps), $scenario);
+            foreach ($steps as $step) {
+                $this->assertGreaterThan(0, $step->requests, "{$scenario}, {$step->name}");
+            }
+        }
+        $file = __DIR__ . '/Scenarios/Shared/proof.txt';
+        $this->assertSame(['shared' => ['proof' => [
+            'filename' => 'proof.txt',
+            'content_type' => 'application/octet-stream',
+            'size' => filesize($file),
+            'sha256' => hash_file('sha256', $file),
+        ]]], $this->uploads());
+        $this->assertStringNotContainsString('proof.txt', $result->toJson(), 'The result names the upload file');
+    }
+
     public function testAnImportedTestRunsFromItsDataContent(): void
     {
         $this->inEmptyDir();
@@ -160,6 +194,7 @@ class EngineScenarioClassSmokeTest extends TestCase
         $this->assertFileDoesNotExist('users.csv');
         $this->assertFileDoesNotExist('users.json');
         $this->assertFileDoesNotExist('avatar.txt');
+        $this->assertFileDoesNotExist('proof.txt');
     }
 
     /**

@@ -22,6 +22,7 @@ final class UserClass
      * @param class-string<T> $parent the class it must extend, or the interface it must implement
      * @param string $where how the message starts: "scenarios()"
      * @param string $instead what to do when the constructor can't be called, with %s for the short class name
+     * @param string $example the short name of a class that fits
      *
      * @return T
      *
@@ -32,22 +33,27 @@ final class UserClass
         string $parent,
         string $where,
         string $instead = 'pass an object, such as new %s(...)',
+        string $example = 'BuyerScenario',
     ): object {
         if (! class_exists($class)) {
             throw new ConfigException(sprintf(
-                "%s: class '%s' was not found; pass a class name such as BuyerScenario::class, and check that Composer can load it",
+                "%s: class '%s' was not found; pass a class name such as %s::class, and check that Composer can load it",
                 $where,
-                self::label($class)
+                self::label($class),
+                $example
             ));
         }
         $reflection = new \ReflectionClass($class);
         // The declared name: $class can have a leading backslash or another case.
         $name = $reflection->getName();
-        if ($reflection->isAbstract()) {
+        $interface = interface_exists($parent);
+        $fits = is_subclass_of($name, $parent);
+        // Extending an abstract class that lacks the interface would not help.
+        if ($reflection->isAbstract() && ($fits || ! $interface)) {
             throw new ConfigException(sprintf('%s: %s is abstract; pass a class that extends it', $where, self::label($name)));
         }
-        if (! is_subclass_of($name, $parent)) {
-            throw new ConfigException(sprintf('%s: %s must extend %s', $where, self::label($name), $parent));
+        if (! $fits) {
+            throw new ConfigException(sprintf('%s: %s must %s %s', $where, self::label($name), $interface ? 'implement' : 'extend', $parent));
         }
         $constructor = $reflection->getConstructor();
         $problem = match (true) {

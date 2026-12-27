@@ -25,6 +25,7 @@ use VoltTest\Scenario;
 use VoltTest\ScenarioBuilder;
 use VoltTest\ScenarioConfig;
 use VoltTest\Steps;
+use VoltTest\StepsOrigin;
 use VoltTest\VoltTest;
 
 /**
@@ -532,7 +533,7 @@ class ScenarioClassFilesTest extends TestCase
             $builder = new ScenarioBuilder('S');
 
             try {
-                (new Steps($builder, folder: $folder))->repeat('Group', 'true', 2, static function (Steps $group): void {
+                (new Steps($builder, origin: new StepsOrigin($folder)))->repeat('Group', 'true', 2, static function (Steps $group): void {
                     $group->step('Send')->post('https://example.com/')->multipart(files: ['doc' => 'avatar.txt']);
 
                     throw new \DomainException('refused');
@@ -558,7 +559,7 @@ class ScenarioClassFilesTest extends TestCase
         file_put_contents('avatar.txt', 'inline');
         $builder = $refused();
 
-        (new Steps($builder, folder: $folder))->step('Send')->post('https://example.com/')->multipart(files: ['doc' => 'avatar.txt']);
+        (new Steps($builder, origin: new StepsOrigin($folder)))->step('Send')->post('https://example.com/')->multipart(files: ['doc' => 'avatar.txt']);
 
         $this->assertSame($path, self::uploadPath(json_encode(['schema_version' => '2.0', 'scenarios' => [$builder->toRunArray()]], JSON_THROW_ON_ERROR), 'S, Send'));
     }

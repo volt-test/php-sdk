@@ -138,16 +138,16 @@ final class ScenarioBuilder
     }
 
     /**
-     * step() for a step that reads its relative multipart file paths from $folder; null for the
-     * current directory.
+     * step() for a step that takes the name prefix and the folder of its relative multipart file
+     * paths from $origin.
      *
      * @internal use step() or Steps::step()
      *
      * @throws ConfigException as step() does
      */
-    public function addStep(string $name, ?string $folder = null): Step
+    public function addStep(string $name, StepsOrigin $origin = new StepsOrigin()): Step
     {
-        $step = $this->newStep($name, $folder);
+        $step = $this->newStep($name, $origin);
         $this->steps[] = $step;
 
         return $step;
@@ -158,15 +158,14 @@ final class ScenarioBuilder
      *
      * @internal use step() or Steps::step()
      *
-     * @param string|null $folder as addStep() takes it
-     *
      * @throws ConfigException when the name is already used in this scenario
      */
-    public function newStep(string $name, ?string $folder = null): Step
+    public function newStep(string $name, StepsOrigin $origin = new StepsOrigin()): Step
     {
-        $this->checkUnused('step', $name);
+        // Step refuses '0' as it refuses ''. A name that is not valid UTF-8 counts as blank.
+        $name = $this->unusedName('step', $name, $name !== '0' && ! Blank::is($name), $origin);
         $step = new Step($name);
-        $this->stepNames[$name] = $folder;
+        $this->stepNames[$name] = $origin->folder;
 
         return $step;
     }
@@ -177,7 +176,7 @@ final class ScenarioBuilder
      * @internal use Steps::repeat()
      *
      * @param \Closure(Steps): mixed $build
-     * @param string|null $folder as addStep() takes it, for the steps of the closure
+     * @param StepsOrigin $origin as addStep() takes it, for the group and the steps of the closure
      *
      * @throws ConfigException as Steps::repeat() describes; the steps are as before then, and also
      *                         when the closure throws
@@ -188,7 +187,7 @@ final class ScenarioBuilder
         int $max,
         #[\SensitiveParameter]
         \Closure $build,
-        ?string $folder = null,
+        StepsOrigin $origin = new StepsOrigin(),
     ): void {
         if ($this->openGroup !== null) {
             throw new ConfigException(
@@ -201,7 +200,7 @@ final class ScenarioBuilder
         if (Blank::is($name)) {
             throw new ConfigException($this->prefix() . 'repeat() name is blank; pass a name for the step group');
         }
-        $this->checkUnused('step group', $name);
+        $name = $this->unusedName('step group', $name, true, $origin);
 
         try {
             $group = new StepGroup($name, Repeat::check($until, $max));
@@ -215,7 +214,7 @@ final class ScenarioBuilder
         $this->openGroup = $group;
 
         try {
-            $build(new Steps($this, $group, $folder));
+            $build(new Steps($this, $group, $origin));
             if ($group->steps() === []) {
                 throw new ConfigException($this->groupPrefix($name) . 'repeat() needs at least one step; add it to the Steps its closure gets');
             }
@@ -231,6 +230,16 @@ final class ScenarioBuilder
     }
 
     /**
+     * How many names the steps, the step groups and the steps inside them use.
+     *
+     * @internal
+     */
+    public function countNames(): int
+    {
+        return count($this->stepNames);
+    }
+
+    /**
      * Whether the closure that adds the group's steps is still running.
      *
      * @internal
@@ -243,6 +252,7 @@ final class ScenarioBuilder
     /**
      * Adds the steps the closure creates, after any earlier steps. The closure's return value is ignored.
      * Steps::repeat() adds a step group: several steps that run again until an expression is true.
+     * Steps::include() adds the steps of a class that several scenarios share.
      *
      * Example: $scenario->steps(function (Steps $s) { $s->step('Home')->get('https://example.com/'); })
      *
@@ -882,19 +892,26 @@ final class ScenarioBuilder
     }
 
     /**
+     * The name as it is written: $name, with the prefix of $origin in front when it takes one.
+     *
      * @param string $what what the name is for: "step" or "step group"
      *
      * @throws ConfigException when a step, a step group or a step inside one has the name
      */
-    private function checkUnused(string $what, string $name): void
+    private function unusedName(string $what, string $name, bool $takesPrefix, StepsOrigin $origin): string
     {
-        if (array_key_exists($name, $this->stepNames)) {
-            throw new ConfigException($this->prefix() . sprintf(
-                "%s name '%s' is already used; step names must be unique within a scenario",
-                $what,
-                $name
-            ));
+        $name = $takesPrefix ? $origin->prefix . $name : $name;
+        if (! array_key_exists($name, $this->stepNames)) {
+            return $name;
         }
+        $message = sprintf("%s name '%s' is already used; step names must be unique within a scenario", $what, $name);
+        // Another prefix can't help against a name the included class itself added.
+        $before = array_slice($this->stepNames, 0, $origin->namesBefore, preserve_keys: true);
+        if ($takesPrefix && array_key_exists($name, $before)) {
+            $message .= sprintf('. %s adds it; pass a different prefix: to include()', UserClass::label($origin->including[count($origin->including) - 1] ?? ''));
+        }
+
+        throw new ConfigException($this->prefix() . $message);
     }
 
     private function prefix(): string

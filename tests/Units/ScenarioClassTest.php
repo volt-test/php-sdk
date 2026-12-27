@@ -12,6 +12,7 @@ use Tests\Scenarios\PrivateScenario;
 use Tests\Scenarios\RegionScenario;
 use Tests\Scenarios\SecretBuilds;
 use Tests\Scenarios\SeedScenario;
+use Tests\Scenarios\Shared\BaseSteps;
 use Tests\Scenarios\VisitorScenario;
 use Tests\Scenarios\WeightedScenario;
 use Tests\Support\ChecksTraces;
@@ -494,6 +495,7 @@ class ScenarioClassTest extends TestCase
                 '\tests\scenarios\BASESCENARIO',
                 'scenarios(): Tests\Scenarios\BaseScenario is abstract; pass a class that extends it',
             ],
+            'abstract, and not a scenario' => [BaseSteps::class, 'scenarios(): Tests\Scenarios\Shared\BaseSteps is abstract; pass a class that extends it'],
             'VoltTest\Scenario itself' => [Scenario::class, 'scenarios(): VoltTest\Scenario is abstract; pass a class that extends it'],
             'wrong parent' => [\stdClass::class, 'scenarios(): stdClass must extend VoltTest\Scenario'],
             'private constructor' => [

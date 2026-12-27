@@ -2,11 +2,12 @@
 
 namespace VoltTest;
 
+use VoltTest\Checks\Blank;
 use VoltTest\Exceptions\ConfigException;
 
 /**
- * Adds steps and step groups to a scenario from inside ScenarioBuilder::steps() or Scenario::steps(),
- * or steps to a step group from inside repeat().
+ * Adds steps and step groups to a scenario from inside ScenarioBuilder::steps(), Scenario::steps() or
+ * SharedSteps::steps(), or steps to a step group from inside repeat().
  */
 final class Steps
 {
@@ -17,22 +18,21 @@ final class Steps
 
     /**
      * @internal
-     *
-     * @param string|null $folder where a relative multipart file path is read from; null for the current directory
      */
     public function __construct(
         #[\SensitiveParameter]
         ScenarioBuilder $scenario,
         #[\SensitiveParameter]
         ?StepGroup $group = null,
-        private readonly ?string $folder = null,
+        private readonly StepsOrigin $origin = new StepsOrigin(),
     ) {
         $this->scenario = new \SensitiveParameterValue($scenario);
         $this->group = $group === null ? null : new \SensitiveParameterValue($group);
     }
 
     /**
-     * Adds a step after the earlier steps of the scenario, or of the step group.
+     * Adds a step after the earlier steps of the scenario, or of the step group. In a class added
+     * with a prefix, see include(), the prefix is part of its name.
      *
      * Example: $s->step('Home')->get('https://example.com/')
      *
@@ -44,9 +44,9 @@ final class Steps
         $this->checkOpen();
         $group = $this->group();
         if ($group === null) {
-            return $this->scenario()->addStep($name, $this->folder);
+            return $this->scenario()->addStep($name, $this->origin);
         }
-        $step = $this->scenario()->newStep($name, $this->folder);
+        $step = $this->scenario()->newStep($name, $this->origin);
         $group->add($step);
 
         return $step;
@@ -79,7 +79,7 @@ final class Steps
      * });
      *
      * @param string $name The group's name, unique in the scenario among its steps, its step groups
-     *                     and the steps inside them.
+     *                     and the steps inside them. The prefix of include() is part of it.
      * @param int $max Most passes, from 1 to 1000.
      * @param \Closure(Steps): mixed $steps Adds the steps, at least one, to the Steps it gets. Its
      *                                      return value is ignored.
@@ -92,7 +92,65 @@ final class Steps
     public function repeat(string $name, string $until, int $max, #[\SensitiveParameter] \Closure $steps): void
     {
         $this->checkOpen();
-        $this->scenario()->addGroup($name, $until, $max, $steps, $this->folder);
+        $this->scenario()->addGroup($name, $until, $max, $steps, $this->origin);
+    }
+
+    /**
+     * Adds the steps of a SharedSteps class here. With a prefix, each step and step group it adds is
+     * named 'PREFIX: NAME', so the same class can be included twice and its steps are easy to find in
+     * the result. Prefixes of nested includes add up. Names of extracted variables don't change.
+     *
+     * A relative file path in the class is read from the folder of its own file.
+     *
+     * Example: $s->include(LoginSteps::class, prefix: 'Auth')
+     * Example: $s->include(new LoginSteps('admin'), prefix: 'Admin')
+     *
+     * @param class-string<SharedSteps>|SharedSteps $steps Pass an object when the constructor needs arguments.
+     *
+     * @throws ConfigException when the class can't be created from its name, is not a SharedSteps or
+     *                         is a scenario class, the prefix is blank or not valid UTF-8, the class
+     *                         includes itself, a name is already used, or the closure of the step
+     *                         group has ended. The steps added before stay in the scenario then, and
+     *                         also when the class throws, unless a repeat() around it throws too.
+     */
+    public function include(#[\SensitiveParameter] string|SharedSteps $steps, ?string $prefix = null): void
+    {
+        $this->checkOpen();
+        $scenario = $this->scenario();
+        if ($prefix !== null && preg_match('//u', $prefix) !== 1) {
+            throw new ConfigException(sprintf("scenario '%s': include() prefix must be valid UTF-8", $scenario->getName()));
+        }
+        if ($prefix !== null && Blank::is($prefix)) {
+            throw new ConfigException(sprintf("scenario '%s': include() prefix is blank; leave it out for no prefix", $scenario->getName()));
+        }
+        $shared = is_string($steps) ? UserClass::create($steps, SharedSteps::class, 'include()', example: 'LoginSteps') : $steps;
+        if ($shared instanceof Scenario) {
+            throw new ConfigException(sprintf(
+                'include(): %s is a scenario class, and include() would not run its configure(); '
+                    . 'move the shared steps to a class of their own that implements %s',
+                UserClass::label($shared::class),
+                SharedSteps::class
+            ));
+        }
+        $including = [...$this->origin->including, $shared::class];
+        // Full names: two anonymous classes can have the same label.
+        $first = array_search($shared::class, $this->origin->including, true);
+        if ($first !== false) {
+            throw new ConfigException(sprintf(
+                "scenario '%s': include() of %s inside itself: %s",
+                $scenario->getName(),
+                UserClass::label($shared::class),
+                implode(' > ', array_map(UserClass::label(...), array_slice($including, $first)))
+            ));
+        }
+
+        // Called from here, not from a helper: no frame takes the object as an argument.
+        $shared->steps(new self($scenario, $this->group(), new StepsOrigin(
+            UserClass::folder($shared),
+            $prefix === null ? $this->origin->prefix : $this->origin->prefix . $prefix . ': ',
+            $including,
+            $scenario->countNames(),
+        )));
     }
 
     /**
