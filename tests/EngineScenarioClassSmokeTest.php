@@ -7,6 +7,7 @@ use PHPUnit\Framework\Attributes\Group;
 use PHPUnit\Framework\TestCase;
 use Tests\Scenarios\BuyerScenario;
 use Tests\Scenarios\ClosureScenario;
+use Tests\Scenarios\RegionScenario;
 use Tests\Scenarios\Shared\LoginSteps;
 use Tests\Scenarios\ShopperScenario;
 use Tests\Scenarios\UploadScenario;
@@ -15,6 +16,7 @@ use Tests\Support\LocalServer;
 use VoltTest\Data\Data;
 use VoltTest\Engine;
 use VoltTest\Exceptions\ErrorHandler;
+use VoltTest\Exceptions\VoltTestException;
 use VoltTest\Load\Load;
 use VoltTest\Result\StepResult;
 use VoltTest\Scenario;
@@ -154,6 +156,25 @@ class EngineScenarioClassSmokeTest extends TestCase
             'sha256' => hash_file('sha256', $file),
         ]]], $this->uploads());
         $this->assertStringNotContainsString('proof.txt', $result->toJson(), 'The result names the upload file');
+    }
+
+    public function testAResultIsFoundByClassOnTheRealEngine(): void
+    {
+        $test = VoltTest::create('Results by class')->engine(self::engine())->target($this->server->url());
+        $test->load(Load::constant(virtualUsers: 3, duration: '2s'));
+        $test->scenarios([BuyerScenario::class, new RegionScenario('de'), new RegionScenario('fr')]);
+
+        $result = $test->run();
+
+        $this->assertSame('2.0', $test->toArray()['schema_version']);
+        $this->assertSame('completed', $result->status);
+        $this->assertSame($result->scenario('Buyer'), $result->scenario(BuyerScenario::class));
+        $this->assertGreaterThan(0, $result->scenario(BuyerScenario::class)->iterations);
+        $this->assertStringNotContainsString('Scenario', $result->toJson(), 'The result document names a class');
+        $this->expectExceptionObject(new VoltTestException(
+            "Tests\Scenarios\RegionScenario was used for 2 scenarios; pass the name of one: 'Region de', 'Region fr'."
+        ));
+        $result->scenario(RegionScenario::class);
     }
 
     public function testAnImportedTestRunsFromItsDataContent(): void

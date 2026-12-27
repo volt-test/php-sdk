@@ -5,6 +5,7 @@ namespace VoltTest\Result;
 use VoltTest\Duration;
 use VoltTest\Exceptions\VoltTestException;
 use VoltTest\ProgressStream;
+use VoltTest\UserClass;
 
 /**
  * The engine's result document of a run. The verdict is the engine's, or for a cloud run the
@@ -88,12 +89,15 @@ final class Result
 
     /**
      * @param array<array-key, mixed> $document
+     * @param array<string, list<string>> $classes the names of the scenarios made from each scenario
+     *                                             class, by UserClass::key()
      */
     private function __construct(
         private readonly bool $passed,
         string $status,
         private readonly array $document,
         private readonly string $json,
+        private readonly array $classes,
     ) {
         $this->status = $status;
         $abort = Fields::object($document, 'abort_reason') ?? [];
@@ -115,9 +119,12 @@ final class Result
      * The result read from the engine's stdout, or null when stdout is not one complete result
      * document followed by a newline.
      *
+     * @param array<string, list<string>> $classes the names of the scenarios made from each scenario
+     *                                             class, by UserClass::key()
+     *
      * @internal
      */
-    public static function fromEngineOutput(string $stdout): ?self
+    public static function fromEngineOutput(string $stdout, array $classes = []): ?self
     {
         if (! str_ends_with($stdout, "\n")) {
             return null;
@@ -129,7 +136,7 @@ final class Result
             return null;
         }
 
-        return new self($document['passed'], $document['status'], $document, $json);
+        return new self($document['passed'], $document['status'], $document, $json, $classes);
     }
 
     /**
@@ -162,13 +169,27 @@ final class Result
     }
 
     /**
-     * The first scenario with this name.
+     * The scenario with this name, or the one a scenario class was used for. A name wins over a class.
+     *
+     * The class works on the result of a run of the test that has the class. A scenario read by
+     * VoltTest::fromJson() has no class: look it up by name.
      *
      * Example: echo $result->scenario('Checkout')->step('Pay')->p95;
+     * Example: echo $result->scenario(CheckoutScenario::class)->iterations;
      *
-     * @throws VoltTestException when the result has no scenario with this name
+     * @throws VoltTestException when the result has no such scenario, or the class was used for
+     *                           several scenarios; the message lists their names
      */
     public function scenario(string $name): ScenarioResult
+    {
+        return $this->named($name) ?? $this->ofClass($name) ?? throw new VoltTestException(Fields::notFound(
+            sprintf("The result has no scenario named '%s'.", UserClass::label($name)),
+            'Its scenarios are',
+            array_map(static fn (ScenarioResult $scenario): string => $scenario->name, $this->scenarios),
+        ));
+    }
+
+    private function named(string $name): ?ScenarioResult
     {
         foreach ($this->scenarios as $scenario) {
             if ($scenario->name === $name) {
@@ -176,11 +197,32 @@ final class Result
             }
         }
 
-        throw new VoltTestException(Fields::notFound(
-            sprintf("The result has no scenario named '%s'.", $name),
-            'Its scenarios are',
-            array_map(static fn (ScenarioResult $scenario): string => $scenario->name, $this->scenarios),
-        ));
+        return null;
+    }
+
+    /**
+     * @throws VoltTestException when the class was used for several scenarios
+     */
+    private function ofClass(string $class): ?ScenarioResult
+    {
+        $key = UserClass::key($class);
+        foreach ($this->classes as $used => $names) {
+            if (strcasecmp($used, $key) !== 0) {
+                continue;
+            }
+            if (count($names) > 1) {
+                throw new VoltTestException(sprintf(
+                    "%s was used for %d scenarios; pass the name of one: '%s'.",
+                    UserClass::label($used),
+                    count($names),
+                    implode("', '", $names)
+                ));
+            }
+
+            return $this->named($names[0]);
+        }
+
+        return null;
     }
 
     /**

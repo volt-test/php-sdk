@@ -574,6 +574,8 @@ class VoltTest
      * Entries without a class name as key must be a list, with the keys 0, 1, 2 and so on: pass a
      * filtered list through array_values().
      *
+     * After a run, Result::scenario() finds the result of a scenario by its class or its name.
+     *
      * A weight given here wins over the one configure() sets, and null removes that one. The rules of
      * scenario() apply to the names and weights. When this throws, none of its scenarios is added.
      *
@@ -608,7 +610,11 @@ class VoltTest
             // Only the name of an anonymous class has more than its label.
             $anonymous = $class !== $scenario::class;
             $folder = UserClass::folder($scenario);
-            $builder = new ScenarioBuilder($anonymous ? $class : UserClass::shortName($class), folder: $folder);
+            $builder = new ScenarioBuilder(
+                $anonymous ? $class : UserClass::shortName($class),
+                folder: $folder,
+                class: UserClass::key($scenario::class)
+            );
             $config = new ScenarioConfig($builder);
 
             // Called from here, not from a helper: no frame takes the object or the builder as an argument.
@@ -814,7 +820,7 @@ class VoltTest
         // Built first, so an invalid test fails before the engine is looked up or started.
         $config = $this->runPayload();
 
-        return $this->processManager()->execute($config, $onProgress, $this->histograms);
+        return $this->processManager()->execute($config, $onProgress, $this->histograms, $this->scenarioClasses());
     }
 
     /**
@@ -878,7 +884,27 @@ class VoltTest
             $definition['region_config'] = $regionConfig;
         }
 
-        return new CloudClient(new CloudEngine(fn (): ProcessManager => $this->processManager()), self::encode($definition), $variables);
+        $engine = new CloudEngine(fn (): ProcessManager => $this->processManager(), classes: $this->scenarioClasses());
+
+        return new CloudClient($engine, self::encode($definition), $variables);
+    }
+
+    /**
+     * The names of the scenarios made from each scenario class, in the order of the test.
+     *
+     * @return array<string, list<string>> by UserClass::key()
+     */
+    private function scenarioClasses(): array
+    {
+        $classes = [];
+        foreach ($this->scenarios as $scenario) {
+            $class = $scenario instanceof ScenarioBuilder ? $scenario->getClass() : null;
+            if ($class !== null) {
+                $classes[$class][] = $scenario->getName();
+            }
+        }
+
+        return $classes;
     }
 
     private function processManager(): ProcessManager

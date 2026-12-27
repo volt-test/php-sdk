@@ -28,11 +28,13 @@ final readonly class CloudEngine
     /**
      * @param \Closure(): ProcessManager $manager called for every engine process, so the engine is
      *                                            looked up when the first one starts
+     * @param array<string, list<string>> $classes the scenario names of each class, for Result::scenario()
      */
     public function __construct(
         private \Closure $manager,
         public StopRule $dispatchStop = new StopRule(StopRule::DISPATCH_KILL_AFTER),
         public StopRule $waitStop = new StopRule(StopRule::WAIT_KILL_AFTER),
+        private array $classes = [],
     ) {
     }
 
@@ -70,12 +72,15 @@ final readonly class CloudEngine
         #[\SensitiveParameter]
         array $env,
     ): Result {
+        // Not $this->classes in the closure: a trace that holds a bound $this shows the whole test.
+        $classes = $this->classes;
+
         return $this->call(
             ['--cloud', '--attach', $run->runId, '--output', 'json', '--progress', 'jsonl', '--cloud-timeout', $timeout],
             $definition,
             $env,
             $this->waitStop,
-            static fn (EngineExit $exit): Result => (new CloudOutput(CloudMode::Wait, $exit, $run))->result()
+            static fn (EngineExit $exit): Result => (new CloudOutput(CloudMode::Wait, $exit, $run))->result($classes)
         );
     }
 

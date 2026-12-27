@@ -84,12 +84,14 @@ final readonly class CloudOutput
     /**
      * The ended run's result.
      *
+     * @param array<string, list<string>> $classes the scenario names of each class, for Result::scenario()
+     *
      * @throws VoltTestException as CloudRun::wait() describes
      */
-    public function result(): Result
+    public function result(array $classes = []): Result
     {
         $this->line();
-        $result = Result::fromEngineOutput($this->exit->stdout);
+        $result = Result::fromEngineOutput($this->exit->stdout, $classes);
         if ($result === null) {
             throw $this->noOutput('result');
         }

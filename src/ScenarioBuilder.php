@@ -73,12 +73,14 @@ final class ScenarioBuilder
      * @internal use VoltTest::scenario()
      *
      * @param string|null $folder where a relative data file path is read from; null for the current directory
+     * @param string|null $class the UserClass::key() of the scenario class; null for an inline scenario
      */
     public function __construct(
         string $name,
         string $description = '',
         ?int $weight = null,
         private readonly ?string $folder = null,
+        private readonly ?string $class = null,
     ) {
         $this->name = $name;
         $this->description = $description;
@@ -522,6 +524,16 @@ final class ScenarioBuilder
     public function getName(): string
     {
         return $this->name;
+    }
+
+    /**
+     * The UserClass::key() of the scenario class, or null for an inline scenario.
+     *
+     * @internal
+     */
+    public function getClass(): ?string
+    {
+        return $this->class;
     }
 
     public function getWeight(): ?int
