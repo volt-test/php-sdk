@@ -110,6 +110,7 @@ class ProcessManager
      * @param (callable(Progress): void)|null $onProgress Called on this loop for each progress window.
      * @param bool $histograms Whether the result holds each step's response time histogram.
      * @param array<string, list<string>> $classes The scenario names of each class, for Result::scenario().
+     * @param array<string, string> $env Variables for this run that win over PHP's own of the same name.
      *
      * @throws ConfigException when the definition can't be encoded, or the engine is missing,
      *                         can't be started or doesn't report its version in time
@@ -126,6 +127,8 @@ class ProcessManager
         ?callable $onProgress = null,
         bool $histograms = false,
         array $classes = [],
+        #[\SensitiveParameter]
+        array $env = [],
     ): Result {
         // Encoded first, so a definition that can't be written never starts a process.
         $input = self::encodeDefinition($config);
@@ -133,7 +136,7 @@ class ProcessManager
 
         // The engine needs --output json, which RUN_ARGUMENTS has, for --include-histograms.
         $process = $this->createProcess($histograms ? [...self::RUN_ARGUMENTS, '--include-histograms'] : self::RUN_ARGUMENTS);
-        $process->setEnv(self::environment());
+        $process->setEnv($env + self::environment());
         $process->setTimeout(null);
         $process->setInput($input);
 
@@ -144,8 +147,9 @@ class ProcessManager
         try {
             try {
                 $process->start();
-            } catch (ProcessRuntimeException $e) {
-                throw new ConfigException(sprintf('Could not start the engine at %s: %s', $this->binaryPath, $e->getMessage()), 0, $e);
+            } catch (ProcessExceptionInterface $e) {
+                // Not passed on as the previous exception: it holds the process, and so the env values.
+                throw new ConfigException(sprintf('Could not start the engine at %s: %s', $this->binaryPath, $e->getMessage()));
             }
 
             $stream = new ProgressStream();
@@ -389,7 +393,7 @@ class ProcessManager
      *
      * @return bool whether anything was read
      */
-    private function readProgress(Process $process, ProgressStream $stream): bool
+    private function readProgress(#[\SensitiveParameter] Process $process, ProgressStream $stream): bool
     {
         $read = false;
         while (($chunk = $process->getIncrementalErrorOutput()) !== '') {

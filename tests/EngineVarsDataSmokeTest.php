@@ -13,7 +13,7 @@ use VoltTest\VoltTest;
 
 /**
  * Real runs of the engine Composer installed in vendor/bin, against a local `php -S` server that
- * logs each request's target: vars() on the test and a scenario, and Data::json() rows.
+ * logs each request's target: vars() on the test and a scenario, Data::json() rows, and run()'s env.
  */
 #[Group('engine-smoke')]
 class EngineVarsDataSmokeTest extends TestCase
@@ -97,6 +97,32 @@ class EngineVarsDataSmokeTest extends TestCase
                 : ['id' => '2', 'coupon' => '', 'filled' => 'NONE'];
             $this->assertSame($expected, $query, "Request {$i}");
         }
+    }
+
+    public function testEnvValuesReachTheEngine(): void
+    {
+        $env = ['TOKEN' => 'SENTINELTOKEN', 'NAME' => 'SENTINELNAME-é'];
+        $test = VoltTest::create('Env values')->engine(self::engine());
+        // Long enough for an OS that takes a second or two to refuse a connection.
+        $test->load(Load::constant(virtualUsers: 1, duration: '3s'));
+        $scenario = $test->scenario('Shop')->thinkTime('50ms');
+        // NAME is URL-encoded because php -S refuses a request line with a raw é.
+        $scenario->step('Buy')->get($this->server->url() . '/buy?token=${env.TOKEN}&name=${env.NAME|urlencode}')->checkStatus(200);
+        // Nothing listens on port 1.
+        $scenario->step('Refused')->get('http://127.0.0.1:1/refused?token=${env.TOKEN}&name=${env.NAME}')->checkStatus(200);
+
+        $result = $test->run(env: $env);
+
+        $queries = $this->queriesTo('/buy');
+        $this->assertNotEmpty($queries, 'No request reached the server');
+        foreach ($queries as $i => $query) {
+            $this->assertSame(['token' => $env['TOKEN'], 'name' => $env['NAME']], $query, "Request {$i}");
+        }
+        // Both kinds of request are in the result, and neither shows a value.
+        $this->assertSame(0, $result->scenario('Shop')->step('Buy')->failedRequests);
+        $this->assertGreaterThan(0, $result->scenario('Shop')->step('Refused')->failedRequests);
+        $this->assertStringContainsString('/refused?token=', implode("\n", array_column($result->errors, 'message')));
+        $this->assertStringNotContainsString('SENTINEL', $result->toJson());
     }
 
     /**

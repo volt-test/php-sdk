@@ -2,6 +2,7 @@
 
 namespace VoltTest\Cloud;
 
+use VoltTest\EnvArgument;
 use VoltTest\Exceptions\ConfigException;
 
 /**
@@ -12,8 +13,6 @@ use VoltTest\Exceptions\ConfigException;
 final class CloudArguments
 {
     private const API_KEY_ENV = 'VOLTTEST_API_KEY';
-
-    private const ENV_PREFIX = 'VOLT_TEST_ENV_';
 
     /**
      * The engine's environment: the API key and the ${env.NAME} values, by variable name.
@@ -43,28 +42,7 @@ final class CloudArguments
             ));
         }
 
-        $variables = [self::API_KEY_ENV => $apiKey];
-        foreach ($env as $name => $value) {
-            if (! is_string($name)) {
-                throw new ConfigException(sprintf('cloud() env must map names to values; entry %d has no name', $name));
-            }
-            // The engine's rule for ${env.NAME}; it skips any other variable without a word.
-            if (preg_match('/\A[A-Za-z0-9_]+\z/', $name) !== 1) {
-                throw new ConfigException(sprintf(
-                    "cloud() env names may only hold letters, digits and '_', got '%s'",
-                    $name
-                ));
-            }
-            if (! is_string($value)) {
-                throw new ConfigException(sprintf("cloud() env '%s' must be a string, got %s", $name, get_debug_type($value)));
-            }
-            if (str_contains($value, "\0")) {
-                throw new ConfigException(sprintf("cloud() env '%s' must not hold a NUL byte", $name));
-            }
-            $variables[self::ENV_PREFIX . $name] = $value;
-        }
-
-        return $variables;
+        return [self::API_KEY_ENV => $apiKey] + EnvArgument::variables($env, 'cloud()');
     }
 
     /**
