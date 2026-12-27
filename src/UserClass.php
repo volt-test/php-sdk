@@ -106,6 +106,20 @@ final class UserClass
     }
 
     /**
+     * The class name to keep and to look up: the declared one for an alias or another spelling of a
+     * loaded class. Loads no class. A hash replaces the file path in the name of an anonymous class,
+     * so the key can be shown. Compare keys ignoring case: PHP can't correct the spelling of a class
+     * that is not loaded.
+     */
+    public static function key(string $class): string
+    {
+        $name = class_exists($class, false) ? (new \ReflectionClass($class))->getName() : ltrim($class, '\\');
+        $label = self::label($name);
+
+        return $label === $name ? $name : $label . "\0" . hash('sha256', strtolower($name));
+    }
+
+    /**
      * The folder of the file that declares the object's own class, not a parent or a trait of it.
      * Null for a class without a file, such as one from eval().
      */

@@ -109,6 +109,7 @@ class ProcessManager
      * @param array<array-key, mixed> $config
      * @param (callable(Progress): void)|null $onProgress Called on this loop for each progress window.
      * @param bool $histograms Whether the result holds each step's response time histogram.
+     * @param array<string, list<string>> $classes The scenario names of each class, for Result::scenario().
      *
      * @throws ConfigException when the definition can't be encoded, or the engine is missing,
      *                         can't be started or doesn't report its version in time
@@ -119,8 +120,13 @@ class ProcessManager
      *
      * @internal
      */
-    public function execute(#[\SensitiveParameter] array $config, ?callable $onProgress = null, bool $histograms = false): Result
-    {
+    public function execute(
+        #[\SensitiveParameter]
+        array $config,
+        ?callable $onProgress = null,
+        bool $histograms = false,
+        array $classes = [],
+    ): Result {
         // Encoded first, so a definition that can't be written never starts a process.
         $input = self::encodeDefinition($config);
         $this->checkEngineVersion();
@@ -171,7 +177,7 @@ class ProcessManager
                 }
             }
 
-            return $this->result($process, $stream, $signalAt !== null);
+            return $this->result($process, $stream, $signalAt !== null, $classes);
         } finally {
             $restoreSignals();
         }
@@ -411,13 +417,15 @@ class ProcessManager
      * The verdict comes only from the document's passed field; the exit code says whether the
      * engine could run the test at all. A run during which PHP got a stop signal never returns.
      *
+     * @param array<string, list<string>> $classes
+     *
      * @throws EngineException
      * @throws RunStoppedException
      */
-    private function result(#[\SensitiveParameter] Process $process, ProgressStream $stream, bool $signalled): Result
+    private function result(#[\SensitiveParameter] Process $process, ProgressStream $stream, bool $signalled, array $classes): Result
     {
         $exitCode = $process->getExitCode() ?? -1;
-        $result = Result::fromEngineOutput($process->getOutput());
+        $result = Result::fromEngineOutput($process->getOutput(), $classes);
         $errorText = $stream->errorText();
 
         if ($result !== null && ($exitCode === 0 || $exitCode === self::EXIT_NOT_PASSED)) {
