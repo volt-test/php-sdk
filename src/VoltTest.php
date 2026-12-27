@@ -632,7 +632,7 @@ class VoltTest
                     $class
                 ));
             }
-            $scenario->steps(new Steps($builder, folder: $folder));
+            $scenario->steps(new Steps($builder, origin: new StepsOrigin($folder)));
             $added[] = $builder;
         }
         array_push($this->scenarios, ...$added);
@@ -796,10 +796,10 @@ class VoltTest
      *
      * @throws ConfigException when the test is invalid, a data file, a tls() file path or a multipart
      *                         file given by path is not an existing file (a relative multipart path is
-     *                         read from the current directory, or, in a scenario class, from the folder
-     *                         of the class file, which can't be in a .phar), VOLTTEST_BINARY is not an
-     *                         executable file, or the engine is missing, can't be started or doesn't
-     *                         report its version in time
+     *                         read from the current directory, or, in a scenario or SharedSteps class,
+     *                         from the folder of the class file, which can't be in a .phar),
+     *                         VOLTTEST_BINARY is not an executable file, or the engine is missing, can't
+     *                         be started or doesn't report its version in time
      * @throws UnsupportedByEngineException when the engine can't run 2.0 definitions
      * @throws EngineException when the engine could not run the test, e.g. it refused the
      *                         definition; the message is the engine's
@@ -831,8 +831,8 @@ class VoltTest
      *
      * Multipart files given by File::path() are uploaded with the test when dispatch() runs; the
      * stored test holds each path as written, so a relative path stays relative. For a relative path
-     * in a scenario class it holds the path from the current directory to the file, such as
-     * tests/Load/avatar.png, so start PHP in your project's folder. Don't call chdir() between
+     * in a scenario or SharedSteps class it holds the path from the current directory to the file,
+     * such as tests/Load/avatar.png, so start PHP in your project's folder. Don't call chdir() between
      * cloud() and dispatch(), which reads relative paths from the directory PHP is in then.
      * dispatch() fails before anything is sent when the test has a binaryBody() or a File::bytes(),
      * which the cloud does not take, more than 10 multipart file parts across its steps, or a file
@@ -854,8 +854,9 @@ class VoltTest
      *
      * @throws ConfigException when the key is missing or malformed, regions or env is not valid,
      *                         histograms() is on, the test is invalid as run() describes, or, when a
-     *                         scenario class has a relative multipart path, its class file is not in or
-     *                         below the current directory or PHP runs in the root folder of the disk
+     *                         scenario or SharedSteps class has a relative multipart path, its class
+     *                         file is not in or below the current directory or PHP runs in the root
+     *                         folder of the disk
      * @throws VoltTestException when a scenario or the load can't be written
      */
     public function cloud(

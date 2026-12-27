@@ -5,7 +5,7 @@ namespace Tests\Scenarios\Shared;
 use VoltTest\Steps;
 
 /**
- * Adds an upload step from a folder that has no file to upload.
+ * Adds an upload step from a folder that does not have the file.
  */
 trait UploadsAFile
 {

@@ -5,7 +5,8 @@ namespace VoltTest;
 use VoltTest\Exceptions\ConfigException;
 
 /**
- * Checks the multipart files given by path for run() and cloud(), and finds the ones of a scenario class.
+ * Checks the multipart files given by path for run() and cloud(), and finds the ones of a scenario
+ * class or a SharedSteps class.
  *
  * @internal
  */
@@ -49,7 +50,8 @@ final class FileCheck
         if ($stored === null) {
             throw new ConfigException($where . sprintf(
                 "multipart file '%s' ('%s') is in '%s', which is not in or below the current directory '%s'. "
-                    . "cloud() stores the path from there to the file, so start PHP in your project's folder, or call chdir() first",
+                    . "cloud() stores the path from there to the file, so start PHP in your project's folder, or call chdir() first; "
+                    . 'an absolute path also works, and is stored in the test as written',
                 $field,
                 $path,
                 $folder,

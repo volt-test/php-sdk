@@ -25,6 +25,7 @@ use VoltTest\Scenario;
 use VoltTest\ScenarioBuilder;
 use VoltTest\ScenarioConfig;
 use VoltTest\Steps;
+use VoltTest\StepsOrigin;
 use VoltTest\VoltTest;
 
 /**
@@ -363,6 +364,8 @@ class ScenarioClassFilesTest extends TestCase
 
             $this->assertSame(self::outside('Upload', self::folder(), $current), self::refusal(static fn () => self::cloudDefinition($test)));
         }
+        $absolute = self::fixture('avatar.txt');
+        $this->assertSame($absolute, self::uploadPath(self::cloudDefinition(self::test()->scenarios([new UploadScenario($absolute)]))));
         $this->assertTrue($test->run()->passed());
     }
 
@@ -532,7 +535,7 @@ class ScenarioClassFilesTest extends TestCase
             $builder = new ScenarioBuilder('S');
 
             try {
-                (new Steps($builder, folder: $folder))->repeat('Group', 'true', 2, static function (Steps $group): void {
+                (new Steps($builder, origin: new StepsOrigin($folder)))->repeat('Group', 'true', 2, static function (Steps $group): void {
                     $group->step('Send')->post('https://example.com/')->multipart(files: ['doc' => 'avatar.txt']);
 
                     throw new \DomainException('refused');
@@ -558,7 +561,7 @@ class ScenarioClassFilesTest extends TestCase
         file_put_contents('avatar.txt', 'inline');
         $builder = $refused();
 
-        (new Steps($builder, folder: $folder))->step('Send')->post('https://example.com/')->multipart(files: ['doc' => 'avatar.txt']);
+        (new Steps($builder, origin: new StepsOrigin($folder)))->step('Send')->post('https://example.com/')->multipart(files: ['doc' => 'avatar.txt']);
 
         $this->assertSame($path, self::uploadPath(json_encode(['schema_version' => '2.0', 'scenarios' => [$builder->toRunArray()]], JSON_THROW_ON_ERROR), 'S, Send'));
     }
@@ -891,7 +894,8 @@ class ScenarioClassFilesTest extends TestCase
     private static function outside(string $scenario, string $folder, string $current): string
     {
         return "scenario '{$scenario}', step 'Send': multipart file 'doc' ('avatar.txt') is in '{$folder}', which is not in or below the current "
-            . "directory '{$current}'. cloud() stores the path from there to the file, so start PHP in your project's folder, or call chdir() first";
+            . "directory '{$current}'. cloud() stores the path from there to the file, so start PHP in your project's folder, or call chdir() first; "
+            . 'an absolute path also works, and is stored in the test as written';
     }
 
     /**

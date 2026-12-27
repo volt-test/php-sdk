@@ -2,8 +2,10 @@
 
 namespace Tests\Scenarios;
 
+use Tests\Scenarios\Shared\RoleSteps;
 use VoltTest\Scenario;
 use VoltTest\ScenarioConfig;
+use VoltTest\SharedSteps;
 use VoltTest\Steps;
 use VoltTest\VoltTest;
 
@@ -187,6 +189,93 @@ final class SecretBuilds
                 "scenarios(): 'Buyer' is not a class, so it can't be a key; to name a scenario, call \$c->name() in its configure()",
             ],
         ];
+    }
+
+    /**
+     * The same for steps added with Steps::include(), in the inline scenario 'Buyer'.
+     *
+     * @return array<string, array{\Closure(): mixed, non-empty-string}>
+     */
+    public static function shared(): array
+    {
+        $secret = new RoleSteps(self::SECRET);
+
+        return [
+            'a header and a body, then a duplicate step name' => [
+                static fn () => self::include(new class () implements SharedSteps {
+                    public function steps(Steps $s): void
+                    {
+                        $s->step('Home')->post('/')->header('X-Token', SecretBuilds::SECRET)->json(['password' => SecretBuilds::SECRET]);
+                        $s->step('Home');
+                    }
+                }),
+                "scenario 'Buyer': step name 'Auth: Home' is already used",
+            ],
+            'a header, then a duplicate step name in a step group' => [
+                static fn () => self::include(new class () implements SharedSteps {
+                    public function steps(Steps $s): void
+                    {
+                        $s->repeat('Poll', until: 'true', max: 2, steps: static function (Steps $group): void {
+                            $group->step('Home')->get('/')->header('X-Token', SecretBuilds::SECRET);
+                            $group->step('Home');
+                        });
+                    }
+                }),
+                "scenario 'Buyer': step name 'Auth: Home' is already used",
+            ],
+            'an object that holds a secret, with a blank prefix' => [
+                static fn () => self::include($secret, ' '),
+                "scenario 'Buyer': include() prefix is blank",
+            ],
+            'an object that holds a secret, with a prefix that is not UTF-8' => [
+                static fn () => self::include($secret, "\xff"),
+                "scenario 'Buyer': include() prefix must be valid UTF-8",
+            ],
+            'an object that holds a secret, inside itself' => [
+                static fn () => self::include(new class (self::SECRET) implements SharedSteps {
+                    public function __construct(private readonly string $token)
+                    {
+                    }
+
+                    public function steps(Steps $s): void
+                    {
+                        $s->step('Login')->get('/login')->bearer($this->token);
+                        $s->include($this);
+                    }
+                }),
+                "scenario 'Buyer': include() of VoltTest\SharedSteps@anonymous inside itself",
+            ],
+            'an object that holds a secret and throws in steps()' => [
+                static fn () => self::include(new class (self::SECRET) implements SharedSteps {
+                    public function __construct(private readonly string $token)
+                    {
+                    }
+
+                    public function steps(Steps $s): void
+                    {
+                        throw new \DomainException('no items for a token of ' . strlen($this->token) . ' bytes');
+                    }
+                }),
+                'no items',
+            ],
+            'an object that holds a secret and is a scenario too' => [
+                static fn () => self::include(new class (self::SECRET) extends Scenario implements SharedSteps {
+                    public function __construct(public readonly string $token)
+                    {
+                    }
+
+                    public function steps(Steps $s): void
+                    {
+                    }
+                }),
+                'include(): VoltTest\Scenario@anonymous is a scenario class',
+            ],
+        ];
+    }
+
+    private static function include(#[\SensitiveParameter] SharedSteps $shared, string $prefix = 'Auth'): void
+    {
+        VoltTest::create('T')->scenario('Buyer')->steps(static fn (Steps $s) => $s->include($shared, prefix: $prefix));
     }
 
     private static function add(#[\SensitiveParameter] object $item, int|string $key = 0): void
