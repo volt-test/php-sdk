@@ -64,6 +64,37 @@ class PathsTest extends TestCase
     }
 
     /**
+     * @return array<string, array{array{dev: int, ino: int}|false, array{dev: int, ino: int}|false, ?bool}>
+     */
+    public static function stats(): array
+    {
+        $folder = ['dev' => 1, 'ino' => 20];
+        $noNumber = ['dev' => 1, 'ino' => 0];
+
+        return [
+            'the same folder' => [$folder, $folder, true],
+            'the same number on another drive' => [$folder, ['dev' => 2, 'ino' => 20], false],
+            'another number on the same drive' => [$folder, ['dev' => 1, 'ino' => 21], false],
+            'no file numbers' => [$noNumber, $noNumber, null],
+            'no file number for the first' => [$noNumber, $folder, null],
+            'no file number for the second' => [$folder, $noNumber, null],
+            'the first is unreadable' => [false, $folder, null],
+            'the second is unreadable' => [$folder, false, null],
+            'both are unreadable' => [false, false, null],
+        ];
+    }
+
+    /**
+     * @param array{dev: int, ino: int}|false $a
+     * @param array{dev: int, ino: int}|false $b
+     */
+    #[DataProvider('stats')]
+    public function testSameStatComparesFoldersOrCannotTell(array|false $a, array|false $b, ?bool $same): void
+    {
+        $this->assertSame($same, Paths::sameStat($a, $b));
+    }
+
+    /**
      * dirname() of most of these ends at '.', the current directory.
      *
      * @return array<string, array{string}>
@@ -83,6 +114,14 @@ class PathsTest extends TestCase
     public function testAFolderThatIsNotOnThisDiskIsNotBelowTheCurrentOne(string $folder): void
     {
         $this->assertNull(Paths::fromCurrentFolder($folder, 'avatar.txt'));
+    }
+
+    public function testABackslashInAFileNameIsASeparatorOnlyOnWindows(): void
+    {
+        $this->assertSame(
+            PHP_OS_FAMILY === 'Windows' ? 'x/a/b.txt' : 'x/a\b.txt',
+            Paths::fromCurrentFolder(getcwd() . '/x', 'a\b.txt')
+        );
     }
 
     public function testTheCurrentFolderIsFoundInAnotherLetterCaseAndThroughASymlink(): void

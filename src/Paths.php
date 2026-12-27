@@ -73,19 +73,28 @@ final class Paths
     }
 
     /**
+     * Whether two stat() results are of the same folder. Null when they can't tell.
+     *
+     * @param array{dev: int, ino: int, ...}|false $a
+     * @param array{dev: int, ino: int, ...}|false $b
+     */
+    public static function sameStat(array|false $a, array|false $b): ?bool
+    {
+        // Some Windows drives have no file numbers.
+        if ($a === false || $b === false || $a['ino'] === 0 || $b['ino'] === 0) {
+            return null;
+        }
+
+        return $a['dev'] === $b['dev'] && $a['ino'] === $b['ino'];
+    }
+
+    /**
      * Compares the folders on disk, so a symlink or another letter case makes no difference, and
      * their text when that is not possible.
      */
     private static function isSameFolder(string $a, string $b): bool
     {
         // Silenced: stat() warns about a folder that open_basedir hides.
-        $first = @stat($a);
-        $second = @stat($b);
-        // Some Windows drives have no file numbers.
-        if ($first === false || $second === false || $first['ino'] === 0 || $second['ino'] === 0) {
-            return self::sameText($a, $b, PHP_OS_FAMILY === 'Windows');
-        }
-
-        return $first['dev'] === $second['dev'] && $first['ino'] === $second['ino'];
+        return self::sameStat(@stat($a), @stat($b)) ?? self::sameText($a, $b, PHP_OS_FAMILY === 'Windows');
     }
 }
