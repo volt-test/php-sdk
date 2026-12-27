@@ -142,7 +142,7 @@ class ProcessManager
     {
         $pipes = [];
         $process = proc_open(
-            $this->binaryPath,
+            [$this->binaryPath],
             [
                 0 => ['pipe', 'r'],
                 1 => ['pipe', 'w'],
