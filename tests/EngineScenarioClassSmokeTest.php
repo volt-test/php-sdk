@@ -7,6 +7,7 @@ use PHPUnit\Framework\Attributes\Group;
 use PHPUnit\Framework\TestCase;
 use Tests\Scenarios\BuyerScenario;
 use Tests\Scenarios\ShopperScenario;
+use Tests\Scenarios\UploadScenario;
 use Tests\Scenarios\VisitorScenario;
 use Tests\Support\LocalServer;
 use VoltTest\Data\Data;
@@ -18,7 +19,8 @@ use VoltTest\VoltTest;
 
 /**
  * Real runs of the engine Composer installed in vendor/bin, against a local `php -S` server that logs
- * each request's target: scenario classes and an inline scenario in one test, and where data comes from.
+ * each request's target: scenario classes and an inline scenario in one test, and where data and
+ * upload files come from.
  */
 #[Group('engine-smoke')]
 class EngineScenarioClassSmokeTest extends TestCase
@@ -100,6 +102,26 @@ class EngineScenarioClassSmokeTest extends TestCase
         $this->assertStringNotContainsString('users.', $result->toJson(), 'The result names the data file');
     }
 
+    public function testUploadsAreReadFromTheClassFolder(): void
+    {
+        $this->inEmptyDir();
+        $test = VoltTest::create('Uploads next to the class')->engine(self::engine())->target($this->server->url());
+        $test->load(Load::constant(virtualUsers: 1, duration: '1s'))->scenarios([UploadScenario::class]);
+
+        $result = $test->run();
+
+        $this->assertSame('2.0', $test->toArray()['schema_version']);
+        $this->assertTrue($result->passed());
+        $this->assertSame(0, $result->summary->failedRequests);
+        $file = __DIR__ . '/Scenarios/avatar.txt';
+        $sent = ['size' => filesize($file), 'sha256' => hash_file('sha256', $file)];
+        $this->assertSame([
+            'step' => ['doc' => ['filename' => 'avatar.txt', 'content_type' => 'application/octet-stream'] + $sent],
+            'group' => [1 => ['filename' => 'copy.txt', 'content_type' => 'text/plain'] + $sent],
+        ], $this->uploads());
+        $this->assertStringNotContainsString('avatar.txt', $result->toJson(), 'The result names the upload file');
+    }
+
     public function testAnImportedTestRunsFromItsDataContent(): void
     {
         $this->inEmptyDir();
@@ -137,6 +159,34 @@ class EngineScenarioClassSmokeTest extends TestCase
         $this->assertTrue(chdir($this->dir));
         $this->assertFileDoesNotExist('users.csv');
         $this->assertFileDoesNotExist('users.json');
+        $this->assertFileDoesNotExist('avatar.txt');
+    }
+
+    /**
+     * The files of the requests to /multipart as the server got them, by their form field 'from'. All
+     * requests with the same 'from' must have the same files.
+     *
+     * @return array<string, mixed>
+     */
+    private function uploads(): array
+    {
+        $log = $this->server->logFile();
+        $this->assertNotNull($log);
+        clearstatcache(true, $log);
+        preg_match_all('/^multipart: (.*?)\r?$/m', (string) file_get_contents($log), $matches);
+        $uploads = [];
+        foreach ($matches[1] as $json) {
+            $request = json_decode($json, true, 512, JSON_THROW_ON_ERROR);
+            $this->assertIsArray($request);
+            $this->assertIsArray($request['fields'] ?? null);
+            $from = $request['fields']['from'] ?? null;
+            $this->assertIsString($from);
+            $files = $request['files'] ?? null;
+            $this->assertSame($uploads[$from] ?? $files, $files);
+            $uploads[$from] = $files;
+        }
+
+        return $uploads;
     }
 
     /**

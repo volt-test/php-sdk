@@ -47,7 +47,12 @@ final class ScenarioBuilder
     /** @var list<Step|StepGroup> */
     private array $steps = [];
 
-    /** @var array<string, true> Names already used in this scenario by steps, step groups and the steps inside them. */
+    /**
+     * Names already used in this scenario by steps, step groups and the steps inside them, each with
+     * the folder a step reads its relative multipart file paths from; null for the current directory.
+     *
+     * @var array<string, string|null>
+     */
     private array $stepNames = [];
 
     // The step group whose closure is running. One at a time, so a refused group can be dropped with
@@ -129,7 +134,20 @@ final class ScenarioBuilder
      */
     public function step(string $name): Step
     {
-        $step = $this->newStep($name);
+        return $this->addStep($name);
+    }
+
+    /**
+     * step() for a step that reads its relative multipart file paths from $folder; null for the
+     * current directory.
+     *
+     * @internal use step() or Steps::step()
+     *
+     * @throws ConfigException as step() does
+     */
+    public function addStep(string $name, ?string $folder = null): Step
+    {
+        $step = $this->newStep($name, $folder);
         $this->steps[] = $step;
 
         return $step;
@@ -140,13 +158,15 @@ final class ScenarioBuilder
      *
      * @internal use step() or Steps::step()
      *
+     * @param string|null $folder as addStep() takes it
+     *
      * @throws ConfigException when the name is already used in this scenario
      */
-    public function newStep(string $name): Step
+    public function newStep(string $name, ?string $folder = null): Step
     {
         $this->checkUnused('step', $name);
         $step = new Step($name);
-        $this->stepNames[$name] = true;
+        $this->stepNames[$name] = $folder;
 
         return $step;
     }
@@ -157,12 +177,19 @@ final class ScenarioBuilder
      * @internal use Steps::repeat()
      *
      * @param \Closure(Steps): mixed $build
+     * @param string|null $folder as addStep() takes it, for the steps of the closure
      *
      * @throws ConfigException as Steps::repeat() describes; the steps are as before then, and also
      *                         when the closure throws
      */
-    public function addGroup(string $name, string $until, int $max, #[\SensitiveParameter] \Closure $build): void
-    {
+    public function addGroup(
+        string $name,
+        string $until,
+        int $max,
+        #[\SensitiveParameter]
+        \Closure $build,
+        ?string $folder = null,
+    ): void {
         if ($this->openGroup !== null) {
             throw new ConfigException(
                 $this->groupPrefix($this->openGroup->getName()) . 'repeat() cannot be used inside a step group, which only holds steps'
@@ -184,11 +211,11 @@ final class ScenarioBuilder
         $steps = count($this->steps);
         $stepNames = count($this->stepNames);
         $this->steps[] = $group;
-        $this->stepNames[$name] = true;
+        $this->stepNames[$name] = null;
         $this->openGroup = $group;
 
         try {
-            $build(new Steps($this, $group));
+            $build(new Steps($this, $group, $folder));
             if ($group->steps() === []) {
                 throw new ConfigException($this->groupPrefix($name) . 'repeat() needs at least one step; add it to the Steps its closure gets');
             }
@@ -567,24 +594,39 @@ final class ScenarioBuilder
     }
 
     /**
-     * toArray() with the data file resolved to an absolute path, for the engine run. Multipart
-     * files must exist, and are written as given.
+     * toArray() with the data file resolved to an absolute path, and each multipart file at the
+     * path FileCheck::runPath() gives, for the engine run.
      *
      * @internal
      *
+     * @param bool $forCloud whether the cloud stores the multipart file paths
+     *
      * @return array<string, mixed>
      *
-     * @throws ConfigException when the data file or a multipart file does not exist, or a runOnce(),
-     *                         teardown(), load(), startAt(), oncePerVu(), repeat(), forEach() or step
-     *                         group rule is broken as toArray() describes
+     * @throws ConfigException when the data file or a multipart file does not exist, FileCheck::runPath()
+     *                         refuses a multipart file, or a runOnce(), teardown(), load(), startAt(),
+     *                         oncePerVu(), repeat(), forEach() or step group rule is broken as toArray()
+     *                         describes
      * @throws VoltTestException when a step can't be written
      */
-    public function toRunArray(): array
+    public function toRunArray(bool $forCloud = false): array
     {
         $array = $this->build($this->data?->toRunArray($this->name, $this->folder));
+        $paths = [];
         foreach ($this->leafSteps() as $name => $step) {
             foreach ($step->filePaths() as $field => $path) {
-                FileCheck::check($this->name, $name, $field, $path);
+                $paths[$name][$field] = FileCheck::runPath($this->name, $name, $field, $path, $this->stepNames[$name], $forCloud);
+            }
+        }
+        /** @var list<array{name: string, request: array{files: \stdClass}, steps?: list<array{name: string, request: array{files: \stdClass}}>}> $entries */
+        $entries = $array['steps'];
+        foreach ($entries as $entry) {
+            foreach ($entry['steps'] ?? [$entry] as $step) {
+                foreach ($paths[$step['name']] ?? [] as $field => $path) {
+                    // build() made this object, so $array gets the path and the step keeps the one it was given.
+                    $files = $step['request']['files'];
+                    $files->{$field} = ['path' => $path] + (array) $files->{$field};
+                }
             }
         }
 
@@ -846,7 +888,7 @@ final class ScenarioBuilder
      */
     private function checkUnused(string $what, string $name): void
     {
-        if (isset($this->stepNames[$name])) {
+        if (array_key_exists($name, $this->stepNames)) {
             throw new ConfigException($this->prefix() . sprintf(
                 "%s name '%s' is already used; step names must be unique within a scenario",
                 $what,
