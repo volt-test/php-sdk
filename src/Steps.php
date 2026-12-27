@@ -17,12 +17,15 @@ final class Steps
 
     /**
      * @internal
+     *
+     * @param string|null $folder where a relative multipart file path is read from; null for the current directory
      */
     public function __construct(
         #[\SensitiveParameter]
         ScenarioBuilder $scenario,
         #[\SensitiveParameter]
         ?StepGroup $group = null,
+        private readonly ?string $folder = null,
     ) {
         $this->scenario = new \SensitiveParameterValue($scenario);
         $this->group = $group === null ? null : new \SensitiveParameterValue($group);
@@ -41,9 +44,9 @@ final class Steps
         $this->checkOpen();
         $group = $this->group();
         if ($group === null) {
-            return $this->scenario()->step($name);
+            return $this->scenario()->addStep($name, $this->folder);
         }
-        $step = $this->scenario()->newStep($name);
+        $step = $this->scenario()->newStep($name, $this->folder);
         $group->add($step);
 
         return $step;
@@ -89,7 +92,7 @@ final class Steps
     public function repeat(string $name, string $until, int $max, #[\SensitiveParameter] \Closure $steps): void
     {
         $this->checkOpen();
-        $this->scenario()->addGroup($name, $until, $max, $steps);
+        $this->scenario()->addGroup($name, $until, $max, $steps, $this->folder);
     }
 
     /**

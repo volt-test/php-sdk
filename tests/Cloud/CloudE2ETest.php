@@ -5,6 +5,7 @@ namespace Tests\Cloud;
 use PHPUnit\Framework\Attributes\Group;
 use PHPUnit\Framework\TestCase;
 use Symfony\Component\Process\Process;
+use Tests\Scenarios\EchoUploadScenario;
 use Tests\Support\LocalApiUrl;
 use Tests\Support\SavedEnv;
 use VoltTest\Cloud\CloudClient;
@@ -261,6 +262,55 @@ class CloudE2ETest extends TestCase
         ));
     }
 
+    public function testAClassScenarioUploadsTheFileNextToItsClass(): void
+    {
+        // Looked up before the directory changes, so a relative VOLTTEST_BINARY still resolves.
+        [$binary] = Engine::locate()->resolve();
+        // The project, where only the class lookup finds the file.
+        $this->cwd = (string) getcwd();
+        $this->assertTrue(chdir(dirname(__DIR__, 2)));
+        $this->assertFileDoesNotExist('avatar.txt');
+        $name = sprintf('sdk cloud-e2e class upload %s', $this->stamp);
+        $test = VoltTest::create($name)
+            ->engine(Engine::at($binary))
+            ->target(self::TARGET)
+            ->load(Load::constant(virtualUsers: 2, duration: '10s'))
+            ->thresholds(['error_rate < 1%', 'requests >= 2'])
+            ->scenarios([EchoUploadScenario::class]);
+        $this->assertSame('2.0', $test->toArray()['schema_version']);
+
+        $run = $this->dispatch($test->cloud(apiKey: $this->key()));
+        $result = $run->wait('15m')->result();
+
+        $sent = $this->passedStep($result, 'EchoUpload');
+        $jsonChecks = array_values(array_filter($result->checks, static fn (CheckResult $check): bool => $check->type === 'json'));
+        $this->assertCount(1, $jsonChecks);
+        $this->assertGreaterThan(0, $jsonChecks[0]->passes, 'No answer held the content of the file');
+        $this->assertSame(0, $jsonChecks[0]->fails, 'An answer held something other than the content of the file');
+
+        $definition = $this->storedDefinition($this->apiGet('/tests/lookup?name=' . rawurlencode($name)), $run->testId);
+        $path = json_decode($definition, true, 512, JSON_THROW_ON_ERROR);
+        foreach (['scenarios', 0, 'steps', 0, 'request', 'files', 'upload', 'path'] as $key) {
+            $this->assertIsArray($path);
+            $path = $path[$key] ?? null;
+        }
+        $this->assertSame('tests/Scenarios/avatar.txt', $path);
+        $folder = trim(json_encode(dirname(__DIR__, 2), JSON_THROW_ON_ERROR | JSON_UNESCAPED_SLASHES), '"');
+        $this->assertStringNotContainsString($folder, str_replace('\/', '/', $definition), 'The stored test holds a local folder');
+
+        self::log(sprintf(
+            'leg 10: run %s, final status completed, passed true, %d requests %d failed, %s %d/%d, test %s holds the path %s',
+            $run->id,
+            $sent->requests,
+            $sent->failedRequests,
+            $jsonChecks[0]->name,
+            $jsonChecks[0]->passes,
+            $jsonChecks[0]->passes + $jsonChecks[0]->fails,
+            $run->testId,
+            $path
+        ));
+    }
+
     public function testBuilderJsonDataFileReachesTheTarget(): void
     {
         $rows = [];
@@ -334,17 +384,7 @@ class CloudE2ETest extends TestCase
         $this->assertSame(0, $check->fails, 'A request carried something other than the env value');
 
         $lookup = $this->apiGet('/tests/lookup?name=' . rawurlencode($name));
-        $this->assertIsArray($lookup);
-        $tests = $lookup['tests'] ?? null;
-        $this->assertIsArray($tests);
-        $this->assertCount(1, $tests);
-        $stored = $tests[0] ?? null;
-        $this->assertIsArray($stored);
-        $this->assertSame($run->testId, $stored['id'] ?? null);
-        $config = $stored['test_config'] ?? null;
-        $this->assertIsArray($config);
-        $definition = $config['String'] ?? null;
-        $this->assertIsString($definition);
+        $definition = $this->storedDefinition($lookup, $run->testId);
         // The API returns a JSON body as stored, so the reference here means the value was not
         // written in its place. assertTrue and assertFalse, since a failed string assertion prints
         // the text.
@@ -597,6 +637,26 @@ class CloudE2ETest extends TestCase
         $this->assertCount(1, $checks, sprintf('The result must have one check named "%s"', $name));
 
         return $checks[0];
+    }
+
+    /**
+     * The definition in the API's answer to a lookup that must find only the test $testId.
+     */
+    private function storedDefinition(mixed $lookup, string $testId): string
+    {
+        $this->assertIsArray($lookup);
+        $tests = $lookup['tests'] ?? null;
+        $this->assertIsArray($tests);
+        $this->assertCount(1, $tests);
+        $stored = $tests[0] ?? null;
+        $this->assertIsArray($stored);
+        $this->assertSame($testId, $stored['id'] ?? null);
+        $config = $stored['test_config'] ?? null;
+        $this->assertIsArray($config);
+        $definition = $config['String'] ?? null;
+        $this->assertIsString($definition);
+
+        return $definition;
     }
 
     private function waitUntilRunning(CloudRun $run): void

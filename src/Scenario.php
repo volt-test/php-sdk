@@ -23,6 +23,9 @@ abstract class Scenario
 
     /**
      * Adds the steps, as the closure given to ScenarioBuilder::steps() does.
+     *
+     * Example: $s->step('Upload')->post('/profile')->multipart(files: ['avatar' => 'avatar.png']) sends
+     * the avatar.png next to this class file.
      */
     abstract public function steps(Steps $s): void;
 }

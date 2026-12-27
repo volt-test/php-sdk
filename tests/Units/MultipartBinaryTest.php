@@ -557,6 +557,7 @@ class MultipartBinaryTest extends TestCase
                         'b' => ['path' => 42],
                         'c' => 'not an object',
                         'd' => ['path' => ''],
+                        'e' => ['path' => "gone.pdf\0"],
                     ]]],
                     ['name' => 'Odd', 'request' => ['method' => 'POST', 'url' => 'https://e.example/', 'files' => 'x']],
                     ['name' => 'Odd group', 'steps' => 'x'],

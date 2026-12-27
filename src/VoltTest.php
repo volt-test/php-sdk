@@ -607,7 +607,8 @@ class VoltTest
             $class = UserClass::label($scenario::class);
             // Only the name of an anonymous class has more than its label.
             $anonymous = $class !== $scenario::class;
-            $builder = new ScenarioBuilder($anonymous ? $class : UserClass::shortName($class), folder: UserClass::folder($scenario));
+            $folder = UserClass::folder($scenario);
+            $builder = new ScenarioBuilder($anonymous ? $class : UserClass::shortName($class), folder: $folder);
             $config = new ScenarioConfig($builder);
 
             // Called from here, not from a helper: no frame takes the object or the builder as an argument.
@@ -631,7 +632,7 @@ class VoltTest
                     $class
                 ));
             }
-            $scenario->steps(new Steps($builder));
+            $scenario->steps(new Steps($builder, folder: $folder));
             $added[] = $builder;
         }
         array_push($this->scenarios, ...$added);
@@ -795,9 +796,10 @@ class VoltTest
      *
      * @throws ConfigException when the test is invalid, a data file, a tls() file path or a multipart
      *                         file given by path is not an existing file (a relative multipart path is
-     *                         read from the current directory), VOLTTEST_BINARY is not an executable
-     *                         file, or the engine is missing, can't be started or doesn't report its
-     *                         version in time
+     *                         read from the current directory, or, in a scenario class, from the folder
+     *                         of the class file, which can't be in a .phar), VOLTTEST_BINARY is not an
+     *                         executable file, or the engine is missing, can't be started or doesn't
+     *                         report its version in time
      * @throws UnsupportedByEngineException when the engine can't run 2.0 definitions
      * @throws EngineException when the engine could not run the test, e.g. it refused the
      *                         definition; the message is the engine's
@@ -828,10 +830,13 @@ class VoltTest
      * URLs must be public: the cloud refuses localhost and private addresses.
      *
      * Multipart files given by File::path() are uploaded with the test when dispatch() runs; the
-     * stored test holds each path as written, so a relative path stays relative. dispatch() fails
-     * before anything is sent when the test has a binaryBody() or a File::bytes(), which the cloud
-     * does not take, more than 10 multipart file parts across its steps, or a file that is empty or
-     * over the cloud's size limits.
+     * stored test holds each path as written, so a relative path stays relative. For a relative path
+     * in a scenario class it holds the path from the current directory to the file, such as
+     * tests/Load/avatar.png, so start PHP in your project's folder. Don't call chdir() between
+     * cloud() and dispatch(), which reads relative paths from the directory PHP is in then.
+     * dispatch() fails before anything is sent when the test has a binaryBody() or a File::bytes(),
+     * which the cloud does not take, more than 10 multipart file parts across its steps, or a file
+     * that is empty or over the cloud's size limits.
      *
      * Example: $result = $test->cloud(regions: ['us-east-1' => 70, 'eu-west-1' => 30])->dispatch()->wait()->result();
      *
@@ -848,7 +853,9 @@ class VoltTest
      *                                     is read from the VOLT_TEST_ENV_<NAME> environment variable.
      *
      * @throws ConfigException when the key is missing or malformed, regions or env is not valid,
-     *                         histograms() is on, or the test is invalid as run() describes
+     *                         histograms() is on, the test is invalid as run() describes, or, when a
+     *                         scenario class has a relative multipart path, its class file is not in or
+     *                         below the current directory or PHP runs in the root folder of the disk
      * @throws VoltTestException when a scenario or the load can't be written
      */
     public function cloud(
@@ -865,7 +872,7 @@ class VoltTest
         $regionConfig = CloudArguments::regionConfig($regions);
 
         // A new array encoded here, so neither the test nor a scenario from fromJson() is changed.
-        $definition = $this->withScenarios($this->config->toCloudArray(), forRun: true);
+        $definition = $this->withScenarios($this->config->toCloudArray(), forRun: true, forCloud: true);
         if ($regionConfig !== []) {
             $definition['region_config'] = $regionConfig;
         }
@@ -888,7 +895,7 @@ class VoltTest
      *
      * @return array<string, mixed>
      *
-     * @throws ConfigException when some scenarios have a weight and others don't, or a data or tls file is missing
+     * @throws ConfigException when some scenarios have a weight and others don't, or a data, multipart or tls file is missing
      * @throws VoltTestException when a scenario or the load can't be written
      */
     private function runPayload(): array
@@ -898,16 +905,19 @@ class VoltTest
 
     /**
      * @param array<string, mixed> $testLevel
+     * @param bool $forRun whether to check the files and write the paths the engine reads
+     * @param bool $forCloud with $forRun, whether the cloud stores those paths
      *
      * @return array<string, mixed>
      *
      * @throws ConfigException when some scenarios have a weight and others don't, a test-level load
      *                         is set while every load scenario has its own load(), the scenarios break a
      *                         runOnce(), teardown(), load(), oncePerVu(), repeat(), forEach() or step
-     *                         group rule, or, for a run, a data file or a multipart file is missing
+     *                         group rule, or, for a run, a data file or a multipart file is missing or
+     *                         has no path the engine can read or the cloud can store
      * @throws VoltTestException when a scenario can't be written
      */
-    private function withScenarios(#[\SensitiveParameter] array $testLevel, bool $forRun): array
+    private function withScenarios(#[\SensitiveParameter] array $testLevel, bool $forRun, bool $forCloud = false): array
     {
         $this->checkWeights();
         $this->checkLoadScenario();
@@ -929,7 +939,7 @@ class VoltTest
             }
             $testLevel['scenarios'][] = match (true) {
                 $scenario instanceof ImportedScenario => $scenario->definition(),
-                $forRun => $scenario->toRunArray(),
+                $forRun => $scenario->toRunArray($forCloud),
                 default => $scenario->toArray(),
             };
         }

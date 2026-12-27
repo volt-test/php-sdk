@@ -23,10 +23,12 @@ final readonly class File
     }
 
     /**
-     * A file read from disk by the engine when the run starts. A relative path is read from the
-     * current directory of the PHP process and written as given, so a stored cloud test holds no
-     * local folder; run() and cloud() throw when the file does not exist. On VoltTest Cloud the
-     * file is uploaded with the test before the run starts.
+     * A file read from disk by the engine when the run starts. In an inline scenario, a relative
+     * path is read from the current directory of the PHP process and written as given, so a stored
+     * cloud test holds no local folder. In a scenario class, a relative path is read from the folder
+     * of the class file; a cloud test then stores the path from the current directory to the file,
+     * so start PHP in your project's folder. run() and cloud() throw when the file does not exist.
+     * On VoltTest Cloud the file is uploaded with the test before the run starts.
      *
      * Example: File::path('fixtures/avatar.png', contentType: 'image/png')
      *
