@@ -2,11 +2,18 @@
 
 namespace VoltTest;
 
+use VoltTest\Exceptions\ConfigException;
+use VoltTest\Exceptions\VoltTestException;
+use VoltTest\Load\Load;
+use VoltTest\Result\Progress;
+use VoltTest\Result\Result;
+
 /**
  * A scenario as a class: extend it, add the steps in steps(), and pass the class to
  * VoltTest::scenarios(). It writes the same definition as the inline form, VoltTest::scenario().
  *
  * Example: final class BuyerScenario extends Scenario { public function steps(Steps $s): void { $s->step('Home')->get('/'); } }
+ * Example: BuyerScenario::run(target: 'https://shop.example.com', load: Load::constant(virtualUsers: 10, duration: '1m')) runs it alone.
  */
 abstract class Scenario
 {
@@ -29,4 +36,43 @@ abstract class Scenario
      * Example: $s->include(LoginSteps::class, prefix: 'Auth') adds the steps of a SharedSteps class.
      */
     abstract public function steps(Steps $s): void;
+
+    /**
+     * Runs this scenario alone on this machine, as a test with one scenario, and returns its result
+     * as VoltTest::run() does. A weight the class sets is left out.
+     *
+     * The class must be creatable without constructor arguments. For one that needs them, or to run
+     * in the cloud, use VoltTest::create() and scenarios(). Called on an object, run() still creates
+     * a new one, so the values of that object are not used.
+     *
+     * Example: $result = BuyerScenario::run(target: 'https://shop.example.com', load: Load::constant(virtualUsers: 10, duration: '1m'));
+     *
+     * @param Load|null $load May be left out only when configure() calls load().
+     * @param array{timeout?: Duration|string, idleTimeout?: Duration|string, debug?: bool, followRedirects?: bool, maxRedirects?: int, version?: string, maxBodySize?: string, discardBodies?: bool, connectTimeout?: Duration|string, tlsHandshakeTimeout?: Duration|string, responseHeaderTimeout?: Duration|string} $http The arguments of VoltTest::http(), by name.
+     * @param array{insecureSkipVerify?: bool, minVersion?: string, clientCert?: string, clientKey?: string, caCert?: string} $tls The arguments of VoltTest::tls(), by name. File paths are read from the current directory.
+     * @param array<array-key, mixed> $thresholds As VoltTest::thresholds() takes them.
+     * @param array<array-key, mixed> $env As VoltTest::run() takes them.
+     * @param (callable(Progress): void)|null $onProgress
+     *
+     * @throws ConfigException when the class can't be created from its name, is a runOnce() or
+     *                         teardown() scenario or has no load, http or tls has an unknown name or a
+     *                         value of a wrong type, or the test is invalid as VoltTest::run() describes
+     * @throws VoltTestException as VoltTest::run() describes
+     */
+    final public static function run(
+        string $target,
+        ?Load $load = null,
+        array $http = [],
+        #[\SensitiveParameter]
+        array $tls = [],
+        array $thresholds = [],
+        #[\SensitiveParameter]
+        array $env = [],
+        ?callable $onProgress = null,
+    ): Result {
+        // VoltTest::run() checks env too, but only once the class has run.
+        EnvArgument::variables($env, 'run()');
+
+        return VoltTest::forScenario(static::class, $target, $load, $http, $tls, $thresholds)->run($onProgress, $env);
+    }
 }
