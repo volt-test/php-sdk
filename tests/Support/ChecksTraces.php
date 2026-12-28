@@ -6,8 +6,9 @@ trait ChecksTraces
 {
     /**
      * Runs $call, which must throw, with the arguments kept in exception traces. Checks that $secret
-     * is in no message and in no frame's arguments, for the exception and every previous one. The
-     * frames of the unit tests and of PHPUnit are skipped, because they can hold it.
+     * is in no message, in nothing else the exception holds, such as a process, and in no frame's
+     * arguments, for the exception and every previous one. The frames of the unit tests and of
+     * PHPUnit are skipped, because they can hold it.
      */
     private function assertThrowsWithoutShowing(string $secret, \Closure $call): \Throwable
     {
@@ -27,6 +28,13 @@ trait ChecksTraces
         $shownBy = [];
         for ($error = $thrown; $error !== null; $error = $error->getPrevious()) {
             $this->assertStringNotContainsString($secret, $error->getMessage());
+            // The frames and the previous exceptions are read on their own.
+            $state = array_filter(
+                (array) $error,
+                static fn (string $name): bool => ! str_ends_with($name, "\0trace") && ! str_ends_with($name, "\0previous"),
+                ARRAY_FILTER_USE_KEY
+            );
+            $this->assertFalse(str_contains(print_r($state, true), $secret), explode("\0", $error::class)[0] . ' holds the secret');
             foreach ($error->getTrace() as $frame) {
                 $class = $frame['class'] ?? '';
                 if (str_starts_with($class, 'Tests\\Units\\') || str_starts_with($class, 'PHPUnit\\')) {

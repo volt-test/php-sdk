@@ -409,7 +409,8 @@ class Step
 
     /**
      * Sets the Authorization header to 'Bearer <token>'. ${env.NAME} reads the environment
-     * variable VOLT_TEST_ENV_NAME during the run.
+     * variable VOLT_TEST_ENV_NAME during the run. run(env: ['NAME' => ...]) and cloud(env: ...) can
+     * give its value instead.
      *
      * Example: $step->bearer('${env.API_TOKEN}') or $step->bearer('${token}')
      *

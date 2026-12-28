@@ -120,6 +120,6 @@ echo $result->status, ' ', $run->dashboardUrl();
 
 - `dispatch()` does not wait for the run to end; 1.x's `run()` did.
 - The API key is no longer part of the definition, nor are the 1.x keys `cloud`, `api_key`, `cloud_timeout`, `existing_test_id` and `skip_lookup`.
-- Values for `${env.NAME}` go to `cloud(env: ['NAME' => '...'])`. They are sent with each run and never stored with the test.
+- Values for `${env.NAME}` go to `cloud(env: ['NAME' => '...'])`. They are sent with each run and never stored with the test. A local run takes them as `run(env: [...])`.
 - A run stopped from the dashboard no longer throws: `wait()` returns, and the result has status `stopped` and `passed()` false. A run that aborted on a threshold has status `aborted`.
 - `cloud()` needs an engine with `protocol_version` 3 or higher. The engine the SDK installs has it; an engine from `VOLTTEST_BINARY` or `PATH`, which is used first, needs it too, or `dispatch()` throws an `UnsupportedByEngineException` (a `ConfigException`).

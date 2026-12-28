@@ -60,7 +60,7 @@ exit($result->passed() ? 0 : 1);
 - **API key:** set `VOLTTEST_API_KEY`, or pass `apiKey:`. Create a key at <https://volt-test.com/settings?tab=api_keys>.
 - **`dispatch()`** returns as soon as the run has started. `$run->status()` asks for its status now, and `$run->wait()` waits for its end, 30 minutes unless you pass another timeout.
 - **`regions:`** is a list of region codes, which share the users evenly, or a map of region code to percent that adds up to 100. Without it, the run uses the default region.
-- **`env:`** holds the values of `${env.NAME}` in the test. They are sent with the run and not stored with the test.
+- **`env:`** holds the values of `${env.NAME}` in the test. They are sent with the run and not stored with the test. A local run takes them too: `$test->run(env: [...])`.
 - **The result** is the same `Result` a local run returns. Its verdict covers all load nodes together. `p75` and `p999` can be null for a run on several nodes.
 
 A run that ends without passing doesn't throw, and neither does one stopped from the dashboard: check `passed()` and `status`. What does throw:

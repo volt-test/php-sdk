@@ -797,15 +797,20 @@ class VoltTest
      * VOLTTEST_BINARY or PATH that can't run 2.0 definitions fails the run, naming where it was found.
      *
      * Example: $result = $test->run(fn (Progress $p) => printf("%s  users: %d\n", $p->elapsed, $p->activeVirtualUsers));
+     * Example: $result = $test->run(env: ['TOKEN' => $token]);
      *
      * @param (callable(Progress): void)|null $onProgress
+     * @param array<array-key, mixed> $env Values for ${env.NAME} in the test, by NAME. They go to the
+     *                                     engine as environment variables and are not part of the
+     *                                     test. A name missing here is read from the
+     *                                     VOLT_TEST_ENV_<NAME> environment variable.
      *
-     * @throws ConfigException when the test is invalid, a data file, a tls() file path or a multipart
-     *                         file given by path is not an existing file (a relative multipart path is
-     *                         read from the current directory, or, in a scenario or SharedSteps class,
-     *                         from the folder of the class file, which can't be in a .phar),
-     *                         VOLTTEST_BINARY is not an executable file, or the engine is missing, can't
-     *                         be started or doesn't report its version in time
+     * @throws ConfigException when the test is invalid, env is not valid, a data file, a tls() file
+     *                         path or a multipart file given by path is not an existing file (a
+     *                         relative multipart path is read from the current directory, or, in a
+     *                         scenario or SharedSteps class, from the folder of the class file, which
+     *                         can't be in a .phar), VOLTTEST_BINARY is not an executable file, or the
+     *                         engine is missing, can't be started or doesn't report its version in time
      * @throws UnsupportedByEngineException when the engine can't run 2.0 definitions
      * @throws EngineException when the engine could not run the test, e.g. it refused the
      *                         definition; the message is the engine's
@@ -815,12 +820,13 @@ class VoltTest
      *                                 unsupported, the download or its SHA-256 check fails, or the
      *                                 binary can't be written
      */
-    public function run(?callable $onProgress = null): Result
+    public function run(?callable $onProgress = null, #[\SensitiveParameter] array $env = []): Result
     {
-        // Built first, so an invalid test fails before the engine is looked up or started.
+        $variables = EnvArgument::variables($env, 'run()');
+        // Built before the engine is looked up or started, so an invalid test fails first.
         $config = $this->runPayload();
 
-        return $this->processManager()->execute($config, $onProgress, $this->histograms, $this->scenarioClasses());
+        return $this->processManager()->execute($config, $onProgress, $this->histograms, $this->scenarioClasses(), $variables);
     }
 
     /**
