@@ -217,7 +217,7 @@ class StepThresholdsTest extends TestCase
     {
         $all = array_values(self::REFUSED);
 
-        $this->assertSame($all, VoltTest::create('T')->thresholds($all)->toArray()['thresholds']);
+        $this->assertSame([...$all, 'failed < 1'], VoltTest::create('T')->thresholds($all)->toArray()['thresholds']);
         $this->assertSame($all, (new ScenarioBuilder('S'))->thresholds($all)->toArray()['thresholds']);
     }
 

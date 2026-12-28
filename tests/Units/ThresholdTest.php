@@ -65,7 +65,9 @@ class ThresholdTest extends TestCase
         }
 
         $this->assertSame($strings, array_map(static fn (Threshold $t): string => $t->expression(), $typed));
-        $this->assertSame($strings, VoltTest::create('T')->thresholds($typed)->toArray()['thresholds']);
+        // The test level adds "failed < 1" unless the rules limit errors themselves.
+        $written = in_array($metric, ['error_rate', 'failed'], true) ? $strings : [...$strings, 'failed < 1'];
+        $this->assertSame($written, VoltTest::create('T')->thresholds($typed)->toArray()['thresholds']);
         $this->assertSame(
             VoltTest::create('T')->thresholds($strings)->toArray()['thresholds'],
             VoltTest::create('T')->thresholds($typed)->toArray()['thresholds']
@@ -124,7 +126,8 @@ class ThresholdTest extends TestCase
         $threshold = self::call($method, $words);
 
         $this->assertSame($expression, $threshold->expression());
-        $this->assertSame([$expression], VoltTest::create('T')->thresholds([$threshold])->toArray()['thresholds']);
+        $written = $method === 'errorRate' ? [$expression] : [$expression, 'failed < 1'];
+        $this->assertSame($written, VoltTest::create('T')->thresholds([$threshold])->toArray()['thresholds']);
     }
 
     public function testTheByteMetricsGiveTheSameProblemAsTheirStrings(): void
@@ -317,7 +320,7 @@ class ThresholdTest extends TestCase
         $this->assertThrows($want, static fn () => self::step()->thresholds(['p95 < 1s', $typed]));
         $this->assertThrows($want, static fn () => self::step()->thresholds(['p95 < 1s', $typed->abortOnFail()]));
         // The test and a scenario still take it.
-        $this->assertSame([$string], VoltTest::create('T')->thresholds([$typed])->toArray()['thresholds']);
+        $this->assertSame([$string, 'failed < 1'], VoltTest::create('T')->thresholds([$typed])->toArray()['thresholds']);
         $this->assertSame([$string], (new ScenarioBuilder('S'))->thresholds([$typed])->toArray()['thresholds']);
     }
 
@@ -404,7 +407,7 @@ class ThresholdTest extends TestCase
 
     public function testMakePassesAnUnknownMetricToTheEngine(): void
     {
-        $this->assertSame(['foo_metric < 1'], VoltTest::create('T')->thresholds([Threshold::make('foo_metric < 1')])->toArray()['thresholds']);
+        $this->assertSame(['foo_metric < 1', 'failed < 1'], VoltTest::create('T')->thresholds([Threshold::make('foo_metric < 1')])->toArray()['thresholds']);
     }
 
     /**

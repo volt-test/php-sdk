@@ -21,6 +21,8 @@ class Configuration
      */
     public const HTTP_VERSION = '1.1';
 
+    private const ERROR_LIMIT = 'failed < 1';
+
     // The 2.0 engine runs without either. Removing idle_timeout would switch runs to the engine's own default.
     private const RUN_DEFAULT_URL = 'https://example.com';
 
@@ -77,7 +79,7 @@ class Configuration
     /** @var list<string|array{expr: string, abort_on_fail: true, delay_abort?: string}> */
     private array $thresholds = [];
 
-    public function __construct(string $name, string $description = '')
+    public function __construct(string $name, string $description = '', private readonly bool $addErrorLimit = true)
     {
         $this->name = $name;
         $this->description = $description;
@@ -85,6 +87,8 @@ class Configuration
 
     /**
      * The test-level definition keys, without scenarios. Only keys that are set are emitted.
+     * thresholds ends with an added "failed < 1" when no threshold set is on error_rate or failed. A
+     * test read from JSON never gets it.
      *
      * @return array<string, mixed>
      *
@@ -342,7 +346,8 @@ class Configuration
     }
 
     /**
-     * Sets the test-level thresholds; an empty list clears them.
+     * Sets the test-level thresholds; an empty list clears them. The "failed < 1" that toArray() may
+     * add is not stored here, and a test read from JSON never gets it.
      *
      * @param array<array-key, mixed> $thresholds a list of threshold strings and Threshold rules
      *
@@ -449,8 +454,13 @@ class Configuration
         if ($this->expectedStatuses !== []) {
             $array['expected_statuses'] = $this->expectedStatuses;
         }
-        if ($this->thresholds !== []) {
-            $array['thresholds'] = $this->thresholds;
+        $thresholds = $this->thresholds;
+        if ($this->addErrorLimit && ! $this->hasErrorLimit()) {
+            // Last, so the i in the engine's thresholds[i] messages is the user's own.
+            $thresholds[] = self::ERROR_LIMIT;
+        }
+        if ($thresholds !== []) {
+            $array['thresholds'] = $thresholds;
         }
 
         // In the definition's field order, so a definition read back writes the same object.
@@ -482,6 +492,18 @@ class Configuration
         }
 
         return $array;
+    }
+
+    private function hasErrorLimit(): bool
+    {
+        foreach ($this->thresholds as $threshold) {
+            $expression = is_string($threshold) ? $threshold : $threshold['expr'];
+            if (in_array(ThresholdExpression::metric($expression), ['error_rate', 'failed'], true)) {
+                return true;
+            }
+        }
+
+        return false;
     }
 
     private static function isAbsoluteHttpUrl(string $url): bool

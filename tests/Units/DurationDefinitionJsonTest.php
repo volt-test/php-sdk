@@ -59,7 +59,8 @@ class DurationDefinitionJsonTest extends TestCase
                         "expr": "p99 <= 2000ms",
                         "abort_on_fail": true,
                         "delay_abort": "30s"
-                    }
+                    },
+                    "failed < 1"
                 ],
                 "scenarios": [
                     {
@@ -117,6 +118,9 @@ class DurationDefinitionJsonTest extends TestCase
                 "initial_virtual_users": 1,
                 "ramp_down_grace": "5s",
                 "stop_grace": "1h1ms",
+                "thresholds": [
+                    "failed < 1"
+                ],
                 "scenarios": [
                     {
                         "name": "Browse",

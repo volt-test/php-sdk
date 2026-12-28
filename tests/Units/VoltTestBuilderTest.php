@@ -104,6 +104,7 @@ class VoltTestBuilderTest extends TestCase
             'schema_version' => '2.0',
             'name' => 'Smoke',
             'virtual_users' => 1,
+            'thresholds' => ['failed < 1'],
             'scenarios' => [$this->browseScenario('https://example.com/')],
         ], $test->toArray());
     }
@@ -227,7 +228,8 @@ class VoltTestBuilderTest extends TestCase
             ->thresholds(['p95 < 1s'])->thresholds([]);
 
         $this->assertArrayNotHasKey('expected_statuses', $test->toArray());
-        $this->assertArrayNotHasKey('thresholds', $test->toArray());
+        // An empty list clears the test's own rules; it does not switch the added limit off.
+        $this->assertSame(['failed < 1'], $test->toArray()['thresholds']);
     }
 
     public function testLaterListsReplaceEarlier(): void
@@ -238,7 +240,7 @@ class VoltTestBuilderTest extends TestCase
 
         $array = $test->toArray();
         $this->assertSame([201, 204], $array['expected_statuses']);
-        $this->assertSame(['p99 < 2s'], $array['thresholds']);
+        $this->assertSame(['p99 < 2s', 'failed < 1'], $array['thresholds']);
     }
 
     public function testToJsonIsPrettyAndUnescaped(): void
@@ -634,6 +636,7 @@ class VoltTestBuilderTest extends TestCase
             'name' => 'T',
             'virtual_users' => 1,
             'target' => ['url' => 'https://example.com', 'idle_timeout' => '30s'],
+            'thresholds' => ['failed < 1'],
             'scenarios' => [$this->browseScenario('https://example.com/')],
         ], json_decode($processManager->getWrittenInput(), true));
     }

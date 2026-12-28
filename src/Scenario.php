@@ -50,7 +50,7 @@ abstract class Scenario
      * @param Load|null $load May be left out only when configure() calls load().
      * @param array{timeout?: Duration|string, idleTimeout?: Duration|string, debug?: bool, followRedirects?: bool, maxRedirects?: int, version?: string, maxBodySize?: string, discardBodies?: bool, connectTimeout?: Duration|string, tlsHandshakeTimeout?: Duration|string, responseHeaderTimeout?: Duration|string} $http The arguments of VoltTest::http(), by name.
      * @param array{insecureSkipVerify?: bool, minVersion?: string, clientCert?: string, clientKey?: string, caCert?: string} $tls The arguments of VoltTest::tls(), by name. File paths are read from the current directory.
-     * @param array<array-key, mixed> $thresholds As VoltTest::thresholds() takes them.
+     * @param array<array-key, mixed> $thresholds As VoltTest::thresholds() takes them, with the same "failed < 1" added. An error limit set in configure() belongs to the scenario and does not replace it: pass it here.
      * @param array<array-key, mixed> $env As VoltTest::run() takes them.
      * @param (callable(Progress): void)|null $onProgress
      *

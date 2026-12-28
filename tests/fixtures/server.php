@@ -22,6 +22,13 @@ if (is_string($path) && preg_match('#^/hops/([1-9]|1[0-9]|20)$#', $path, $hop) =
     return;
 }
 
+// /status/<code> answers that status (200 to 599) with an empty body.
+if (is_string($path) && preg_match('#^/status/([2-5][0-9]{2})$#', $path, $status) === 1) {
+    http_response_code((int) $status[1]);
+
+    return;
+}
+
 // /slow?ms=<n>&mark=<name> touches <temp dir>/volt-test-slow-<name> (when given), then answers
 // after n ms (at most 30 s). Every other path answers at once.
 // Any path with ?echo=<value> also returns the value as "echo", for a step to extract.

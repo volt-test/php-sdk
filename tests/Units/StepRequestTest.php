@@ -794,6 +794,9 @@ class StepRequestTest extends TestCase
                     "url": "https://shop.example.com",
                     "base_url": "https://shop.example.com"
                 },
+                "thresholds": [
+                    "failed < 1"
+                ],
                 "scenarios": [
                     {
                         "name": "Buyer",
@@ -882,6 +885,9 @@ class StepRequestTest extends TestCase
                     "url": "https://shop.example.com",
                     "base_url": "https://shop.example.com"
                 },
+                "thresholds": [
+                    "failed < 1"
+                ],
                 "scenarios": [
                     {
                         "name": "S",

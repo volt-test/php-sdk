@@ -28,7 +28,7 @@ class VoltTestRateLoadTest extends TestCase
 
         $this->assertSame(
             '{"schema_version":"2.0","name":"T","stop_grace":"10s","load":{"type":"rate","rate":500,"time_unit":"1m","duration":"5m",'
-                . '"preallocated_virtual_users":200,"max_virtual_users":1000},' . self::SCENARIOS . '}',
+                . '"preallocated_virtual_users":200,"max_virtual_users":1000},"thresholds":["failed < 1"],' . self::SCENARIOS . '}',
             $json
         );
         $this->assertDefinitionKeys($json);
@@ -39,7 +39,7 @@ class VoltTestRateLoadTest extends TestCase
         $json = $this->json(Load::rate(rate: 10, duration: '2s', preallocatedVirtualUsers: 2));
 
         $this->assertSame(
-            '{"schema_version":"2.0","name":"T","load":{"type":"rate","rate":10,"duration":"2s","preallocated_virtual_users":2},' . self::SCENARIOS . '}',
+            '{"schema_version":"2.0","name":"T","load":{"type":"rate","rate":10,"duration":"2s","preallocated_virtual_users":2},"thresholds":["failed < 1"],' . self::SCENARIOS . '}',
             $json
         );
         $this->assertDefinitionKeys($json);
@@ -66,7 +66,7 @@ class VoltTestRateLoadTest extends TestCase
         $this->assertSame(
             '{"schema_version":"2.0","name":"T","stop_grace":"0s","load":{"type":"ramping_rate","time_unit":"1m","stages":['
                 . '{"duration":"2m","target":600},{"duration":"5m","target":600},{"duration":"1m","target":0}],'
-                . '"preallocated_virtual_users":50,"max_virtual_users":400},' . self::SCENARIOS . '}',
+                . '"preallocated_virtual_users":50,"max_virtual_users":400},"thresholds":["failed < 1"],' . self::SCENARIOS . '}',
             $json
         );
         $this->assertDefinitionKeys($json);
@@ -78,7 +78,7 @@ class VoltTestRateLoadTest extends TestCase
 
         $this->assertSame(
             '{"schema_version":"2.0","name":"T","load":{"type":"ramping_rate","stages":[{"duration":"1s","target":20}],"preallocated_virtual_users":2},'
-                . self::SCENARIOS . '}',
+                . '"thresholds":["failed < 1"],' . self::SCENARIOS . '}',
             $json
         );
         $this->assertDefinitionKeys($json);

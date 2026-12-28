@@ -26,6 +26,7 @@ use VoltTest\Load\Load;
 use VoltTest\Result\Progress;
 use VoltTest\Result\Result;
 use VoltTest\Result\StepResult;
+use VoltTest\Result\ThresholdResult;
 use VoltTest\Scenario;
 use VoltTest\Steps;
 use VoltTest\VoltTest;
@@ -227,6 +228,20 @@ class EngineScenarioClassSmokeTest extends TestCase
         $this->assertFalse($broken->passed());
         $this->assertGreaterThan(0, $broken->summary->failedRequests);
         $this->assertStringNotContainsString('SENTINEL', $broken->toJson());
+    }
+
+    public function testRunWithoutThresholdsGetsTheAddedErrorLimit(): void
+    {
+        $this->useInstalledEngine();
+
+        $result = BuyerScenario::run($this->server->url(), Load::constant(virtualUsers: 1));
+
+        $this->assertTrue($result->passed());
+        $this->assertGreaterThan(0, $result->summary->requests);
+        $this->assertSame([['failed < 1', true, 0.0]], array_map(
+            static fn (ThresholdResult $threshold): array => [$threshold->expr, $threshold->passed, $threshold->actual],
+            $result->thresholds
+        ));
     }
 
     public function testTheTlsOptionsOfRunReachTheRealEngine(): void

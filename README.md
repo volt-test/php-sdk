@@ -120,10 +120,44 @@ $cloud = VoltTest::create('Buyer')
     ->cloud(env: ['SHOP_PASSWORD' => getenv('SHOP_PASSWORD') ?: '']);
 ```
 
-- **`run()`** needs `load:` unless `configure()` calls `load()`, and leaves the class's weight out. It also takes `http:`, `tls:` and `onProgress:`. A `runOnce()` or `teardown()` class can't run alone.
+- **`run()`** needs `load:` unless `configure()` calls `load()`, and leaves the class's weight out. It also takes `http:`, `tls:` and `onProgress:`. A `runOnce()` or `teardown()` class can't run alone. An error limit in `configure()` belongs to the scenario and doesn't replace the added `failed < 1`, so pass it in `thresholds:` ([When the result is Failed](#when-the-result-is-failed)).
 - **Constructor arguments:** pass an object to `scenarios()`, such as `new RegionScenario('de')`. `run()` only takes a class that needs none.
 - **Files:** a relative path in a class is read from the folder of the class's own file. For a cloud run that uploads files, start PHP in your project's folder.
 - **JSON:** `toJson()` writes the same JSON for a class as for the inline form. `fromJson()` reads the scenarios back, but not their classes, so look up their results by name.
+
+## When the result is Failed
+
+Unless you set an error limit of your own, one failed request makes the result Failed. The test still runs to its end, so you get all the numbers:
+
+```php
+use VoltTest\Load\Load;
+use VoltTest\VoltTest;
+
+$test = VoltTest::create('Shop')
+    ->target('https://shop.example.com')
+    ->http(timeout: '5s')
+    ->load(Load::constant(virtualUsers: 20, duration: '1m'));
+$test->scenario('Buyer')->step('Cart')->get('/cart');
+
+$result = $test->run();
+
+foreach ($result->failures() as $failure) {
+    echo $failure->describe(), "\n"; // failed < 1 (actual 16 failed requests)
+}
+exit($result->passed() ? 0 : 1);
+```
+
+- **The added limit:** a test without an `error_rate` or `failed` threshold gets `failed < 1`. A request fails when no answer comes back before its timeout, when its status is not expected (200 to 399, unless you set others), or when a check with `OnFail::Fail` or `OnFail::Abort` fails on it; status checks have `OnFail::Fail` by default. A test read by `fromJson()` keeps the thresholds in its JSON, and none is added.
+- **Your own limit** in the test's `thresholds()` replaces it, such as `$test->thresholds(['error_rate < 1%'])`. One on a scenario or a step doesn't.
+- **A stress test** that accepts errors needs two lines, one for the requests and one for the check:
+
+  ```php
+  $test->thresholds(['error_rate <= 100%']);
+  $step->checkStatus(200, onFail: OnFail::Record); // use VoltTest\OnFail;
+  ```
+
+- **A request still waiting when the test ends** isn't counted as failed, so a short test of a page that never answers can pass. Set a request timeout well below the length of the test, as above, or add the threshold `interrupted_iterations < 1`.
+- **`failures()`** lists the thresholds and checks that failed, and `$result->errors` says why requests failed. The list can be empty when the result is Failed, for example when you allow every error and no request got an answer, so decide with `passed()`.
 
 ## Cloud runs
 

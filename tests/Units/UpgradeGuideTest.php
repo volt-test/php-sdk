@@ -106,6 +106,47 @@ class UpgradeGuideTest extends TestCase
         }
     }
 
+    /**
+     * The opening section's paragraphs on failed requests: one line for each behaviour they state.
+     */
+    public function testOpeningSectionStatesWhenAFailedRequestMakesTheResultFailed(): void
+    {
+        $opening = self::opening();
+
+        foreach ([
+            // The added limit, and what counts as a failed request.
+            'When a test has no error limit of its own, the SDK adds the threshold `failed < 1`: one failed request makes the result Failed',
+            'The test still runs to its end',
+            'when no answer comes back before its timeout (a refused or dropped connection too)',
+            'when a check with `OnFail::Fail` or `OnFail::Abort` fails on it',
+            'an extractor with `required: true` counts as such a check, unless it has `onFail: OnFail::Record`',
+            'A step without a status check expects 200 to 399, or the list in `expectedStatuses()`',
+            '1.x counted 200 to 499 as success, so a test that gets a 404 or a 429 can now end as Failed',
+            'use `checkStatus(404)` on the step',
+            'Requests in a `teardown()` scenario count too',
+            // An error limit of your own.
+            "An error limit of your own replaces the added one: any `error_rate` or `failed` threshold in the test's `thresholds()`",
+            'A limit on a scenario or a step does not',
+            "`thresholds(['error_rate < 1%'])` allows a few failed requests",
+            '`error_rate <= 100%` allows all of them, but a test where no request got any answer is still Failed',
+            'The added limit is in `toArray()`, `toJson()` and `$result->thresholds`',
+            'A test read by `fromJson()` keeps what its JSON says, and none is added',
+            // Checks.
+            'A failed `checkStatus()` makes the result Failed, also when the test has its own error limit',
+            'With `onFail: OnFail::Record` it is only counted, but a request with a status outside 200 to 399 (or outside your `expectedStatuses()`) still counts as failed',
+            "needs both `thresholds(['error_rate <= 100%'])` and `checkStatus(200, onFail: OnFail::Record)`",
+            // A request still waiting at the end.
+            'A request that is still waiting when the test ends is not counted as failed',
+            'only when its timeout runs out before the stop grace does, and both are 30 seconds by default',
+            'a short test of a page that never answers can pass',
+            'Set a request timeout well below the length of the test, and look at `$result->summary->interruptedIterations`',
+            'The threshold `interrupted_iterations < 1` makes the result Failed when an iteration was cut off at the end',
+            'Leave it out when one iteration normally takes longer than the stop grace',
+        ] as $needle) {
+            $this->assertStringContainsString($needle, $opening);
+        }
+    }
+
     public function testOpeningSectionNamesTheScenarioBuilder(): void
     {
         $this->assertStringContainsString(

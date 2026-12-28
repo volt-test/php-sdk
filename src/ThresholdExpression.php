@@ -147,8 +147,10 @@ final class ThresholdExpression
         return ($int === '' ? '0' : $int) . ($frac === '' ? '' : '.' . $frac);
     }
 
-    // The metric name: after leading white space, up to white space or an operator character.
-    private static function metric(string $expression): string
+    /**
+     * The metric name: after leading white space, up to white space or an operator character.
+     */
+    public static function metric(string $expression): string
     {
         $start = strspn($expression, self::SPACE);
 
