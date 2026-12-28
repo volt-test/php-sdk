@@ -45,6 +45,7 @@ class VoltTestLoadTest extends TestCase
             'duration' => '5m',
             'ramp_up' => '30s',
             'stop_grace' => '10s',
+            'thresholds' => ['failed < 1'],
         ], $this->loadKeys($array));
         $this->assertArrayNotHasKey('load', $array);
         $this->assertArrayNotHasKey('type', $array);
@@ -68,6 +69,7 @@ class VoltTestLoadTest extends TestCase
             'initial_virtual_users' => 0,
             'ramp_down_grace' => '15s',
             'stop_grace' => '1m',
+            'thresholds' => ['failed < 1'],
         ], $this->loadKeys($array));
         $this->assertArrayNotHasKey('virtual_users', $array);
         $this->assertArrayNotHasKey('load', $array);
@@ -77,7 +79,7 @@ class VoltTestLoadTest extends TestCase
 
     public function testNoLoadGivesOneVirtualUser(): void
     {
-        $this->assertSame(['virtual_users' => 1], $this->loadKeys($this->configArray()));
+        $this->assertSame(['virtual_users' => 1, 'thresholds' => ['failed < 1']], $this->loadKeys($this->configArray()));
     }
 
     public function testStagesReplacesConstant(): void
@@ -87,7 +89,7 @@ class VoltTestLoadTest extends TestCase
             ->load(Load::stages()->rampTo(10, over: '1m'));
 
         $this->assertSame(
-            ['stages' => [['duration' => '1m', 'target' => 10]]],
+            ['stages' => [['duration' => '1m', 'target' => 10]], 'thresholds' => ['failed < 1']],
             $this->loadKeys($this->configArray())
         );
     }
@@ -98,7 +100,7 @@ class VoltTestLoadTest extends TestCase
             ->load(Load::stages(initialVirtualUsers: 5)->rampTo(10, over: '1m'))
             ->load(Load::constant(virtualUsers: 20));
 
-        $this->assertSame(['virtual_users' => 20], $this->loadKeys($this->configArray()));
+        $this->assertSame(['virtual_users' => 20, 'thresholds' => ['failed < 1']], $this->loadKeys($this->configArray()));
     }
 
     public function testLoadRejectsStagesWithNoSteps(): void
@@ -119,7 +121,7 @@ class VoltTestLoadTest extends TestCase
         } catch (VoltTestException) {
         }
 
-        $this->assertSame(['virtual_users' => 20], $this->loadKeys($this->configArray()));
+        $this->assertSame(['virtual_users' => 20, 'thresholds' => ['failed < 1']], $this->loadKeys($this->configArray()));
     }
 
     public function testEmptyStagesFailsBeforeLocalProcess(): void

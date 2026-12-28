@@ -164,13 +164,13 @@ class ScenarioLoadTest extends TestCase
 
         $flat = $constant->toArray();
         $this->assertSame('2.0', $flat['schema_version']);
-        $this->assertSame(['schema_version', 'name', 'virtual_users', 'duration', 'ramp_up', 'stop_grace', 'scenarios'], array_keys($flat));
+        $this->assertSame(['schema_version', 'name', 'virtual_users', 'duration', 'ramp_up', 'stop_grace', 'thresholds', 'scenarios'], array_keys($flat));
         $this->assertSame([10, '5m', '30s', '1s'], [$flat['virtual_users'], $flat['duration'], $flat['ramp_up'], $flat['stop_grace']]);
         $this->assertSame('9s', self::loadAt($flat, 1)['stop_grace'] ?? null);
 
         $flat = $stages->toArray();
         $this->assertSame('2.0', $flat['schema_version']);
-        $this->assertSame(['schema_version', 'name', 'stages', 'initial_virtual_users', 'ramp_down_grace', 'stop_grace', 'scenarios'], array_keys($flat));
+        $this->assertSame(['schema_version', 'name', 'stages', 'initial_virtual_users', 'ramp_down_grace', 'stop_grace', 'thresholds', 'scenarios'], array_keys($flat));
         $this->assertSame([2, '3s', '4s'], [$flat['initial_virtual_users'], $flat['ramp_down_grace'], $flat['stop_grace']]);
         $this->assertSame('9s', self::loadAt($flat, 1)['stop_grace'] ?? null);
     }

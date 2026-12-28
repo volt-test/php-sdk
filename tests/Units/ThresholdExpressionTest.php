@@ -398,7 +398,7 @@ class ThresholdExpressionTest extends TestCase
 
     public function testCountTakesAWholeNumberWithZeroFraction(): void
     {
-        $this->assertSame(['requests > 10.0'], VoltTest::create('T')->thresholds(['requests > 10.0'])->toArray()['thresholds']);
+        $this->assertSame(['requests > 10.0', 'failed < 1'], VoltTest::create('T')->thresholds(['requests > 10.0'])->toArray()['thresholds']);
     }
 
     public function testLongValuesAreCutInHints(): void
@@ -525,7 +525,7 @@ class ThresholdExpressionTest extends TestCase
     public function testUnknownNamesPassThroughOnTheTestAndAScenario(string $expr): void
     {
         $this->assertNull(ThresholdExpression::problem($expr));
-        $this->assertSame([$expr], VoltTest::create('T')->thresholds([$expr])->toArray()['thresholds']);
+        $this->assertSame([$expr, 'failed < 1'], VoltTest::create('T')->thresholds([$expr])->toArray()['thresholds']);
         $this->assertSame([$expr], (new ScenarioBuilder('S'))->thresholds([$expr])->toArray()['thresholds']);
     }
 

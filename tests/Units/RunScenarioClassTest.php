@@ -167,7 +167,7 @@ class RunScenarioClassTest extends TestCase
             'http_timeout' => '10s',
             'http_debug' => true,
             'target' => ['url' => 'https://shop.example.com', 'idle_timeout' => '20s', 'base_url' => 'https://shop.example.com'],
-            'thresholds' => ['p95 < 500ms'],
+            'thresholds' => ['p95 < 500ms', 'failed < 1'],
             'http' => [
                 'follow_redirects' => true,
                 'max_redirects' => 3,
@@ -186,6 +186,34 @@ class RunScenarioClassTest extends TestCase
                 'ca_cert' => 'ca.pem',
             ],
         ], $definition);
+    }
+
+    /**
+     * The thresholds given to run(), and the ones the engine gets.
+     *
+     * @return array<string, array{list<string>, list<string>}>
+     */
+    public static function thresholdLists(): array
+    {
+        return [
+            'none' => [[], ['failed < 1']],
+            'an error limit' => [['error_rate < 5%'], ['error_rate < 5%']],
+        ];
+    }
+
+    /**
+     * @param list<string> $given
+     * @param list<string> $written
+     */
+    #[DataProvider('thresholdLists')]
+    public function testAnErrorLimitReplacesTheAddedOne(array $given, array $written): void
+    {
+        $test = VoltTest::forScenario(BuyerScenario::class, self::TARGET, Load::constant(1), [], [], $given);
+
+        $this->assertSame($written, $test->toArray()['thresholds'] ?? null);
+        $sent = json_decode(self::engineInput($test), true);
+        $this->assertIsArray($sent);
+        $this->assertSame($written, $sent['thresholds'] ?? null);
     }
 
     public function testNullMeansNotSet(): void

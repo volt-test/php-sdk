@@ -9,12 +9,12 @@ namespace VoltTest;
  */
 enum OnFail: string
 {
-    /** Counts the failure in the check rate only; the run does not fail. */
+    /** Only counts the failure, in the check rate. The request can still count as failed, e.g. because of its status. */
     case Record = 'record';
 
-    /** Also fails the run. The default for status checks. */
+    /** Makes the result Failed. The default for status checks. */
     case Fail = 'fail';
 
-    /** Fails the run and ends the virtual user's current iteration once the step's other checks have run. The test goes on. */
+    /** Makes the result Failed and ends the virtual user's current iteration once the step's other checks have run. The test goes on. */
     case Abort = 'abort';
 }

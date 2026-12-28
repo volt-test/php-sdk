@@ -2,6 +2,7 @@
 
 namespace Tests\Cloud;
 
+use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\Attributes\Group;
 use PHPUnit\Framework\TestCase;
 use Symfony\Component\Process\Process;
@@ -431,6 +432,61 @@ class CloudE2ETest extends TestCase
         self::log(sprintf('leg 2: run %s, status() %s, passed false, failures: %s', $run->id, $status, self::describe($result->failures())));
     }
 
+    /**
+     * The regions given; without any, a run has one load node.
+     *
+     * @return array<string, array{list<string>}>
+     */
+    public static function loadNodes(): array
+    {
+        return [
+            'one node' => [[]],
+            'two nodes' => [['eu-west-1', 'us-east-1']],
+        ];
+    }
+
+    /**
+     * @param list<string> $regions
+     */
+    #[DataProvider('loadNodes')]
+    public function testATestWithoutAnErrorLimitGetsOne(array $regions): void
+    {
+        $load = Load::constant(virtualUsers: 4, duration: '10s');
+        $healthyName = sprintf('sdk cloud-e2e no limit healthy %s', $this->stamp);
+        $healthy = VoltTest::create($healthyName)->target(self::TARGET)->load($load);
+        $healthy->scenario('Buyer')->thinkTime('500ms')->step('Products')->get('/api/products?page=1');
+
+        $result = $this->resultWithAddedLimit($healthy, $healthyName, $regions);
+
+        $this->assertTrue($result->passed(), 'Failures: ' . self::describe($result->failures()));
+        $this->assertSame('completed', $result->status);
+        $this->assertGreaterThan(0, $result->summary->requests);
+        $this->assertCount(1, $result->thresholds);
+        $limit = $result->thresholds[0];
+        $this->assertSame(['test', 'failed < 1', true, 0.0], [$limit->scope, $limit->expr, $limit->passed, $limit->actual]);
+
+        $brokenName = sprintf('sdk cloud-e2e no limit broken %s', $this->stamp);
+        $broken = VoltTest::create($brokenName)->target(self::TARGET)->load($load);
+        $buyer = $broken->scenario('Buyer')->thinkTime('500ms');
+        $buyer->step('Products')->get('/api/products?page=1');
+        $buyer->step('Pay')->get('/status/500');
+
+        $result = $this->resultWithAddedLimit($broken, $brokenName, $regions);
+
+        $this->assertSame('completed', $result->status);
+        $this->assertFalse($result->passed());
+        $failures = $result->failures();
+        $this->assertCount(1, $failures, self::describe($failures));
+        $limit = $failures[0];
+        $this->assertInstanceOf(ThresholdResult::class, $limit);
+        $this->assertSame(['test', 'failed < 1', false], [$limit->scope, $limit->expr, $limit->passed]);
+        $failed = $result->summary->failedRequests;
+        $this->assertGreaterThan(0, $failed);
+        $this->assertLessThan($result->summary->requests, $failed, 'No request succeeded, so the limit may have counted every request');
+        $this->assertSame((float) $failed, $limit->actual);
+        $this->assertSame(sprintf('failed < 1 (actual %d failed requests)', $failed), $limit->describe());
+    }
+
     public function testAbortOnFailThresholdAbortsTheRun(): void
     {
         $test = VoltTest::fromJson($this->definition('abort', [
@@ -613,6 +669,47 @@ class CloudE2ETest extends TestCase
                 sleep(2);
             }
         }
+    }
+
+    /**
+     * Runs a test that sets no error limit, asserts that the stored test has the added one and that
+     * the run had one load node, or one in each of $regions, and returns the result.
+     *
+     * @param list<string> $regions in alphabetical order
+     */
+    private function resultWithAddedLimit(VoltTest $test, string $name, array $regions): Result
+    {
+        $run = $this->dispatch($test->cloud(apiKey: $this->key(), regions: $regions));
+        $result = $run->wait('15m')->result();
+
+        $nodes = $this->apiGet('/runs/' . $run->id . '/nodes');
+        $this->assertIsArray($nodes);
+        $seen = array_map(static fn (mixed $node): mixed => is_array($node) ? $node['region'] ?? null : null, $nodes);
+        sort($seen);
+        // Before the assertions, so a wrong verdict leaves its run id and numbers behind.
+        self::log(sprintf(
+            'leg 11: run %s, final status %s, passed %s, %d requests %d failed, thresholds: %s, %d node(s) in %s',
+            $run->id,
+            $result->status,
+            $result->passed() ? 'true' : 'false',
+            $result->summary->requests,
+            $result->summary->failedRequests,
+            self::describe($result->thresholds),
+            count($nodes),
+            json_encode($seen, JSON_THROW_ON_ERROR)
+        ));
+
+        $this->assertCount(max(1, count($regions)), $nodes);
+        if ($regions !== []) {
+            $this->assertSame($regions, $seen);
+        }
+
+        $definition = $this->storedDefinition($this->apiGet('/tests/lookup?name=' . rawurlencode($name)), $run->testId);
+        $stored = json_decode($definition, true, 512, JSON_THROW_ON_ERROR);
+        $this->assertIsArray($stored);
+        $this->assertSame(['failed < 1'], $stored['thresholds'] ?? null);
+
+        return $result;
     }
 
     /**

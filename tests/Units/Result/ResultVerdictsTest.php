@@ -118,6 +118,18 @@ class ResultVerdictsTest extends TestCase
         $this->assertSame([], $result->failures());
     }
 
+    public function testStoppedRunListsTheThresholdThatFailed(): void
+    {
+        $result = self::fromDocument([
+            'passed' => false,
+            'status' => 'stopped',
+            'thresholds' => [['scope' => 'test', 'expr' => 'failed < 1', 'actual' => 20, 'unit' => '', 'status' => 'failed', 'passed' => false]],
+        ]);
+
+        $this->assertFalse($result->passed());
+        $this->assertSame(['failed < 1 (actual 20 failed requests)'], self::lines($result));
+    }
+
     /**
      * @param array<string, mixed> $abortReason
      */
@@ -221,7 +233,12 @@ class ResultVerdictsTest extends TestCase
         yield 'ms as a Duration' => [$failed('p95 < 1s', 1612.3, 'ms'), 'p95 < 1s (actual 1s612.3ms)'];
         yield 'ms too long for a Duration' => [$failed('p95 < 1s', 1e20, 'ms'), 'p95 < 1s (actual 100000000000000000000ms)'];
         yield 'negative ms' => [$failed('p95 < 1s', -1.5, 'ms'), 'p95 < 1s (actual -1.5ms)'];
-        yield 'count' => [$failed('failed < 1', 3, ''), 'failed < 1 (actual 3)'];
+        yield 'failed requests' => [$failed('failed < 1', 3, ''), 'failed < 1 (actual 3 failed requests)'];
+        yield 'one failed request' => [$failed('failed < 1', 1, ''), 'failed < 1 (actual 1 failed request)'];
+        yield 'no failed requests' => [$passed('failed < 1', 0, ''), 'failed < 1 (actual 0 failed requests), passed'];
+        yield 'failed requests, no spaces' => [$failed('failed<1', 3, ''), 'failed<1 (actual 3 failed requests)'];
+        yield 'failed requests of a scenario' => [['scope' => 'scenario', 'scenario' => 'Checkout'] + $failed('failed < 1', 2, ''), 'Checkout: failed < 1 (actual 2 failed requests)'];
+        yield 'another count' => [$failed('interrupted_iterations < 1', 2, ''), 'interrupted_iterations < 1 (actual 2)'];
         yield 'huge count' => [$failed('requests > 1', 1e20, ''), 'requests > 1 (actual 100000000000000000000)'];
         yield 'bytes round up on a failed <' => [$failed('bytes_received < 1kb', 1000.2, 'bytes'), 'bytes_received < 1kb (actual 1001 bytes)'];
         yield 'large bytes round down on a failed >' => [$failed('bytes_sent > 1gb', 4503599627370495.5, 'bytes'), 'bytes_sent > 1gb (actual 4503599627370495 bytes)'];

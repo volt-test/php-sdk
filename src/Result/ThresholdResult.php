@@ -3,6 +3,7 @@
 namespace VoltTest\Result;
 
 use VoltTest\Duration;
+use VoltTest\ThresholdExpression;
 
 /**
  * One threshold as the engine evaluated it. The verdict is the engine's: $passed is the
@@ -104,9 +105,19 @@ final readonly class ThresholdResult implements Failure
             '%' => Line::rounded($actual, 2, $up) . '%',
             'req/s' => Line::rounded($actual, 2, $up) . ' req/s',
             'bytes' => Line::rounded($actual, 0, $up) . ' bytes',
-            '' => Line::rounded($actual, 0, $up),
+            '' => Line::rounded($actual, 0, $up) . $this->noun($actual),
             default => Line::exact($actual) . ' ' . $this->unit,
         };
+    }
+
+    // Says what the number of a "failed" threshold counts; other counts are named by their metric.
+    private function noun(float $actual): string
+    {
+        if (ThresholdExpression::metric($this->expr) !== 'failed') {
+            return '';
+        }
+
+        return $actual === 1.0 ? ' failed request' : ' failed requests';
     }
 
     // Away from passing: a failed "<" rounds up and a failed ">" down; a passed one the other

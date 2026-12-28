@@ -37,7 +37,8 @@ final class Result
 
     /**
      * Every threshold of the definition, evaluated over the whole run, in definition order: the
-     * test's, then each scenario's followed by its steps'.
+     * test's, then each scenario's followed by its steps'. An added "failed < 1" (see
+     * VoltTest::thresholds()) is the last of the test's.
      *
      * @var list<ThresholdResult>
      */
@@ -153,8 +154,10 @@ final class Result
      * definition order, then the checks that failed(). A failed "record" check is in $checks but
      * not here.
      *
-     * An empty list does not mean the run passed: a stopped run is not passed() and has no
-     * failures. Check passed() for the verdict.
+     * An empty list does not mean the result is Passed: a stopped run is not passed(), and neither
+     * is a run in which no request got an answer, even when every threshold and check held. A
+     * request still waiting when the test ended counts as interrupted, not as failed. Check
+     * passed() for the verdict, and $errors for why requests failed.
      *
      * Example: foreach ($result->failures() as $failure) { echo $failure->describe(), "\n"; }
      *

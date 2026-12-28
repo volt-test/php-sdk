@@ -24,6 +24,7 @@ class ConfigurationTest extends TestCase
             'name' => 'Test',
             'description' => 'Test Description',
             'virtual_users' => 1,
+            'thresholds' => ['failed < 1'],
         ], $this->config->toArray());
     }
 
@@ -41,6 +42,7 @@ class ConfigurationTest extends TestCase
             'description' => 'Test Description',
             'virtual_users' => 1,
             'target' => ['url' => 'https://example.com', 'idle_timeout' => '30s'],
+            'thresholds' => ['failed < 1'],
         ], $this->config->toRunArray());
     }
 
@@ -184,6 +186,7 @@ class ConfigurationTest extends TestCase
             'duration' => '5m',
             'ramp_up' => '30s',
             'target' => ['idle_timeout' => '1m'],
+            'thresholds' => ['failed < 1'],
         ], $result->toArray());
     }
 

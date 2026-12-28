@@ -65,12 +65,12 @@ class VoltTest
 
     private bool $histograms = false;
 
-    private function __construct(string $name, string $description)
+    private function __construct(string $name, string $description, bool $addErrorLimit = true)
     {
         // First: ErrorHandler's shutdown function throws after a fatal error, which skips later ones.
         ShutdownStop::register();
         ErrorHandler::register();
-        $this->config = new Configuration($name, $description);
+        $this->config = new Configuration($name, $description, $addErrorLimit);
     }
 
     /**
@@ -140,7 +140,8 @@ class VoltTest
      *
      * Top-level thresholds are checked like thresholds(); each is a string or an object with
      * expr, abort_on_fail and delay_abort. An object without abort_on_fail: true is written back
-     * as its expr string. The http object is read as http() takes it, with its eight keys, where 0,
+     * as its expr string. The test keeps the thresholds its JSON has: "failed < 1" is never added, also
+     * not after thresholds(). The http object is read as http() takes it, with its eight keys, where 0,
      * "" and discard_bodies: false mean not set; a repeated top-level http key is refused, and its
      * messages never repeat a value. The tls
      * object is read and checked as tls() takes it, where "" and insecure_skip_verify: false mean
@@ -230,7 +231,7 @@ class VoltTest
         if (! is_string($name) || trim($name) === '') {
             throw new ConfigException('fromJson(): name must be a non-blank string, got ' . self::describe($name));
         }
-        $test = new self($name, self::importString($fields, 'description') ?? '');
+        $test = new self($name, self::importString($fields, 'description') ?? '', addErrorLimit: false);
 
         $httpTimeout = self::importString($fields, 'http_timeout');
         if ($httpTimeout !== null) {
@@ -513,10 +514,16 @@ class VoltTest
     }
 
     /**
-     * Sets pass/fail rules for the whole test. An empty list clears them; a later call replaces them.
+     * Sets pass/fail rules for the whole test. An empty list clears yours; a later call replaces them.
+     *
+     * Without a rule on error_rate or failed here, "failed < 1" is added, except to a test read by
+     * fromJson(): one failed request makes the result Failed. A rule on a scenario or a step does not
+     * replace it. 'error_rate <= 100%' allows every failed request, but a test where no request got
+     * any answer is still Failed.
      *
      * Example: $test->thresholds(['p95 < 500ms', 'error_rate < 1%'])
      * Example: $test->thresholds([Threshold::p95(below: '500ms'), Threshold::errorRate(below: '1%')->abortOnFail()])
+     * Example: $test->thresholds(['error_rate <= 100%']) for a stress test that accepts failed requests
      *
      * @param array<array-key, mixed> $thresholds A list of threshold strings and Threshold rules.
      *
@@ -816,6 +823,8 @@ class VoltTest
 
     /**
      * The test definition, schema_version "2.0". Keys that are not set are left out.
+     * thresholds includes an added "failed < 1" (see thresholds()), as run() and cloud() send it. A test
+     * read by fromJson() never gets one.
      * Scenarios read by fromJson() are their decoded stdClass trees, so empty JSON objects stay objects.
      * Each body_json, and each check's equals or contains number other than a plain integer, in them
      * is an internal object holding the JSON text: toJson() and run() write that text as read, while your own
