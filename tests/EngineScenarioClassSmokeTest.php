@@ -7,17 +7,24 @@ use PHPUnit\Framework\Attributes\Group;
 use PHPUnit\Framework\TestCase;
 use Tests\Scenarios\BuyerScenario;
 use Tests\Scenarios\ClosureScenario;
+use Tests\Scenarios\MemberScenario;
 use Tests\Scenarios\RegionScenario;
+use Tests\Scenarios\SecretRuns;
 use Tests\Scenarios\Shared\LoginSteps;
 use Tests\Scenarios\ShopperScenario;
 use Tests\Scenarios\UploadScenario;
 use Tests\Scenarios\VisitorScenario;
+use Tests\Support\ChecksTraces;
 use Tests\Support\LocalServer;
+use Tests\Support\SavedEnv;
 use VoltTest\Data\Data;
 use VoltTest\Engine;
+use VoltTest\Exceptions\EngineException;
 use VoltTest\Exceptions\ErrorHandler;
 use VoltTest\Exceptions\VoltTestException;
 use VoltTest\Load\Load;
+use VoltTest\Result\Progress;
+use VoltTest\Result\Result;
 use VoltTest\Result\StepResult;
 use VoltTest\Scenario;
 use VoltTest\Steps;
@@ -31,7 +38,11 @@ use VoltTest\VoltTest;
 #[Group('engine-smoke')]
 class EngineScenarioClassSmokeTest extends TestCase
 {
+    use ChecksTraces;
+
     private LocalServer $server;
+
+    private SavedEnv $phpEnv;
 
     private string $cwd;
 
@@ -42,6 +53,7 @@ class EngineScenarioClassSmokeTest extends TestCase
         parent::setUp();
         ErrorHandler::register();
         $this->cwd = (string) getcwd();
+        $this->phpEnv = new SavedEnv();
 
         $this->server = new LocalServer();
         $this->server->start();
@@ -49,6 +61,7 @@ class EngineScenarioClassSmokeTest extends TestCase
 
     protected function tearDown(): void
     {
+        $this->phpEnv->restore();
         chdir($this->cwd);
         if ($this->dir !== null) {
             rmdir($this->dir);
@@ -177,6 +190,70 @@ class EngineScenarioClassSmokeTest extends TestCase
         $result->scenario(RegionScenario::class);
     }
 
+    public function testRunOneClassAgainstTheRealEngine(): void
+    {
+        $this->useInstalledEngine();
+        $this->inEmptyDir();
+        $windows = [];
+        $run = static function (string $target) use (&$windows): Result {
+            return MemberScenario::run(
+                target: $target,
+                // Long enough for an OS that takes a second or two to refuse a connection.
+                load: Load::constant(virtualUsers: 1, duration: '3s'),
+                http: ['timeout' => '5s'],
+                thresholds: ['error_rate < 1%'],
+                env: ['TOKEN' => 'SENTINELTOKEN'],
+                onProgress: static function (Progress $p) use (&$windows): void {
+                    $windows[] = $p;
+                }
+            );
+        };
+
+        $result = $run($this->server->url());
+
+        $this->assertTrue($result->passed());
+        $this->assertCount(1, $result->scenarios);
+        $this->assertSame('Member of the shop', $result->scenario(MemberScenario::class)->name);
+        $this->assertGreaterThan(0, $result->scenario(MemberScenario::class)->step('Buy')->requests);
+        $this->assertSame(0, $result->summary->failedRequests);
+        $this->assertNotEmpty($windows);
+        $this->assertSame(['csv-user@example.com&token=SENTINELTOKEN'], $this->emails());
+        $this->assertStringNotContainsString('SENTINEL', $result->toJson());
+        $this->assertStringNotContainsString('users.csv', $result->toJson(), 'The result names the data file');
+
+        // Nothing listens on port 1.
+        $broken = $run('http://127.0.0.1:1');
+
+        $this->assertFalse($broken->passed());
+        $this->assertGreaterThan(0, $broken->summary->failedRequests);
+        $this->assertStringNotContainsString('SENTINEL', $broken->toJson());
+    }
+
+    public function testTheTlsOptionsOfRunReachTheRealEngine(): void
+    {
+        $this->useInstalledEngine();
+
+        // The SDK leaves PEM checks to the engine, so this certificate reaches it.
+        $this->expectException(EngineException::class);
+        $this->expectExceptionMessage('tls.ca_cert');
+
+        BuyerScenario::run(
+            $this->server->url(),
+            Load::constant(virtualUsers: 1, duration: '1s'),
+            tls: ['caCert' => "-----BEGIN CERTIFICATE-----\nAAAA\n-----END CERTIFICATE-----\n"]
+        );
+    }
+
+    public function testAnExceptionFromOnProgressShowsNoEnvValue(): void
+    {
+        $this->useInstalledEngine();
+        $url = $this->server->url();
+
+        $thrown = $this->assertThrowsWithoutShowing(SecretRuns::SECRET, static fn () => SecretRuns::throwInOnProgress($url));
+
+        $this->assertSame('from onProgress', $thrown->getMessage());
+    }
+
     public function testAnImportedTestRunsFromItsDataContent(): void
     {
         $this->inEmptyDir();
@@ -201,6 +278,14 @@ class EngineScenarioClassSmokeTest extends TestCase
 
         $this->assertTrue($test->run()->passed());
         $this->assertSame(['stored-user@example.com'], $this->emails());
+    }
+
+    /**
+     * Makes Scenario::run(), which takes no engine, use the one Composer installed.
+     */
+    private function useInstalledEngine(): void
+    {
+        $this->phpEnv->set('VOLTTEST_BINARY', self::engine()->binaryPath());
     }
 
     /**

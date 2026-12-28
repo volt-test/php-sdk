@@ -10,7 +10,7 @@ trait ChecksTraces
      * arguments, for the exception and every previous one. The frames of the unit tests and of
      * PHPUnit are skipped, because they can hold it.
      */
-    private function assertThrowsWithoutShowing(string $secret, \Closure $call): \Throwable
+    private function assertThrowsWithoutShowing(#[\SensitiveParameter] string $secret, \Closure $call): \Throwable
     {
         $previous = ini_set('zend.exception_ignore_args', '0');
         $thrown = null;

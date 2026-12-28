@@ -193,11 +193,11 @@ class ScenarioClassTest extends TestCase
         );
     }
 
-    public function testScenarioTakesOnlyTwoNamesFromTheClassesOfUsers(): void
+    public function testScenarioTakesOnlyThreeNamesFromTheClassesOfUsers(): void
     {
         $methods = array_map(static fn (\ReflectionMethod $m): string => $m->getName(), (new \ReflectionClass(Scenario::class))->getMethods());
 
-        $this->assertSame(['configure', 'steps'], $methods);
+        $this->assertSame(['configure', 'steps', 'run'], $methods);
         $this->assertSame([], (new \ReflectionClass(Scenario::class))->getProperties());
     }
 

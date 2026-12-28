@@ -45,11 +45,13 @@ final readonly class Tls
      */
     public static function fromArguments(
         bool $insecureSkipVerify,
+        #[\SensitiveParameter]
         ?string $minVersion,
         #[\SensitiveParameter]
         ?string $clientCert,
         #[\SensitiveParameter]
         ?string $clientKey,
+        #[\SensitiveParameter]
         ?string $caCert,
     ): ?self {
         return self::checked($insecureSkipVerify, $minVersion, $clientCert, $clientKey, $caCert, definition: false);
@@ -124,11 +126,13 @@ final readonly class Tls
      */
     private static function checked(
         bool $insecureSkipVerify,
+        #[\SensitiveParameter]
         ?string $minVersion,
         #[\SensitiveParameter]
         ?string $clientCert,
         #[\SensitiveParameter]
         ?string $clientKey,
+        #[\SensitiveParameter]
         ?string $caCert,
         bool $definition,
     ): ?self {

@@ -29,6 +29,102 @@ True parallel execution of virtual users
 Minimal resource footprint during test execution
 Accurate timing and metrics collection
 
+## Scenarios as classes
+
+A scenario can be a class, so several tests can use it. `configure()` holds its settings, and `steps()` its steps:
+
+```php
+// BuyerScenario.php, with a users.csv next to it
+use VoltTest\Data\Csv;
+use VoltTest\Scenario;
+use VoltTest\ScenarioConfig;
+use VoltTest\Steps;
+
+final class BuyerScenario extends Scenario
+{
+    public function configure(ScenarioConfig $c): void
+    {
+        $c->thinkTime('1s-3s')->data(Csv::file('users.csv'));
+    }
+
+    public function steps(Steps $s): void
+    {
+        $s->include(LoginSteps::class, prefix: 'Auth');
+        $s->step('Order')->post('/orders')->json(['sku' => 'lamp'])->checkStatus(200);
+    }
+}
+```
+
+`include()` adds steps that several classes share. With the prefix, this one is `Auth: Login` in the result:
+
+```php
+// LoginSteps.php
+use VoltTest\SharedSteps;
+use VoltTest\Steps;
+
+final class LoginSteps implements SharedSteps
+{
+    public function steps(Steps $s): void
+    {
+        $s->step('Login')->post('/login')
+            ->json(['email' => '${email}', 'password' => '${env.SHOP_PASSWORD}'])
+            ->checkStatus(200);
+    }
+}
+```
+
+`run()` runs one class on its own:
+
+```php
+use VoltTest\Load\Load;
+
+$result = BuyerScenario::run(
+    target: 'https://shop.example.com',
+    load: Load::constant(virtualUsers: 10, duration: '1m'),
+    thresholds: ['error_rate < 1%'],
+    env: ['SHOP_PASSWORD' => getenv('SHOP_PASSWORD') ?: ''],
+);
+
+echo $result->summary->p95, "\n";
+exit($result->passed() ? 0 : 1);
+```
+
+`scenarios()` puts classes into a test, next to inline scenarios. Give every scenario a weight, or none:
+
+```php
+use VoltTest\Load\Load;
+use VoltTest\VoltTest;
+
+$test = VoltTest::create('Shop')
+    ->target('https://shop.example.com')
+    ->load(Load::constant(virtualUsers: 20, duration: '1m'))
+    ->scenarios([BuyerScenario::class => 30]);
+$test->scenario('Visitor', weight: 70)->thinkTime('1s-3s')->step('Home')->get('/')->checkStatus(200);
+
+$result = $test->run(env: ['SHOP_PASSWORD' => getenv('SHOP_PASSWORD') ?: '']);
+
+echo $result->scenario(BuyerScenario::class)->step('Auth: Login')->p95, "\n";
+exit($result->passed() ? 0 : 1);
+```
+
+To run one class in the cloud, pass it to `scenarios()` and start the run with `dispatch()`, as [Cloud runs](#cloud-runs) describes:
+
+```php
+use VoltTest\Load\Load;
+use VoltTest\VoltTest;
+
+$cloud = VoltTest::create('Buyer')
+    ->target('https://shop.example.com')
+    ->load(Load::constant(virtualUsers: 500, duration: '5m'))
+    ->scenarios([BuyerScenario::class])
+    ->cloud(env: ['SHOP_PASSWORD' => getenv('SHOP_PASSWORD') ?: '']);
+```
+
+- **`run()`** needs `load:` unless `configure()` calls `load()`, and leaves the class's weight out. It also takes `http:`, `tls:` and `onProgress:`. A `runOnce()` or `teardown()` class can't run alone.
+- **Constructor arguments:** pass an object to `scenarios()`, such as `new RegionScenario('de')`. `run()` only takes a class that needs none.
+- **Files:** a relative path in a class is read from the folder of the class's own file. For a cloud run that uploads files, start PHP in your project's folder.
+- **JSON:** `toJson()` writes the same JSON for a class as for the inline form. `fromJson()` reads the scenarios back, but not their classes, so look up their results by name.
+
 ## Cloud runs
 
 `cloud()` runs the same test on VoltTest Cloud's load nodes instead of on your machine.

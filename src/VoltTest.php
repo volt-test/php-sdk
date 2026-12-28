@@ -90,6 +90,43 @@ class VoltTest
     }
 
     /**
+     * The test Scenario::run() runs: the class as its only scenario, without its weight, and named
+     * after it. The class is used only once $http and $tls are checked.
+     *
+     * @internal
+     *
+     * @param class-string<Scenario> $class
+     * @param array{timeout?: Duration|string, idleTimeout?: Duration|string, debug?: bool, followRedirects?: bool, maxRedirects?: int, version?: string, maxBodySize?: string, discardBodies?: bool, connectTimeout?: Duration|string, tlsHandshakeTimeout?: Duration|string, responseHeaderTimeout?: Duration|string} $http
+     * @param array{insecureSkipVerify?: bool, minVersion?: string, clientCert?: string, clientKey?: string, caCert?: string} $tls
+     * @param array<array-key, mixed> $thresholds
+     *
+     * @throws ConfigException as Scenario::run() describes
+     * @throws VoltTestException when the load can't be written
+     */
+    public static function forScenario(
+        string $class,
+        string $target,
+        ?Load $load,
+        array $http,
+        #[\SensitiveParameter]
+        array $tls,
+        array $thresholds,
+    ): self {
+        OptionsArgument::check('http', $http);
+        OptionsArgument::check('tls', $tls);
+
+        $label = UserClass::label($class);
+        $test = new self($label, '');
+        $test->addScenarios([$class => null], $label . '::run()', alone: true, loadGiven: $load !== null);
+        $test->target($target);
+        if ($load !== null) {
+            $test->load($load);
+        }
+
+        return $test->http(...$http)->tls(...$tls)->thresholds($thresholds);
+    }
+
+    /**
      * Reads a test definition written by toJson() or another schema_version "2.0" tool.
      *
      * Scenarios are kept exactly as written; only their names, run_once, teardown, load and start_at are checked here, and two
@@ -381,11 +418,13 @@ class VoltTest
      */
     public function tls(
         bool $insecureSkipVerify = false,
+        #[\SensitiveParameter]
         ?string $minVersion = null,
         #[\SensitiveParameter]
         ?string $clientCert = null,
         #[\SensitiveParameter]
         ?string $clientKey = null,
+        #[\SensitiveParameter]
         ?string $caCert = null,
     ): self {
         $this->config->setTls(Tls::fromArguments($insecureSkipVerify, $minVersion, $clientCert, $clientKey, $caCert));
@@ -591,6 +630,23 @@ class VoltTest
      */
     public function scenarios(#[\SensitiveParameter] array $items): self
     {
+        $this->addScenarios($items, 'scenarios()');
+
+        return $this;
+    }
+
+    /**
+     * Adds the entries of scenarios(), or the one class Scenario::run() runs, which also names the test.
+     *
+     * @param array<int|class-string<Scenario>, class-string<Scenario>|Scenario|int|null> $items
+     * @param string $caller how a message about a class starts: "scenarios()"
+     * @param bool $alone whether run() runs the class; $items is then its name => null
+     * @param bool $loadGiven with $alone, whether run() got a load
+     *
+     * @throws ConfigException as scenarios() describes, or, with $alone, when the class can't run alone
+     */
+    private function addScenarios(#[\SensitiveParameter] array $items, string $caller, bool $alone = false, bool $loadGiven = false): void
+    {
         $added = [];
         $entry = 0;
         $position = 0;
@@ -605,7 +661,9 @@ class VoltTest
                 ));
             }
             $weight = is_string($key) ? self::itemWeight($key, $item) : null;
-            $scenario = self::itemScenario(is_string($key) ? $key : $item, $entry++);
+            $scenario = $alone && is_string($key)
+                ? self::aloneScenario($key, $caller)
+                : self::itemScenario(is_string($key) ? $key : $item, $entry++);
             $class = UserClass::label($scenario::class);
             // Only the name of an anonymous class has more than its label.
             $anonymous = $class !== $scenario::class;
@@ -623,12 +681,15 @@ class VoltTest
             } finally {
                 $config->close();
             }
+            if ($alone) {
+                self::checkAlone($caller, $builder->isLoad(), $builder->hasOwnLoad(), $loadGiven);
+            }
             if (is_string($key)) {
                 $builder->weigh($weight);
             }
             $name = $builder->getName();
             if ($anonymous && $name === $class) {
-                throw new ConfigException('scenarios(): an anonymous class has no name of its own; set one with $c->name() in configure()');
+                throw new ConfigException($caller . ': an anonymous class has no name of its own; set one with $c->name() in configure()');
             }
             if ($this->isNameUsed($name, $added)) {
                 throw new ConfigException(sprintf(
@@ -640,10 +701,49 @@ class VoltTest
             }
             $scenario->steps(new Steps($builder, origin: new StepsOrigin($folder)));
             $added[] = $builder;
+            if ($alone) {
+                $this->config->setName($name);
+            }
         }
         array_push($this->scenarios, ...$added);
+    }
 
-        return $this;
+    /**
+     * The scenario object of the class Scenario::run() runs. A static call can't take an object, so
+     * the messages point to scenarios().
+     *
+     * @param class-string<Scenario> $class
+     *
+     * @throws ConfigException when the class can't be created from its name
+     */
+    private static function aloneScenario(string $class, string $caller): Scenario
+    {
+        $label = UserClass::label($class);
+        if ((new \ReflectionClass($class))->isAbstract()) {
+            throw new ConfigException(sprintf('%s: %s is abstract; call run() on a class that extends it', $caller, $label));
+        }
+        // 'new Scenario@anonymous(...)' is not PHP.
+        $instead = $label === $class ? 'use VoltTest::create() and scenarios([new %s(...)])' : 'use VoltTest::create() and pass the object to scenarios()';
+
+        return UserClass::create($class, Scenario::class, $caller, $instead);
+    }
+
+    /**
+     * @param string $caller as addScenarios() takes it
+     *
+     * @throws ConfigException when a scenario can't run alone as its configure() left it
+     */
+    private static function checkAlone(string $caller, bool $isLoad, bool $hasOwnLoad, bool $loadGiven): void
+    {
+        $problem = match (true) {
+            ! $isLoad => ": a runOnce() or teardown() scenario can't run alone; pass it to scenarios() next to a scenario that runs under load",
+            ! $hasOwnLoad && ! $loadGiven => ' needs a load: pass load:, or call $c->load() in configure()',
+            $hasOwnLoad && $loadGiven => ': the class sets its own load; leave out load:, or remove $c->load() from configure()',
+            default => null,
+        };
+        if ($problem !== null) {
+            throw new ConfigException($caller . $problem);
+        }
     }
 
     /**
