@@ -435,10 +435,11 @@ class VoltTest
 
     /**
      * Sets cookies every request sends, by name. A scenario's or a step's cookies() of the same
-     * name replaces one, and so does a cookie a response set, kept per virtual user. They are not
-     * kept with the cookies responses set, so Step::clearCookies() leaves them. A later call
-     * replaces them all, and an empty array removes them. The values are part of the test:
-     * toArray(), toJson() and the stored cloud test hold them, so use ${env.NAME} for a secret.
+     * name replaces one, and so does a cookie a response set, for as long as the scenario keeps it
+     * (see ScenarioBuilder::cookies()). They are not kept with the cookies responses set, so
+     * Step::clearCookies() leaves them. A later call replaces them all, and an empty array removes
+     * them. The values are part of the test: toArray(), toJson() and the stored cloud test hold
+     * them, so use ${env.NAME} for a secret.
      *
      * Example: $test->cookies(['locale' => 'en-GB', 'session' => '${env.SESSION_ID}'])
      *
@@ -461,11 +462,12 @@ class VoltTest
     }
 
     /**
-     * Sets variables every virtual user starts with, read as ${name} in the steps. They have the
+     * Sets variables every iteration starts with, read as ${name} in the steps. They have the
      * lowest precedence: a CSV column or JSON key, an extracted value or a built-in of the same
-     * name wins, and a scenario's vars() of the same name replaces one. A later call replaces them
-     * all, and an empty array removes them. The values are part of the test: toArray(), toJson()
-     * and the stored cloud test hold them, so use ${env.NAME} for a secret.
+     * name wins, and a scenario's vars() of the same name replaces one. A ${name} with no value
+     * anywhere is sent as written. A later call replaces them all, and an empty array removes them.
+     * The values are part of the test: toArray(), toJson() and the stored cloud test hold them, so
+     * use ${env.NAME} for a secret.
      *
      * Example: $test->vars(['currency' => 'EUR', 'api-version' => '2'])
      *
@@ -902,8 +904,9 @@ class VoltTest
      * Without engine(), or with Engine::locate(), the first run() looks the engine up in this
      * order: VOLTTEST_BINARY, then the first `volt-test` on PATH outside Composer's bin directory,
      * then Composer's bin directory, where run() first installs the engine when it is missing or
-     * another version: it downloads it, checks its SHA-256 and prints nothing. An engine from
-     * VOLTTEST_BINARY or PATH that can't run 2.0 definitions fails the run, naming where it was found.
+     * another version: it downloads it, checks its SHA-256 and prints nothing. With an engine from
+     * VOLTTEST_BINARY or PATH that can't run 2.0 definitions, or is a 2.0 preview too old for this
+     * SDK, run() throws and names where it was found.
      *
      * Example: $result = $test->run(fn (Progress $p) => printf("%s  users: %d\n", $p->elapsed, $p->activeVirtualUsers));
      * Example: $result = $test->run(env: ['TOKEN' => $token]);
@@ -920,7 +923,8 @@ class VoltTest
      *                         scenario or SharedSteps class, from the folder of the class file, which
      *                         can't be in a .phar), VOLTTEST_BINARY is not an executable file, or the
      *                         engine is missing, can't be started or doesn't report its version in time
-     * @throws UnsupportedByEngineException when the engine can't run 2.0 definitions
+     * @throws UnsupportedByEngineException when the engine can't run 2.0 definitions, or is a 2.0
+     *                                      preview too old for this SDK
      * @throws EngineException when the engine could not run the test, e.g. it refused the
      *                         definition; the message is the engine's
      * @throws RunStoppedException when a signal stopped the run, or PHP got one during it; result()
@@ -942,8 +946,8 @@ class VoltTest
      * A client that runs this test in VoltTest Cloud instead of on this machine. It holds the test
      * as it is now. Nothing is sent before CloudClient::dispatch(), which runs the engine that
      * engine() sets, looked up as run() describes. dispatch() throws UnsupportedByEngineException when
-     * that engine can't run 2.0 definitions, or can't run cloud tests, which need protocol_version 3
-     * or higher.
+     * that engine can't run 2.0 definitions, is a 2.0 preview too old for this SDK, or can't run cloud
+     * tests, which need protocol_version 3 or higher.
      *
      * The API key and the env values are never part of the test: toArray(), toJson() and the
      * stored cloud test don't hold them. Everything set on the test is, including an inline

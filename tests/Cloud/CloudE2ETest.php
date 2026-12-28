@@ -29,6 +29,8 @@ use VoltTest\Result\Result;
 use VoltTest\Result\ScenarioResult;
 use VoltTest\Result\StepResult;
 use VoltTest\Result\ThresholdResult;
+use VoltTest\ScenarioBuilder;
+use VoltTest\Step;
 use VoltTest\VoltTest;
 
 /**
@@ -487,6 +489,64 @@ class CloudE2ETest extends TestCase
         $this->assertSame(sprintf('failed < 1 (actual %d failed requests)', $failed), $limit->describe());
     }
 
+    /**
+     * The engine on the load node decides what an iteration keeps, not the engine the SDK starts. A
+     * check that passed more often than there are virtual users saw one of them come back.
+     *
+     * @param list<string> $regions
+     */
+    #[DataProvider('loadNodes')]
+    public function testEveryIterationIsANewVisitorAndAOncePerVuLoginStays(array $regions): void
+    {
+        $virtualUsers = 4;
+        $test = VoltTest::create(sprintf('sdk cloud-e2e new visitor %s', $this->stamp))->target(self::TARGET)
+            ->load(Load::constant(virtualUsers: $virtualUsers, duration: '10s'));
+        $buyer = $test->scenario('Buyer')->thinkTime('100ms');
+        // In assert() a variable that is not set reads as "".
+        $buyer->step('Arrive')->get('/cookies')
+            ->assert('len(json("cookies")) == 0', name: 'no cookies')
+            ->assert('buyer_session == "" && member_session == ""', name: 'no saved session');
+        $this->formLogin($buyer, 'buyer_session');
+        // With one name for both sessions, the member's check would also pass when scenarios share values.
+        $member = $test->scenario('Member')->thinkTime('100ms');
+        foreach ($this->formLogin($member, 'member_session') as $step) {
+            $step->oncePerVu();
+        }
+
+        $result = $this->runOnNodes('leg 12', $test, $regions)->result();
+
+        $buyer = $result->scenario('Buyer');
+        $member = $result->scenario('Member');
+        $buyerLogins = $buyer->step('Login')->requests;
+        $memberLogins = $member->step('Login')->requests;
+        // assert() only records a failure by default, so failures() does not have it.
+        $failed = array_values(array_filter($result->checks, static fn (CheckResult $check): bool => $check->fails > 0));
+        self::log(sprintf(
+            'leg 12: Buyer %d iterations %d logins, Member %d iterations %d logins, failed checks: %s',
+            $buyer->iterations,
+            $buyerLogins,
+            $member->iterations,
+            $memberLogins,
+            self::describe($failed)
+        ));
+
+        $this->assertSame('(none)', self::describe($failed));
+        $this->assertTrue($result->passed(), 'Failures: ' . self::describe($result->failures()));
+        $this->assertSame('completed', $result->status);
+        $passes = [];
+        foreach ($result->checks as $check) {
+            $passes["{$check->scenario} {$check->step}: {$check->name}"] = $check->passes;
+        }
+        foreach (['Buyer Arrive: no cookies', 'Buyer Arrive: no saved session', 'Buyer Account: own session', 'Member Account: own session'] as $name) {
+            $this->assertGreaterThan($virtualUsers, $passes[$name] ?? 0, $name . ': no virtual user ran it twice');
+        }
+        // An iteration cut off at the end can have sent its login without being counted.
+        $this->assertGreaterThanOrEqual($buyer->iterations, $buyerLogins);
+        $this->assertLessThanOrEqual($buyer->iterations + $virtualUsers, $buyerLogins);
+        $this->assertGreaterThan(0, $memberLogins);
+        $this->assertLessThanOrEqual($virtualUsers, $memberLogins, 'A member logged in more than once');
+    }
+
     public function testAbortOnFailThresholdAbortsTheRun(): void
     {
         $test = VoltTest::fromJson($this->definition('abort', [
@@ -672,12 +732,47 @@ class CloudE2ETest extends TestCase
     }
 
     /**
-     * Runs a test that sets no error limit, asserts that the stored test has the added one and that
-     * the run had one load node, or one in each of $regions, and returns the result.
+     * Adds the steps of a form login, which checks a CSRF cookie, and a page that must see the
+     * session of that login. Returns the login's two steps.
+     *
+     * @return array{Step, Step}
+     */
+    private function formLogin(ScenarioBuilder $scenario, string $session): array
+    {
+        $form = $scenario->step('Form')->get('/forms/login')
+            ->extractHtml('csrf', 'input[name=_token]', attribute: 'value', required: true);
+        $login = $scenario->step('Login')->post('/forms/login')->form(['_token' => '${csrf}', 'username' => 'u'])
+            ->checkStatus(200)->extractJson($session, 'session', required: true);
+        // Logged out, both sides of the == read as "", so the variable must hold a session.
+        $scenario->step('Account')->get('/cookies')
+            ->assert($session . ' != "" && json("cookies.session") == ' . $session, name: 'own session');
+
+        return [$form, $login];
+    }
+
+    /**
+     * Runs a test that sets no error limit, asserts that the stored test has the added one, and
+     * returns the result.
      *
      * @param list<string> $regions in alphabetical order
      */
     private function resultWithAddedLimit(VoltTest $test, string $name, array $regions): Result
+    {
+        $run = $this->runOnNodes('leg 11', $test, $regions);
+        $definition = $this->storedDefinition($this->apiGet('/tests/lookup?name=' . rawurlencode($name)), $run->testId);
+        $stored = json_decode($definition, true, 512, JSON_THROW_ON_ERROR);
+        $this->assertIsArray($stored);
+        $this->assertSame(['failed < 1'], $stored['thresholds'] ?? null);
+
+        return $run->result();
+    }
+
+    /**
+     * Runs a test to its end and asserts that the run had one load node, or one in each of $regions.
+     *
+     * @param list<string> $regions in alphabetical order
+     */
+    private function runOnNodes(string $leg, VoltTest $test, array $regions): CloudRun
     {
         $run = $this->dispatch($test->cloud(apiKey: $this->key(), regions: $regions));
         $result = $run->wait('15m')->result();
@@ -688,7 +783,8 @@ class CloudE2ETest extends TestCase
         sort($seen);
         // Before the assertions, so a wrong verdict leaves its run id and numbers behind.
         self::log(sprintf(
-            'leg 11: run %s, final status %s, passed %s, %d requests %d failed, thresholds: %s, %d node(s) in %s',
+            '%s: run %s, final status %s, passed %s, %d requests %d failed, thresholds: %s, %d node(s) in %s',
+            $leg,
             $run->id,
             $result->status,
             $result->passed() ? 'true' : 'false',
@@ -704,12 +800,7 @@ class CloudE2ETest extends TestCase
             $this->assertSame($regions, $seen);
         }
 
-        $definition = $this->storedDefinition($this->apiGet('/tests/lookup?name=' . rawurlencode($name)), $run->testId);
-        $stored = json_decode($definition, true, 512, JSON_THROW_ON_ERROR);
-        $this->assertIsArray($stored);
-        $this->assertSame(['failed < 1'], $stored['thresholds'] ?? null);
-
-        return $result;
+        return $run;
     }
 
     /**

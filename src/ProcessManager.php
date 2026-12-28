@@ -18,6 +18,10 @@ class ProcessManager
 {
     private const SCHEMA_VERSION = '2.0';
 
+    // The first 2.0 preview that starts every iteration as a new visitor. An older one takes the
+    // same tests, but keeps cookies and extracted values between iterations.
+    private const OLDEST_PREVIEW = 3;
+
     private const PREVIEW_ENV = 'VOLTTEST_SCHEMA_PREVIEW';
 
     // The engine's exit codes: the run did not pass, an error, a signal stopped it.
@@ -77,7 +81,7 @@ class ProcessManager
 
     /**
      * @param 'VOLTTEST_BINARY'|'PATH'|null $foundIn where Engine::locate() found the binary, named
-     *                                              when it can't run 2.0 definitions
+     *                                              when the version check refuses it
      */
     public function __construct(string $binaryPath, ?string $foundIn = null)
     {
@@ -114,7 +118,8 @@ class ProcessManager
      *
      * @throws ConfigException when the definition can't be encoded, or the engine is missing,
      *                         can't be started or doesn't report its version in time
-     * @throws UnsupportedByEngineException when the engine can't run 2.0 definitions
+     * @throws UnsupportedByEngineException when the engine can't run 2.0 definitions, or is a 2.0
+     *                                      preview too old for this SDK
      * @throws EngineException when the engine could not run the test or wrote no complete result
      * @throws RunStoppedException when a signal stopped the run (exit code 130), PHP got a stop
      *                             signal during it, or the engine had to be killed
@@ -190,7 +195,8 @@ class ProcessManager
     /**
      * Checks once per instance that the engine can run 2.0 definitions, and that it has the cloud modes.
      *
-     * @throws UnsupportedByEngineException when it can't run 2.0 definitions or cloud tests
+     * @throws UnsupportedByEngineException when it can't run 2.0 definitions or cloud tests, or is a
+     *                                      2.0 preview too old for this SDK
      * @throws ConfigException when it is missing, can't be started or doesn't report its version in time
      *
      * @internal
@@ -561,7 +567,8 @@ class ProcessManager
     }
 
     /**
-     * @throws UnsupportedByEngineException when the engine can't run 2.0 definitions
+     * @throws UnsupportedByEngineException when the engine can't run 2.0 definitions, or is a 2.0
+     *                                      preview too old for this SDK
      * @throws ConfigException when it is missing, can't be started or doesn't report its version in time
      */
     private function checkEngineVersion(): void
@@ -605,7 +612,29 @@ class ProcessManager
             ))));
         }
 
+        if (is_string($version)
+            && preg_match('/\A2\.0\.0-preview\.([0-9]+)\z/', $version, $preview) === 1
+            && (int) $preview[1] < self::OLDEST_PREVIEW) {
+            throw new UnsupportedByEngineException(self::withOldestVersion($this->oldPreviewMessage()));
+        }
+
         $this->engineChecked = true;
+    }
+
+    private function oldPreviewMessage(): string
+    {
+        return sprintf(
+            'The engine at %s (version %s) is too old for this SDK: it keeps cookies and extracted values from one '
+            . 'iteration to the next, and 2.0 tests start every iteration as a new visitor.',
+            $this->binaryPath,
+            $this->engineVersion
+        ) . match ($this->foundIn) {
+            'VOLTTEST_BINARY' => ' It is the binary VOLTTEST_BINARY names: point VOLTTEST_BINARY or Engine::at() at a '
+                . 'newer engine, or unset VOLTTEST_BINARY.',
+            'PATH' => ' It was found on PATH: replace or remove it there, or point VOLTTEST_BINARY or Engine::at() at a '
+                . 'newer engine.',
+            null => ' Point Engine::at() at a newer engine, or leave engine() out, so the SDK finds or installs one.',
+        };
     }
 
     private function engineVersionMessage(string $problem): string

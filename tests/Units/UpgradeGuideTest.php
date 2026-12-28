@@ -94,13 +94,41 @@ class UpgradeGuideTest extends TestCase
         $opening = self::opening();
 
         foreach ([
-            'keeps the cookies its responses set and sends them back, by default; `$scenario->cookies(false)` turns that off',
-            '1.x kept none unless you called `autoHandleCookies()`',
+            'the cookies that responses set are sent back by default; `$scenario->cookies(false)` turns that off',
             "`cookies(['locale' => 'en-GB'])` on the test, a scenario or a step",
-            "`clearCookies()` drops the kept ones",
+            "a step's `clearCookies()` drops the ones its own scenario kept",
             '`header()` replaces an earlier header of the same name in any case',
             "pass a list: `header('Accept', ['application/json', 'text/plain'])`",
             "`host('shop.example.com')` sets the Host header",
+        ] as $needle) {
+            $this->assertStringContainsString($needle, $opening);
+        }
+    }
+
+    /**
+     * The opening section's lines on what an iteration starts with, which the engine smoke tests pin.
+     */
+    public function testOpeningSectionStatesThatEveryIterationIsANewVisitor(): void
+    {
+        $opening = self::opening();
+
+        foreach ([
+            'Every iteration now starts as a new visitor: no cookies, and no extracted values except those of a `runOnce()` scenario',
+            'Scenarios never share cookies or extracted values',
+            'In 1.x each virtual user kept its extracted values for the whole test, in every scenario',
+            'its cookies too when you called `autoHandleCookies()`, which is gone',
+            'A `${name}` with no value is sent as written, unless `vars()` has that name; 1.x sent nothing in its place',
+            // Log in once.
+            'To log in once per virtual user, put `oncePerVu()` on the login step',
+            'all its cookies and the values its `oncePerVu()` steps extract; its other values still start unset in every iteration',
+            "A condition on the login can't replace it, and no error names the cause",
+            "with `onlyIf('iteration == 0')` the later iterations are logged out",
+            'with `skipIf(\'token != ""\')` the login runs in every iteration',
+            // Paging, and one login for several scenarios.
+            'extracts the next page starts from page one in every iteration',
+            "put `cookies(['sid' => '\${sid}'])` on each of the other scenarios",
+            "Don't put it on the whole test: the login itself would then send the text `sid=\${sid}`",
+            'VoltTest Cloud refuses `runOnce()` scenarios for now; there, give each scenario its own `oncePerVu()` login',
         ] as $needle) {
             $this->assertStringContainsString($needle, $opening);
         }

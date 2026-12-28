@@ -10,6 +10,7 @@ use Tests\Support\TestableProcessManager;
 use VoltTest\Engine;
 use VoltTest\Exceptions\ConfigException;
 use VoltTest\Exceptions\ErrorHandler;
+use VoltTest\Exceptions\UnsupportedByEngineException;
 use VoltTest\Platform;
 use VoltTest\ProcessManager;
 use VoltTest\Result\Result;
@@ -24,11 +25,14 @@ class EngineLocateTest extends TestCase
 {
     use EngineLookupEnvironment;
 
-    private const VERSION = 'v2.0.0-preview.2';
+    private const VERSION = 'v2.0.0-preview.3';
 
-    private const ENGINE_20 = '{"engine_version":"2.0.0-preview.1","protocol_version":2,"supported_schema_versions":["1","2.0"]}';
+    private const ENGINE_20 = '{"engine_version":"2.0.0","protocol_version":2,"supported_schema_versions":["1","2.0"]}';
 
     private const ENGINE_1 = '{"engine_version":"1.2.0","supported_schema_versions":["1"]}';
+
+    /** Says it supports 2.0, but keeps cookies and extracted values between iterations. */
+    private const ENGINE_OLD_PREVIEW = '{"engine_version":"2.0.0-preview.2","protocol_version":3,"supported_schema_versions":["1","2.0"]}';
 
     private const OLDEST = ' The oldest engine version that works is ' . self::VERSION . '.';
 
@@ -299,15 +303,24 @@ class EngineLocateTest extends TestCase
         $this->assertSame([$this->dir('path') . DIRECTORY_SEPARATOR . 'volt-test.exe', 'PATH'], Engine::locate()->resolve());
     }
 
-    #[Group('engine-smoke')]
-    public function testOldEngineInComposerBinOnPathIsReplacedNotReported(): void
+    /**
+     * @return array<string, array{string, string}>
+     */
+    public static function replacedEngines(): array
     {
-        // A 1.x engine left by an SDK upgrade, executable, with its version file, and Composer's
+        return ['1.x' => ['v1.2.0', self::ENGINE_1], 'an older 2.0 preview' => ['v2.0.0-preview.2', self::ENGINE_OLD_PREVIEW]];
+    }
+
+    #[Group('engine-smoke')]
+    #[DataProvider('replacedEngines')]
+    public function testOldEngineInComposerBinOnPathIsReplacedNotReported(string $version, string $versionReport): void
+    {
+        // An engine left by an SDK upgrade, executable, with its version file, and Composer's
         // bin directory on PATH under another spelling, as `composer test` does.
         mkdir($this->binDir);
-        file_put_contents(Platform::getBinaryPath(), self::engineScript(self::ENGINE_1, 0));
+        file_put_contents(Platform::getBinaryPath(), self::engineScript($versionReport, 0));
         chmod(Platform::getBinaryPath(), 0755);
-        file_put_contents($this->binDir . '/.volt-test-version', 'v1.2.0');
+        file_put_contents($this->binDir . '/.volt-test-version', $version);
         $this->setPath($this->emptyPathDir(), $this->binDir . '/../bin');
         $this->serveRealEngine();
 
@@ -432,6 +445,47 @@ class EngineLocateTest extends TestCase
                 . ($source === 'PATH' ? self::PATH_FIX : self::ENV_FIX),
                 $e->getMessage()
             );
+        }
+        $this->assertFileDoesNotExist($marker);
+        $this->assertSame([], $this->downloads);
+    }
+
+    /**
+     * @return array<string, array{string, string}>
+     */
+    public static function placesOfAnOldPreview(): array
+    {
+        return [
+            'PATH' => ['PATH', ' It was found on PATH: replace or remove it there'],
+            'VOLTTEST_BINARY' => ['VOLTTEST_BINARY', ' It is the binary VOLTTEST_BINARY names: point'],
+            'Engine::at()' => ['Engine::at()', ' Point Engine::at() at a newer engine'],
+        ];
+    }
+
+    #[DataProvider('placesOfAnOldPreview')]
+    public function testRunAndDispatchRefuseAnOlderPreviewBeforeTheRun(string $place, string $fix): void
+    {
+        $this->skipOnWindows('The fake engine is a POSIX sh script');
+        $marker = $this->tempRoot . '/ran';
+        $path = $this->fakeEngine($this->dir('found'), versionReport: self::ENGINE_OLD_PREVIEW, runMarker: $marker);
+        $this->installComposerEngine();
+        $engine = Engine::locate();
+        match ($place) {
+            'PATH' => $this->setPath($this->dir('found')),
+            'VOLTTEST_BINARY' => putenv('VOLTTEST_BINARY=' . $path),
+            default => $engine = Engine::at($path),
+        };
+        $test = $this->runnableTest()->engine($engine);
+
+        foreach ([$test->run(...), $test->cloud('vt_' . str_repeat('a', 32))->dispatch(...)] as $call) {
+            try {
+                $call();
+                $this->fail('An older 2.0 preview was started');
+            } catch (UnsupportedByEngineException $e) {
+                $this->assertStringStartsWith("The engine at {$path} (version 2.0.0-preview.2) is too old for this SDK", $e->getMessage());
+                $this->assertStringContainsString($fix, $e->getMessage());
+                $this->assertStringEndsWith(self::OLDEST, $e->getMessage());
+            }
         }
         $this->assertFileDoesNotExist($marker);
         $this->assertSame([], $this->downloads);

@@ -18,7 +18,7 @@ use VoltTest\VoltTest;
  */
 class EngineProcessTest extends TestCase
 {
-    private const VERSION_2_0 = '{"engine_version":"2.0.0-preview.1","protocol_version":2,"supported_schema_versions":["1","2.0"]}';
+    private const VERSION_2_0 = '{"engine_version":"2.0.0","protocol_version":2,"supported_schema_versions":["1","2.0"]}';
 
     private const VERSION_1_ONLY = '{"engine_version":"2.0.0-preview.1","protocol_version":2,"supported_schema_versions":["1"]}';
 

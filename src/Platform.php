@@ -11,7 +11,7 @@ class Platform
 {
     private const BINARY_NAME = 'volt-test';
 
-    private const ENGINE_CURRENT_VERSION = 'v2.0.0-preview.2';
+    private const ENGINE_CURRENT_VERSION = 'v2.0.0-preview.3';
     private const BASE_DOWNLOAD_URL = 'https://github.com/volt-test/binaries/releases/download';
     private const VERSION_FILE = '.volt-test-version';
     private const LOCK_FILE = '.volt-test.lock';
@@ -26,11 +26,11 @@ class Platform
 
     /** SHA-256 of each ENGINE_CURRENT_VERSION release asset; update with the version. */
     private const ASSET_SHA256 = [
-        'linux-amd64' => 'df8c450865fb74ab54502a1364b8f9cc40ce78c36fb03b4d057f266288b520b9',
-        'linux-arm64' => '0938c550f5b13823e1c3c5efc49f9e68262cbc160e9950294f5b052a4a5bc572',
-        'darwin-amd64' => '479a2bd885af2e7e0c02ec1d7c5ecd7f69e6b17ec4b14123634ae8c6ad53bba0',
-        'darwin-arm64' => '3968cd7dc9cfaec04a39ab0c2c8f86aee78a63296b48084c98216d462b7934ea',
-        'windows-amd64' => '1f6c1aa6a3255b4a584d51d1f84bc8549a5306a002298484fba34265143130ee',
+        'linux-amd64' => '7911c4abf43c5fae49ad682287bad6430491d0c39fab1776a4705d43688ad383',
+        'linux-arm64' => '0e7e407fdb16506bf9c2b2ea53c8b8fc39836213aa55f8ecb9309b69734cc7b7',
+        'darwin-amd64' => 'dff7d98f19e724a915a7799a3aa061e9479e989baaa6ee6d0372ec0aa98589ec',
+        'darwin-arm64' => 'e4cdb764ef640009a9471798119dd5b058638cf94d3500c4990a281729d0f478',
+        'windows-amd64' => '372b4c48335ab336dc69e35b193243620ff161be8d02e22d48bb31d230f97362',
     ];
 
     /** @var (\Closure(string, string): void)|null */
