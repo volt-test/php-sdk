@@ -367,7 +367,7 @@ class EngineProcessTest extends TestCase
             $message = $e->getMessage();
             $this->assertStringContainsString('SDK 2.x needs the 2.0 preview engine', $message);
             $this->assertStringContainsString('If Engine::at() names this one, point it at a 2.0 preview binary', $message);
-            $this->assertStringContainsString('delete the file and the next run() installs it again', $message);
+            $this->assertStringContainsString('Otherwise the SDK installed it: delete the file and run your script again.', $message);
 
             return $message;
         }

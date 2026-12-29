@@ -194,7 +194,9 @@ class Step
      *
      * An empty PHP array is written as [], so use (object) [] for an empty JSON object inside the
      * body, and json('{}') for an empty object body. A string value that is exactly one reference,
-     * such as '${qty}', is sent with the type of its value.
+     * such as '${qty}', is sent with the type of its value. A value from a data file, CSV or JSON, is
+     * always text, so ['qty' => '${qty}'] sends "2": to send a number, write the body as a string, as
+     * in the second example, or use '${expr: int(qty)}'.
      *
      * Example: $step->post('/cart')->json(['sku' => 'A-1', 'qty' => 2, 'price' => 19.9, 'gift' => false])
      * Example: $step->post('/cart')->json('{"sku":"A-1","qty":${qty}}')
@@ -609,9 +611,10 @@ class Step
     }
 
     /**
-     * Checks that the response status is none of $codes. A failed status check makes the result
-     * Failed unless onFail: says otherwise. With OnFail::Record it is only counted, and it does not
-     * change which responses count as failed requests.
+     * Checks that the response status is none of $codes. Every other status then counts as good, also
+     * a 404 or 429; to accept only the right ones, use checkStatus(). A failed status check makes the
+     * result Failed unless onFail: says otherwise. With OnFail::Record it is only counted, and it does
+     * not change which responses count as failed requests.
      *
      * Leave name: out to use the derived label, such as "status not_in [500]". It must be unique
      * in the step.
@@ -1263,8 +1266,8 @@ class Step
      * text: a number needs int(), as in int(header('X-Count')) > 0. A data column, extracted value or
      * forEach() variable named body or duration_ms hides the response's; a vars() entry does not.
      * A JSON path that isn't in the response and a variable with no value both read as "", so
-     * json("user.id") == user_id is true when both are missing, as when the user is logged out. Check
-     * that the variable is not "" first, as the last example does.
+     * json("user.id") == user_id is true when both are missing, as after a failed login. Check that
+     * the variable is not "" first, as the last example does.
      *
      * A failed assert is counted in the check rate unless onFail: says otherwise. An $expr that can't
      * be evaluated, or is not true or false, fails the assert in the same way; in skipIf() it fails

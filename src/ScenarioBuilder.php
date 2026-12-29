@@ -456,8 +456,9 @@ final class ScenarioBuilder
     /**
      * Makes this a setup scenario: one virtual user runs it once before the load starts, and every
      * iteration starts with the values it extracts, readable as ${name}. No other scenario may extract
-     * a name this one extracts: the engine refuses the test. Its cookies are not shared: extract one
-     * with extractCookie() and send it with cookies() on the other scenarios. It takes no weight, no
+     * a name this one extracts: the engine refuses the test. A data column of the same name is not
+     * refused, and its value is used instead. Its cookies are not shared: extract one with
+     * extractCookie() and send it with cookies() on the other scenarios. It takes no weight, no
      * oncePerVu(), repeat() or forEach() step, and no step group. VoltTest Cloud refuses run_once
      * scenarios for now; run() runs them.
      *

@@ -522,8 +522,8 @@ class ProcessManager
         if (! is_file($this->binaryPath) || ! is_executable($this->binaryPath)) {
             throw new ConfigException(sprintf(
                 'VoltTest engine binary not found or not executable at %s. If Engine::at() names it, correct '
-                . 'the path or leave engine() out, so the SDK finds or installs one. If the SDK installed it, '
-                . 'delete the file and the next run() installs it again.',
+                . 'the path or make the file executable, or leave engine() out, so the SDK finds or installs one. '
+                . 'Otherwise the SDK installed it: delete the file and run your script again.',
                 $this->binaryPath
             ));
         }
@@ -635,7 +635,7 @@ class ProcessManager
             'PATH' => ' It was found on PATH: replace or remove it there, or point VOLTTEST_BINARY or Engine::at() at a '
                 . 'newer engine.',
             null => ' If Engine::at() names this one, point it at a newer engine or leave engine() out, so the SDK '
-                . 'finds or installs one. If the SDK installed it, delete the file and the next run() installs it again.',
+                . 'finds or installs one. Otherwise the SDK installed it: delete the file and run your script again.',
         };
     }
 
@@ -647,8 +647,8 @@ class ProcessManager
             'PATH' => ' It was found on PATH. SDK 2.x needs the 2.0 preview engine: upgrade or remove the engine on '
                 . 'PATH, or point VOLTTEST_BINARY or Engine::at() at a 2.0 preview binary.',
             null => ' SDK 2.x needs the 2.0 preview engine. If Engine::at() names this one, point it at a 2.0 '
-                . 'preview binary or leave engine() out, so the SDK finds or installs one. If the SDK installed '
-                . 'it, delete the file and the next run() installs it again.',
+                . 'preview binary or leave engine() out, so the SDK finds or installs one. Otherwise the SDK '
+                . 'installed it: delete the file and run your script again.',
         };
     }
 
