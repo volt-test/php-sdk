@@ -982,6 +982,8 @@ final class VoltTest
      * which the cloud does not take, more than 10 multipart file parts across its steps, or a file
      * that is empty or over the cloud's size limits.
      *
+     * CloudRun::wait() prints the result as run() does, with the test's name as it is now.
+     *
      * Example: $result = $test->cloud(regions: ['us-east-1' => 70, 'eu-west-1' => 30])->dispatch()->wait()->result();
      *
      * @param string|null $apiKey Your VoltTest Cloud API key, which starts with 'vt_'. Null reads the
@@ -1022,7 +1024,11 @@ final class VoltTest
             $definition['region_config'] = $regionConfig;
         }
 
-        $engine = new CloudEngine(fn (): ProcessManager => $this->processManager(), classes: $this->scenarioClasses());
+        $engine = new CloudEngine(
+            fn (): ProcessManager => $this->processManager(),
+            classes: $this->scenarioClasses(),
+            name: $this->config->getName()
+        );
 
         return new CloudClient($engine, self::encode($definition), $variables);
     }

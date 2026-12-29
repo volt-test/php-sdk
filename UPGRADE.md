@@ -315,7 +315,7 @@ The engine is the program that sends the requests. 1.x installed it in `new Volt
 
 ## Cloud runs
 
-In 1.x, `run()` after `cloud($apiKey)` started a cloud run and waited for it. In 2.0, `run()` is always local, and `cloud()` returns a client that starts the run:
+In 1.x, `run()` after `cloud($apiKey)` started a cloud run and waited for it. In 2.0, `run()` is always local, and `cloud()` returns a client that starts the run. `wait()` prints the result when the run ends:
 
 ```php
 // Without a key, cloud() reads VOLTTEST_API_KEY
@@ -336,7 +336,7 @@ exit($result->passed() ? 0 : 1);
 | `$run->getStatus()` | `$run->status()`, which asks the cloud |
 | `$run->isSuccessful()` | `$run->wait()->result()->passed()` |
 
-- `dispatch()` does not wait for the end of the run. `wait()` does, for up to 30 minutes unless you pass a time, and prints nothing meanwhile. `result()` throws until `wait()` has returned.
+- `dispatch()` does not wait for the end of the run. `wait()` does, for up to 30 minutes unless you pass a time. Then it prints the same short result as `run()`, with the link to the run in the last line. `wait(printResult: false)` turns that off. `result()` throws until `wait()` has returned.
 - The cloud exceptions, such as `PlanLimitException`, keep their names. `dispatch()` and `wait()` throw them now.
 - A run stopped from the dashboard no longer throws. `wait()` returns, and the result has status `stopped` and `passed()` false. When the run had no result yet, `wait()` throws a `RunStoppedException`.
 

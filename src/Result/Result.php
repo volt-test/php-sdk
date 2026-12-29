@@ -239,7 +239,8 @@ final class Result
     }
 
     /**
-     * The result document exactly as the engine wrote it, without the trailing newline.
+     * The result document as the engine wrote it, without the trailing newline. After a cloud run,
+     * your VoltTest API key is replaced by [REDACTED]; other secrets in it are not.
      */
     public function toJson(): string
     {

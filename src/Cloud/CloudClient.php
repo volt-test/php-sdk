@@ -45,8 +45,8 @@ final class CloudClient
 
     /**
      * Stores the test in VoltTest Cloud, uploads its files, starts a run and returns once the cloud
-     * has accepted it; it does not wait for the run. A test of the same name is updated. Every call
-     * starts another run.
+     * has accepted it; it does not wait for the run and prints nothing. A test of the same name is
+     * updated. Every call starts another run.
      *
      * Nothing is retried when the cloud refuses the start. Error code START_IN_PROGRESS means that
      * another run of your organization was starting at that moment; no run was started, so it is

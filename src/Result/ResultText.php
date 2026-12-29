@@ -5,8 +5,8 @@ namespace VoltTest\Result;
 use VoltTest\Duration;
 
 /**
- * The short text run() prints when a test ends. It is for people: its words can change in any
- * version, so a script reads Result instead.
+ * The short text run() and a cloud run's wait() print when a test ends. It is for people: its words
+ * can change in any version, so a script reads Result instead.
  *
  * @internal
  */
@@ -44,26 +44,33 @@ final class ResultText
      * The verdict and what is behind it, one line each, with a newline at the end.
      *
      * Example: "Checkout: Failed\n  Why            p95 < 100ms (actual 180.991ms)\n  ..."
+     *
+     * @param string|null $link the page of a cloud run; null for a local run
      */
-    public static function of(string $name, Result $result, bool $colors = false): string
+    public static function of(string $name, Result $result, bool $colors = false, ?string $link = null): string
     {
         $verdict = $result->passed() ? 'Passed' : 'Failed';
         if ($colors) {
             $verdict = ($result->passed() ? "\e[1;32m" : "\e[1;31m") . $verdict . "\e[0m";
         }
         $counted = array_filter($result->checks, static fn (CheckResult $check): bool => $check->fails > 0 && ! $check->failed());
+        // A cloud run can end without its numbers. Summary makes a missing count 0, so the document is asked.
+        $hasIterations = $link === null || array_key_exists('iterations', Fields::object($result->toArray(), 'summary') ?? []);
+        $hasNumbers = $hasIterations || $result->summary->requests !== 0;
 
         return implode("\n", [
             self::cut($name, self::NAME_LIMIT) . ': ' . $verdict,
-            ...self::rows('Why', self::capped($result->passed() ? [] : self::reasons($result), self::FAILURES)),
+            ...self::rows('Why', self::capped($result->passed() ? [] : self::reasons($result, $hasNumbers), self::FAILURES)),
             ...self::rows('Errors', self::capped(self::errors($result), self::OTHERS)),
             ...self::rows('Only counted', self::capped(array_map(
                 static fn (CheckResult $check): string => $check->describe(),
                 array_values($counted)
             ), self::OTHERS)),
-            ...self::rows('Requests', [self::requests($result)]),
-            ...self::rows('Response time', self::responseTime($result->summary)),
-            ...self::rows('Iterations', [self::iterations($result->summary)]),
+            ...self::rows('Requests', [$hasNumbers ? self::requests($result, $link !== null) : 'no numbers from the cloud, see the link']),
+            ...self::rows('Response time', $hasNumbers ? self::responseTime($result->summary) : []),
+            ...self::rows('Iterations', $hasIterations ? [self::iterations($result->summary)] : []),
+            // Not through rows(): a link that was cut opens nothing.
+            ...($link === null ? [] : ['  ' . str_pad('Details', self::LABEL_WIDTH) . Line::clean($link)]),
         ]) . "\n";
     }
 
@@ -101,7 +108,7 @@ final class ResultText
      *
      * @return list<string>
      */
-    private static function reasons(Result $result): array
+    private static function reasons(Result $result, bool $hasNumbers): array
     {
         $failures = $result->failures();
         $requests = $result->summary->requests;
@@ -114,13 +121,18 @@ final class ResultText
                     || [$failure->scenario, $failure->step, $failure->expr] !== [$limit->scenario, $limit->step, $limit->expr]);
             }
             if ($reasons === []) {
-                $reasons[] = 'stopped early' . ($result->abortReason === null ? '' : ': ' . $result->abortReason);
+                $reasons[] = 'stopped early' . match ($result->abortReason) {
+                    null => '',
+                    // The cloud doesn't say which one.
+                    'threshold' => ' by a limit',
+                    default => ': ' . $result->abortReason,
+                };
             }
         } elseif ($result->status === 'stopped') {
             $reasons[] = 'the test was stopped before its end';
         } elseif ($result->status !== 'completed') {
             $reasons[] = 'the test ended with status "' . $result->status . '"';
-        } elseif ($requests === $result->summary->failedRequests) {
+        } elseif ($hasNumbers && $requests === $result->summary->failedRequests) {
             // Can be the only reason: a test may allow every failed request.
             $reasons[] = $requests === 0 ? 'no request finished' : 'every request failed';
         } elseif ($failures === []) {
@@ -195,12 +207,19 @@ final class ResultText
         ], ['...', '', '...', '$1...'], $address);
     }
 
-    private static function requests(Result $result): string
+    private static function requests(Result $result, bool $fromCloud): string
     {
         $summary = $result->summary;
+        $time = $result->duration;
+        $rate = ' (' . number_format($summary->rps, 1, '.', '') . ' per second)';
+        // A run takes time, and requests have a rate, so such a 0 is a number the cloud did not record.
+        if ($fromCloud) {
+            $time = $time?->toMilliseconds() === 0.0 ? null : $time;
+            $rate = $summary->requests !== 0 && $summary->rps === 0.0 ? '' : $rate;
+        }
 
         return $summary->requests
-            . ($result->duration === null ? '' : sprintf(' in %s (%s per second)', self::length($result->duration), number_format($summary->rps, 1, '.', '')))
+            . ($time === null ? '' : ' in ' . self::length($time) . $rate)
             . ', ' . $summary->failedRequests . ' failed'
             . ($summary->failedRequests === 0 ? '' : ' (' . self::percent($summary->failedRequests, $summary->requests) . ')');
     }

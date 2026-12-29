@@ -230,6 +230,16 @@ class UpgradeGuideTest extends TestCase
         self::assertStopsAtTheEngine(static fn (): CloudRun => $test->cloud('vt_...', regions: ['us-east-1' => 60, 'eu-west-1' => 40])->dispatch());
     }
 
+    public function testCloudWaitTakesTheArgumentTheGuideNames(): void
+    {
+        $this->assertStringContainsString('`wait(printResult: false)`', self::section('## Cloud runs'));
+        $names = array_map(
+            static fn (\ReflectionParameter $parameter): string => $parameter->getName(),
+            (new \ReflectionMethod(CloudRun::class, 'wait'))->getParameters()
+        );
+        $this->assertSame(['timeout', 'printResult'], $names);
+    }
+
     public function testEveryPhpBlockParses(): void
     {
         preg_match_all('/^```php\n(.*?)^```$/ms', self::file('UPGRADE.md'), $blocks);
