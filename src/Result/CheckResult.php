@@ -55,8 +55,8 @@ final readonly class CheckResult implements Failure
     }
 
     /**
-     * True when the check failed at least once and its failures fail the run. A "record" check
-     * never fails the run by itself, only through a check_rate threshold.
+     * True when the check failed at least once and that makes the result Failed. A "record" check
+     * never does that by itself, only through a check_rate threshold.
      */
     public function failed(): bool
     {

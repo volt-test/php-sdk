@@ -4,7 +4,7 @@ namespace VoltTest\Result;
 
 /**
  * A threshold or check result that can say what it measured in one line. Result::failures()
- * lists the ones that failed the run.
+ * lists the ones that made the result Failed.
  *
  * Example: foreach ($result->failures() as $failure) { echo $failure->describe(), "\n"; }
  */

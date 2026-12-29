@@ -458,7 +458,7 @@ class EngineLocateTest extends TestCase
         return [
             'PATH' => ['PATH', ' It was found on PATH: replace or remove it there'],
             'VOLTTEST_BINARY' => ['VOLTTEST_BINARY', ' It is the binary VOLTTEST_BINARY names: point'],
-            'Engine::at()' => ['Engine::at()', ' Point Engine::at() at a newer engine'],
+            'Engine::at()' => ['Engine::at()', ' If Engine::at() names this one, point it at a newer engine'],
         ];
     }
 

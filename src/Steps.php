@@ -61,11 +61,11 @@ final class Steps
      * names: status is that of the last request sent, whichever step sent it, and values extracted by
      * any step in the group can be read.
      *
-     * Reaching $max with $until still false fails the run. An $until that can't be evaluated, or is
-     * not true or false, ends the loop at once and fails the same way. Both fail the check repeat_max,
-     * as Step::repeat() describes, but its CheckResult::$step is the group's name and it counts no
-     * request as failed. The scenario goes on with the step after the group. The result lists the
-     * steps in the group by their own names, not the group.
+     * Reaching $max with $until still false makes the result Failed. An $until that can't be
+     * evaluated, or is not true or false, ends the loop at once and does the same. Both fail the check
+     * repeat_max, as Step::repeat() describes, but its CheckResult::$step is the group's name and it
+     * counts no request as failed. The scenario goes on with the step after the group. The result
+     * lists the steps in the group by their own names, not the group.
      *
      * A loop that polls needs a think time, on a step in the group or on the scenario: without one its
      * requests follow each other at once.

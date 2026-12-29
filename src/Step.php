@@ -194,7 +194,9 @@ class Step
      *
      * An empty PHP array is written as [], so use (object) [] for an empty JSON object inside the
      * body, and json('{}') for an empty object body. A string value that is exactly one reference,
-     * such as '${qty}', is sent with the type of its value.
+     * such as '${qty}', is sent with the type of its value. A value from a data file, CSV or JSON, is
+     * always text, so ['qty' => '${qty}'] sends "2": to send a number, write the body as a string, as
+     * in the second example, or use '${expr: int(qty)}'.
      *
      * Example: $step->post('/cart')->json(['sku' => 'A-1', 'qty' => 2, 'price' => 19.9, 'gift' => false])
      * Example: $step->post('/cart')->json('{"sku":"A-1","qty":${qty}}')
@@ -228,7 +230,8 @@ class Step
     /**
      * Sends a form body (application/x-www-form-urlencoded unless header() sets a Content-Type).
      * Values are written as given, ints as strings, and URL-encoded during the run, after any
-     * ${...} reference is replaced. A later body method replaces it.
+     * ${...} reference is replaced: a ${name} with no value is sent as %24%7Bname%7D. A later body
+     * method replaces it.
      *
      * Example: $step->post('/cart')->form(['product_id' => '42', 'qty' => 2, 'email' => '${email}'])
      *
@@ -586,8 +589,8 @@ class Step
     }
 
     /**
-     * Checks that the response status is one of $codes. A failed status check fails the run
-     * unless onFail: says otherwise. With OnFail::Record it is only counted, and it does not
+     * Checks that the response status is one of $codes. A failed status check makes the result
+     * Failed unless onFail: says otherwise. With OnFail::Record it is only counted, and it does not
      * change which responses count as failed requests.
      *
      * Leave name: out to use the derived label, such as "status in [200,201]". It must be unique
@@ -608,9 +611,10 @@ class Step
     }
 
     /**
-     * Checks that the response status is none of $codes. A failed status check fails the run
-     * unless onFail: says otherwise. With OnFail::Record it is only counted, and it does not
-     * change which responses count as failed requests.
+     * Checks that the response status is none of $codes. Every other status then counts as good, also
+     * a 404 or 429; to accept only the right ones, use checkStatus(). A failed status check makes the
+     * result Failed unless onFail: says otherwise. With OnFail::Record it is only counted, and it does
+     * not change which responses count as failed requests.
      *
      * Leave name: out to use the derived label, such as "status not_in [500]". It must be unique
      * in the step.
@@ -630,8 +634,8 @@ class Step
 
     /**
      * Checks that the response status is from $low to $high, both included. A failed status check
-     * fails the run unless onFail: says otherwise. With OnFail::Record it is only counted, and it
-     * does not change which responses count as failed requests.
+     * makes the result Failed unless onFail: says otherwise. With OnFail::Record it is only counted,
+     * and it does not change which responses count as failed requests.
      *
      * Leave name: out to use the derived label, such as "status between [200,299]". It must be
      * unique in the step.
@@ -1261,6 +1265,9 @@ class Step
      * body, duration_ms, json('path'), header('name') and cookie('name'). Headers and cookies are
      * text: a number needs int(), as in int(header('X-Count')) > 0. A data column, extracted value or
      * forEach() variable named body or duration_ms hides the response's; a vars() entry does not.
+     * A JSON path that isn't in the response and a variable with no value both read as "", so
+     * json("user.id") == user_id is true when both are missing, as after a failed login. Check that
+     * the variable is not "" first, as the last example does.
      *
      * A failed assert is counted in the check rate unless onFail: says otherwise. An $expr that can't
      * be evaluated, or is not true or false, fails the assert in the same way; in skipIf() it fails
@@ -1268,6 +1275,7 @@ class Step
      *
      * Example: $step->assert("status == 200 && len(json('items')) > 0", name: 'has items')
      * Example: $step->assert('duration_ms < 500', name: 'fast', onFail: OnFail::Fail)
+     * Example: $step->assert('user_id != "" && json("user.id") == user_id', name: 'own profile', onFail: OnFail::Fail)
      *
      * @throws ConfigException naming the step when $expr is blank, not valid UTF-8, has a NUL or
      *                         starts with ${, or $name is blank, not valid UTF-8 or already used by
@@ -1387,7 +1395,9 @@ class Step
     /**
      * Skips this step when the expression $expr is true. It is evaluated before the request is
      * built, so a skipped step sends nothing; StepResult::$skipped counts it. It can't be used with
-     * onlyIf(). A later call replaces it.
+     * onlyIf(). A later call replaces it. To log in once per virtual user use oncePerVu(), not
+     * skipIf('token != ""'): the token is unset again in every iteration, so the login would run
+     * each time.
      *
      * $expr is an expr-lang expression (https://expr-lang.org), not PHP, written without ${...}. It
      * goes to the engine as given; the engine checks the syntax before the first request. It reads:
@@ -1424,7 +1434,8 @@ class Step
     /**
      * Runs this step only when the expression $expr is true, and skips it otherwise, as skipIf()
      * does; the expression reads the same names and fails the request in the same cases. It can't be
-     * used with skipIf(). A later call replaces it.
+     * used with skipIf(). A later call replaces it. To log in once per virtual user use oncePerVu(),
+     * not onlyIf('iteration == 0'): the later iterations would be logged out.
      *
      * Example: $scenario->step('Invoices')->onlyIf('plan == "paid"')->get('/invoices')
      *
@@ -1448,12 +1459,12 @@ class Step
      * step's own status and extracted values. The step's think time, or else the scenario's, follows
      * each run; without one the runs follow each other at once.
      *
-     * Reaching $max with $until still false fails the step and the run. An $until that can't be
-     * evaluated, or is not true or false, ends the loop at once and fails the same way. Both fail
-     * repeat_max, a check the engine adds to the step, which passes when $until became true: it is in
-     * Result::$checks, and in Result::failures() when it failed. A value the response does not have
-     * yet is "", which can't be compared with a number: check that it is there first, as the second
-     * example does.
+     * Reaching $max with $until still false counts the last request as failed and makes the result
+     * Failed. An $until that can't be evaluated, or is not true or false, ends the loop at once and
+     * does the same. Both fail repeat_max, a check the engine adds to the step, which passes when
+     * $until became true: it is in Result::$checks, and in Result::failures() when it failed. A value
+     * the response does not have yet is "", which can't be compared with a number: check that it is
+     * there first, as the second example does.
      *
      * It can't be used with forEach(). In a runOnce() or teardown() scenario, or on a step inside a
      * step group, toArray(), run() and cloud() throw. A later call replaces it. To repeat several

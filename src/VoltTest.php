@@ -465,9 +465,10 @@ class VoltTest
      * Sets variables every iteration starts with, read as ${name} in the steps. They have the
      * lowest precedence: a CSV column or JSON key, an extracted value or a built-in of the same
      * name wins, and a scenario's vars() of the same name replaces one. A ${name} with no value
-     * anywhere is sent as written. A later call replaces them all, and an empty array removes them.
-     * The values are part of the test: toArray(), toJson() and the stored cloud test hold them, so
-     * use ${env.NAME} for a secret.
+     * anywhere is sent as written, but encoded in a URL path ($%7Bname%7D) and in a form() field
+     * (%24%7Bname%7D). A variable whose extractor found nothing is sent empty. A later call replaces
+     * them all, and an empty array removes them. The values are part of the test: toArray(), toJson()
+     * and the stored cloud test hold them, so use ${env.NAME} for a secret.
      *
      * Example: $test->vars(['currency' => 'EUR', 'api-version' => '2'])
      *

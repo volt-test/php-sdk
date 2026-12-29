@@ -141,8 +141,8 @@ final class Result
     }
 
     /**
-     * The engine's verdict: true when the run completed, no check failed and every threshold
-     * passed.
+     * The engine's verdict: true when the run completed, every threshold passed, no check failed (a
+     * "record" check aside) and at least one request got an answer.
      */
     public function passed(): bool
     {
@@ -150,7 +150,7 @@ final class Result
     }
 
     /**
-     * What failed the run: the thresholds that did not pass, "no data" ones included, in
+     * What made the result Failed: the thresholds that did not pass, "no data" ones included, in
      * definition order, then the checks that failed(). A failed "record" check is in $checks but
      * not here.
      *

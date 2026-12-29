@@ -96,7 +96,8 @@ class OldPreviewEngineTest extends CloudTestCase
             ],
             'Engine::at()' => [
                 null,
-                ' Point Engine::at() at a newer engine, or leave engine() out, so the SDK finds or installs one.',
+                ' If Engine::at() names this one, point it at a newer engine or leave engine() out, so the SDK finds or installs one. '
+                    . 'Otherwise the SDK installed it: delete the file and run your script again.',
             ],
         ];
     }
