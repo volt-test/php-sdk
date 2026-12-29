@@ -7,7 +7,6 @@ use VoltTest\Checks\Size;
 use VoltTest\Cloud\CloudArguments;
 use VoltTest\Cloud\CloudClient;
 use VoltTest\Cloud\CloudEngine;
-use VoltTest\Cloud\ShutdownStop;
 use VoltTest\Exceptions\ConfigException;
 use VoltTest\Exceptions\EngineException;
 use VoltTest\Exceptions\EngineInstallException;
@@ -890,8 +889,12 @@ final class VoltTest
      * A run that ends without passing, e.g. a failed threshold, still returns its Result: check
      * $result->passed(). onProgress gets a Progress for each window of about a second while the
      * engine runs. It runs on the loop that reads the engine's output, so a slow callback holds
-     * the engine up. An exception or exit() in it while the engine runs stops the engine without
-     * a result, and run() rethrows the exception.
+     * the engine up. An exception in it while the engine runs stops the engine at once, without a
+     * result, and run() rethrows the exception.
+     *
+     * When PHP ends during run(), after exit() or a fatal error such as reaching the memory limit,
+     * the engine is stopped too, without a result: it gets a SIGTERM, and is killed when it still
+     * runs 2 s later (on Windows it is killed at once). PHP keeps its own exit code.
      *
      * Stopping (Linux and macOS, with ext-pcntl): while run() waits, SIGINT or SIGTERM to PHP
      * doesn't end PHP. The engine gets exactly one stop signal: a Ctrl-C in a terminal reaches it

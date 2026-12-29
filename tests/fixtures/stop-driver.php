@@ -12,8 +12,12 @@
 //   binary:            the real engine
 //   definition:        the definition passed to the real engine
 //   pid_file:          gets the real engine's pid once it started
-//   progress_mark:     touched on the first progress window
+//   stop_file:         gets the real engine's exit code and stdout when Process::stop() stopped it
+//   progress_mark:     gets the unix time of the first progress window
 //   progress_sleep_ms: how long the first onProgress call sleeps
+//   die:               what that call then does: "big" (one allocation over the memory limit),
+//                      "small" (many, kept in a global), "timeout" (max_execution_time), "exit"
+//                      (code 7), "throw" (HostHandlerException) or "fork" (the child ends with 3)
 //   send_after_exit:   each send waits until the engine exited by itself
 //   host_handlers:     installs SIGINT and SIGTERM handlers before run(), with async signals
 //                      off, as a queue worker would; each call is reported in host_calls
@@ -74,8 +78,9 @@ $afterExit = ($config['send_after_exit'] ?? false) === true;
 
 if (($config['engine'] ?? null) === 'real') {
     $pidFile = $text($config['pid_file'] ?? '');
-    $manager = new class ($text($config['binary'] ?? ''), $log, $pidFile) extends ProcessManager {
-        public function __construct(private readonly string $binary, private readonly \Closure $log, private readonly string $pidFile)
+    $stopFile = $text($config['stop_file'] ?? '');
+    $manager = new class ($text($config['binary'] ?? ''), $log, $pidFile, $stopFile) extends ProcessManager {
+        public function __construct(private readonly string $binary, private readonly \Closure $log, private readonly string $pidFile, private readonly string $stopFile)
         {
             parent::__construct($binary);
         }
@@ -86,11 +91,22 @@ if (($config['engine'] ?? null) === 'real') {
                 return parent::createProcess($arguments);
             }
 
-            return new class ($this->pidFile, [$this->binary, ...$arguments]) extends Process {
+            return new class ($this->pidFile, $this->stopFile, [$this->binary, ...$arguments]) extends Process {
                 /** @param list<string> $command */
-                public function __construct(private readonly string $pidFile, array $command)
+                public function __construct(private readonly string $pidFile, private readonly string $stopFile, array $command)
                 {
                     parent::__construct($command);
+                }
+
+                public function stop(float $timeout = 10, ?int $signal = null): ?int
+                {
+                    $running = $this->isRunning();
+                    $exitCode = parent::stop($timeout, $signal);
+                    if ($running && $this->stopFile !== '') {
+                        file_put_contents($this->stopFile, $exitCode . "\n" . $this->getOutput());
+                    }
+
+                    return $exitCode;
                 }
 
                 /** @param array<string, string|\Stringable|false> $env */
@@ -144,21 +160,51 @@ if (($config['engine'] ?? null) === 'real') {
     $definition = [];
 }
 
+$die = static function (string $how): void {
+    if ($how === 'big') {
+        ini_set('memory_limit', (string) (memory_get_usage() + 4 * 1024 * 1024));
+        echo strlen(str_repeat('x', 64 * 1024 * 1024));
+    }
+    if ($how === 'small') {
+        ini_set('memory_limit', (string) (memory_get_usage(true) + 8 * 1024 * 1024));
+        // PHP frees local variables before its shutdown functions run, but not globals.
+        $GLOBALS['kept'] = [];
+        for ($i = 0; ; $i++) {
+            $GLOBALS['kept'][intdiv($i, 1000)][] = str_repeat('x', $i * 37 % 3000);
+        }
+    }
+    if ($how === 'timeout') {
+        set_time_limit(1);
+        for ($i = 0; ; $i++) {
+        }
+    }
+    if ($how === 'exit') {
+        exit(7);
+    }
+    if ($how === 'throw') {
+        throw new HostHandlerException('onProgress');
+    }
+    if ($how === 'fork' && pcntl_fork() === 0) {
+        exit(3);
+    }
+};
+
 $progressMark = $text($config['progress_mark'] ?? '');
 $progressSleep = is_int($config['progress_sleep_ms'] ?? null) ? $config['progress_sleep_ms'] : 0;
 $windows = 0;
-$onProgress = static function (Progress $progress) use ($progressMark, $progressSleep, &$windows): void {
+$onProgress = static function (Progress $progress) use ($progressMark, $progressSleep, &$windows, $die, $config, $text): void {
     if ($windows++ > 0) {
         return;
     }
     if ($progressMark !== '') {
-        touch($progressMark);
+        file_put_contents($progressMark, sprintf('%.6F', microtime(true)));
     }
     // usleep() ends early when a handled signal arrives.
     $deadline = microtime(true) + $progressSleep / 1000;
     while (($left = $deadline - microtime(true)) > 0) {
         usleep((int) min(10000, $left * 1_000_000));
     }
+    $die($text($config['die'] ?? ''));
 };
 
 /** @var list<array<string, mixed>> $hostCalls */

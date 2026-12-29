@@ -61,6 +61,10 @@ class ProcessManager
     // own 10 s wait for the run to end, plus a margin.
     private const STOP_MARGIN = 15.0;
 
+    // Seconds the engine gets to stop when PHP ends during a run. It needs a few hundredths; only a
+    // teardown() scenario that still has to run takes longer, and PHP should not hang for it.
+    private const SHUTDOWN_SECONDS = 2.0;
+
     private const SIGTERM = 15;
 
     private const SIGKILL = 9;
@@ -170,6 +174,8 @@ class ProcessManager
             $forwardAt = null;
 
             try {
+                // In here, so that an app's signal handler that throws can't skip disarm().
+                ShutdownStop::arm($process, self::SHUTDOWN_SECONDS);
                 while ($process->isRunning()) {
                     // readProgress() returns after a read that found nothing, so the decision
                     // sees every event written before it, even after a slow onProgress.
@@ -191,6 +197,7 @@ class ProcessManager
                 if ($process->isRunning()) {
                     $process->stop(0);
                 }
+                ShutdownStop::disarm($process);
             }
 
             $signalled = $signalAt !== null;

@@ -6,6 +6,7 @@ use VoltTest\Exceptions\VoltTestException;
 use VoltTest\ProcessManager;
 use VoltTest\ProgressStream;
 use VoltTest\Result\Result;
+use VoltTest\ShutdownStop;
 
 /**
  * Runs the engine's cloud modes. The engine makes every call to VoltTest Cloud; the SDK only
