@@ -112,14 +112,15 @@ class ProcessManager
 
     /**
      * Runs the test on the engine and returns its result. The first call on an instance checks
-     * that the engine can run 2.0 definitions. Writes nothing to stdout or stderr. SIGINT and
-     * SIGTERM to PHP are handled as VoltTest::run() describes.
+     * that the engine can run 2.0 definitions. Prints nothing itself: that is for $onResult. SIGINT
+     * and SIGTERM to PHP are handled as VoltTest::run() describes.
      *
      * @param array<array-key, mixed> $config
      * @param (callable(Progress): void)|null $onProgress Called on this loop for each progress window.
      * @param bool $histograms Whether the result holds each step's response time histogram.
      * @param array<string, list<string>> $classes The scenario names of each class, for Result::scenario().
      * @param array<string, string> $env Variables for this run that win over PHP's own of the same name.
+     * @param (\Closure(Result): void)|null $onResult Called once with the result, as handOver() does.
      *
      * @throws ConfigException when the definition can't be encoded, or the engine is missing,
      *                         can't be started or doesn't report its version in time
@@ -139,6 +140,7 @@ class ProcessManager
         array $classes = [],
         #[\SensitiveParameter]
         array $env = [],
+        ?\Closure $onResult = null,
     ): Result {
         // Encoded first, so a definition that can't be written never starts a process.
         $input = self::encodeDefinition($config);
@@ -191,10 +193,38 @@ class ProcessManager
                 }
             }
 
-            return $this->result($process, $stream, $signalAt !== null, $classes);
+            $signalled = $signalAt !== null;
+
+            // Before the previous signal handlers are called: one of them can end PHP.
+            return self::handOver(static fn (): Result => self::result($process, $stream, $signalled, $classes), $onResult);
         } finally {
             $restoreSignals();
         }
+    }
+
+    /**
+     * Returns the result $read gives, after a call of $onResult with it. When $read throws a
+     * RunStoppedException that holds a result, $onResult gets that one first.
+     *
+     * @param \Closure(): Result $read static, and out of the traces, because it can hold a process
+     * @param (\Closure(Result): void)|null $onResult
+     *
+     * @internal
+     */
+    public static function handOver(#[\SensitiveParameter] \Closure $read, ?\Closure $onResult): Result
+    {
+        $stopped = null;
+
+        try {
+            $result = $read();
+        } catch (RunStoppedException $stopped) {
+            $result = $stopped->result();
+        }
+        if ($result !== null && $onResult !== null) {
+            $onResult($result);
+        }
+
+        return $stopped === null ? $result : throw $stopped;
     }
 
     /**
@@ -437,7 +467,7 @@ class ProcessManager
      * @throws EngineException
      * @throws RunStoppedException
      */
-    private function result(#[\SensitiveParameter] Process $process, ProgressStream $stream, bool $signalled, array $classes): Result
+    private static function result(#[\SensitiveParameter] Process $process, ProgressStream $stream, bool $signalled, array $classes): Result
     {
         $exitCode = $process->getExitCode() ?? -1;
         $result = Result::fromEngineOutput($process->getOutput(), $classes);

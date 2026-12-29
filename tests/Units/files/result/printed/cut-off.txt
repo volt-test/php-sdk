@@ -1,0 +1,4 @@
+Checkout: Passed
+  Requests       5 in 3.0s (1.7 per second), 0 failed
+  Response time  p50 19ms, p95 26ms, max 26ms
+  Iterations     0 finished, 5 cut off at the end (a request still waiting then is not counted)

@@ -20,6 +20,7 @@
 //   host_action:       "exit" or "throw": the host handler then calls exit(7) or throws
 //                      HostHandlerException; it first writes its call to host_call_file
 //   host_call_file:    gets the host handler's call as JSON, since exit() skips the report
+//   print:             makes the run through VoltTest::run(), so it prints its result
 //   cloud:             "dispatch" or "wait": calls that instead of run(), on the fake engine, with
 //   kill_after:        and forward_after: that call's stop rule, in seconds; the other call's rule
 //                      kills after 60 s, so a mix-up shows
@@ -240,6 +241,11 @@ try {
             $run = (new CloudRun($engine, new CloudReceipt('run-1', 'test-1', 'https://volt-test.com/runs/run-1'), '{}', $env))->wait();
         }
         $result = $cloud === 'wait' ? $run->result() : null;
+    } elseif (($config['print'] ?? false) === true) {
+        $test = VoltTest::create('Stop driver');
+        $test->scenario('S')->step('a')->get('http://127.0.0.1:9/');
+        (fn () => $this->processManager = $manager)->call($test);
+        $result = $test->run($onProgress);
     } else {
         $result = $manager->execute($definition, $onProgress);
     }

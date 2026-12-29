@@ -340,6 +340,44 @@ class StopSignalTest extends TestCase
         $this->assertTrue($call['handler_restored']);
     }
 
+    public function testTheResultIsPrintedBeforeAHostHandlerThatExits(): void
+    {
+        $this->startHostHandlerRun('exit', ['print' => true]);
+
+        $this->driver->signalGroup(SIGINT);
+        $process = $this->driver->wait();
+
+        $this->assertSame(7, $process->getExitCode(), self::describe($process));
+        $this->assertStringStartsWith(
+            "\nStop driver: Failed\n  Why            the test was stopped before its end\n",
+            $process->getOutput()
+        );
+        $this->assertSame(1, substr_count($process->getOutput(), 'Stop driver'));
+    }
+
+    public function testTheResultOfARunThatEndedByItselfIsPrintedAsItIs(): void
+    {
+        // The signal comes too late to stop anything: run() still throws, and the text says Passed.
+        $this->driver->start(['print' => true, 'fake' => [
+            'steps' => [
+                ['stderr' => self::STARTED],
+                ['sleep_ms' => 1000],
+                ['stderr' => self::COMPLETED],
+                ['stdout' => TestableProcessManager::PASSED_DOCUMENT . "\n"],
+            ],
+        ]]);
+        $this->driver->enginePid();
+
+        $this->driver->signalPhp(SIGTERM);
+        $process = $this->driver->wait();
+
+        $report = $this->report();
+        $this->assertSame('stopped', $report['outcome'], (string) json_encode($report));
+        $this->assertSame('completed', $report['status']);
+        $this->assertSame([], $this->driver->sends());
+        $this->assertStringStartsWith("\nStop driver: Passed\n  Requests ", $process->getOutput());
+    }
+
     public function testHostHandlerThatThrowsReplacesRunStoppedException(): void
     {
         $this->startHostHandlerRun('throw');
@@ -506,11 +544,13 @@ class StopSignalTest extends TestCase
     /**
      * A running engine under a driver that installed its own SIGINT and SIGTERM handlers; the
      * forward gate is 0.5 s. Returns the engine's pid.
+     *
+     * @param array<string, mixed> $config
      */
-    private function startHostHandlerRun(?string $action = null): int
+    private function startHostHandlerRun(?string $action = null, array $config = []): int
     {
         $started = $this->driver->file('started');
-        $this->driver->start([
+        $this->driver->start($config + [
             'host_handlers' => true,
             'host_action' => $action,
             'host_call_file' => $this->driver->file('host-call'),

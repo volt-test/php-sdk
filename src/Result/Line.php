@@ -12,7 +12,7 @@ final class Line
 {
     // Control characters and Unicode line breaks. A name may contain any of them, and a line
     // break in a CI log can start a command such as GitHub Actions' "::error::".
-    private const CONTROL = '/[\x00-\x1F\x7F\x{85}\x{2028}\x{2029}]/u';
+    private const CONTROL = '/[\x00-\x1F\x7F-\x{9F}\x{2028}\x{2029}]/u';
 
     /**
      * $text with every control character and line break replaced by a space.

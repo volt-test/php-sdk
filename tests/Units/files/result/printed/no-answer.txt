@@ -1,0 +1,6 @@
+Checkout: Failed
+  Why            failed < 1 (actual 5 failed requests)
+  Errors         5x [Pay] GET http://127.0.0.1:18917/never: response_timeout (no response within 30s, http_timeout)
+  Requests       10 in 30.0s (0.3 per second), 5 failed (50%)
+  Response time  p50 24ms, p95 30.00s, max 30.00s
+  Iterations     5 finished

@@ -39,39 +39,52 @@ $test->scenario('Visitor')->thinkTime('1s')->step('Home')->get('/')->checkStatus
 
 $result = $test->run();
 
-foreach ($result->failures() as $failure) {
-    echo $failure->describe(), "\n";
-}
-echo 'Requests: ', $result->summary->requests, "\n";
-echo 'p95: ', $result->summary->p95, "\n";
-echo $result->passed() ? "Passed\n" : "Failed\n";
 exit($result->passed() ? 0 : 1);
 ```
 
-`run()` prints nothing, so the script prints what it needs.
+When the test ends, `run()` prints the result:
 
 ```
 $ php load-test.php
-Requests: 50
-p95: 2.547ms
-Passed
+
+First test: Passed
+  Requests       50 in 10.0s (5.0 per second), 0 failed
+  Response time  p50 2.5ms, p95 4.5ms, max 4.7ms
+  Iterations     50 finished
 ```
 
+- **Passed:** no request failed and p95 was below the limit. The exit code is 0 for Passed and 1 for Failed, so a CI job can use it.
 - **Requests:** 5 virtual users each sent about one request a second for 10 seconds, because `thinkTime('1s')` is the pause after each step.
 - **p95:** 95 of 100 requests finished within this time. The limit was 500 ms.
-- **Passed:** no request failed and p95 was below the limit. The exit code is 0 for Passed and 1 for Failed, so a CI job can use it.
+- **Iterations:** an iteration is one pass of a virtual user through the steps.
 
 When the page answers with status 500, the same script prints:
 
 ```
-failed < 1 (actual 50 failed requests)
-Visitor/Home: check "status in [200]" failed 50 of 50 (0% passed)
-Requests: 50
-p95: 3.307ms
-Failed
+First test: Failed
+  Why            every request failed
+                 failed < 1 (actual 50 failed requests)
+                 Visitor/Home: check "status in [200]" failed 50 of 50 (0% passed)
+  Errors         50x [Home] GET http://localhost:8000/: http_500: check failed: status in [200]
+  Requests       50 in 10.0s (5.0 per second), 50 failed (100%)
+  Response time  p50 2.4ms, p95 3.3ms, max 3.6ms
+  Iterations     50 finished
 ```
 
+`Why` lists what made the result Failed, and `Errors` why requests failed.
+
 Redirects are followed. When a page sends visitors to a login page that answers 200, `checkStatus(200)` passes. To catch that, put `->http(followRedirects: false)` on the test.
+
+### What run() prints
+
+- **To turn it off**, use `$test->run(printResult: false)`. Do that in:
+  - a script whose output another program reads, such as JSON
+  - a cron job, because cron mails what is printed
+  - a worker that runs for a long time and writes its own messages
+- **The text is for people**, and its words can change in any version. In code, read `$result`: `summary` has the numbers, `failures()` and `errors` say what went wrong, and `toJson()` gives all of it.
+- **Nothing is printed** in a web request, or when `run()` throws because the engine could not run the test.
+- **Secrets:** an address is printed without its user name and password, and without what follows `?` or `#`. When it isn't clear where a password ends, only `https://...` is printed. In a user name or password, write `/`, `?` and `#` as `%2F`, `%3F` and `%23`: an address with a raw one doesn't work anyway. Two things can still show: a secret in the path, such as `/reset/abc123`, and the value that a check without a `name:` expects. So write a secret as `${env.NAME}` and pass its value with `run(env: ['NAME' => ...])`: then only `${env.NAME}` is printed.
+- **Per second** is the number of requests divided by the whole time of the test, so it can differ a little from the `rps` that a limit such as `rps > 100` is checked against.
 
 ## Scenarios as classes
 
@@ -138,7 +151,6 @@ $result = BuyerScenario::run(
     env: ['SHOP_PASSWORD' => getenv('SHOP_PASSWORD') ?: ''],
 );
 
-echo $result->summary->p95, "\n";
 exit($result->passed() ? 0 : 1);
 ```
 
@@ -183,7 +195,7 @@ $cloud = VoltTest::create('Buyer')
     ->cloud(env: ['SHOP_PASSWORD' => getenv('SHOP_PASSWORD') ?: '']);
 ```
 
-- **`run()`** needs `load:` unless `configure()` calls `load()`, and leaves the class's weight out. It also takes `http:`, such as `['followRedirects' => false]`, `tls:` and `onProgress:`. A class that calls `runOnce()` (it runs once, before the load) or `teardown()` (once, after it) can't run alone. An error limit in `configure()` belongs to the scenario and doesn't replace the added `failed < 1`, so pass it in `thresholds:` ([When the result is Failed](#when-the-result-is-failed)).
+- **`run()`** needs `load:` unless `configure()` calls `load()`, and leaves the class's weight out. It also takes `http:`, such as `['followRedirects' => false]`, `tls:`, `onProgress:` and `printResult:`. A class that calls `runOnce()` (it runs once, before the load) or `teardown()` (once, after it) can't run alone. An error limit in `configure()` belongs to the scenario and doesn't replace the added `failed < 1`, so pass it in `thresholds:` ([When the result is Failed](#when-the-result-is-failed)).
 - **Constructor arguments:** pass an object to `scenarios()`, such as `new RegionScenario('de')`. `run()` only takes a class that needs none.
 - **Files:** a relative path in a class is read from the folder of the class's own file. For a cloud run that uploads files, start PHP in your project's folder.
 - **JSON:** `toJson()` writes the same JSON for a class as for the inline form. `fromJson()` reads the scenarios back, but not their classes, so look up their results by name.
@@ -205,11 +217,8 @@ $test = VoltTest::create('Shop')
     ->load(Load::constant(virtualUsers: 20, duration: '1m'));
 $test->scenario('Buyer')->thinkTime('1s-3s')->step('Cart')->get('/cart')->checkStatus(200);
 
-$result = $test->run();
+$result = $test->run(); // prints a line such as: Why  failed < 1 (actual 16 failed requests)
 
-foreach ($result->failures() as $failure) {
-    echo $failure->describe(), "\n"; // such as: failed < 1 (actual 16 failed requests)
-}
 exit($result->passed() ? 0 : 1);
 ```
 
@@ -223,7 +232,7 @@ exit($result->passed() ? 0 : 1);
   ```
 
 - **A request still waiting when the test ends** isn't counted as failed. Virtual users get up to 30 seconds after the test's duration to finish, so a test can pass when a page that never answers is first requested in those seconds. A short request timeout, as above, catches that, and so does the threshold `interrupted_iterations < 1`.
-- **`failures()`** lists the thresholds and checks that failed, and `$result->errors` says why requests failed: `foreach ($result->errors as $error) { echo "{$error->count}x {$error->message}\n"; }`. The list from `failures()` can be empty when the result is Failed, for example when you allow every error and no request got an answer, so decide with `passed()`.
+- **In code**, `$result->failures()` lists the thresholds and checks that failed, and `$result->errors` says why requests failed, with a `message` and a `count` for each error. The list from `failures()` can be empty when the result is Failed, for example when you allow every error and no request got an answer, so decide with `passed()`.
 
 ## Cloud runs
 

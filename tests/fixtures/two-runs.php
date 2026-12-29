@@ -1,7 +1,7 @@
 <?php
 
 // Runs a passing and a threshold-failing test on an installed engine, as a user script would.
-// Usage: php quiet-run.php <autoload.php> <engine binary> <target url>
+// Usage: php two-runs.php <autoload.php> <engine binary> <target url>
 // Anything on stdout or stderr is what run() printed.
 
 use VoltTest\Engine;
@@ -13,7 +13,7 @@ $argv = is_array($_SERVER['argv'] ?? null) ? array_map(static fn (mixed $a): str
 require $autoload;
 
 foreach ([[], ['p95 < 1us']] as $i => $thresholds) {
-    $test = VoltTest::create('Quiet')->engine(Engine::at($engine))->thresholds($thresholds);
+    $test = VoltTest::create('Shop')->engine(Engine::at($engine))->thresholds($thresholds);
     $test->load(Load::constant(virtualUsers: 1, duration: '1s'));
     $test->scenario('Browse')->step('Home')->get($url)->thinkTime('20ms');
 

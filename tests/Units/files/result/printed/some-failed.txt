@@ -1,0 +1,7 @@
+Checkout: Failed
+  Why            failed < 1 (actual 17 failed requests)
+                 Buyer/Pay: check "status in [200]" failed 17 of 111 (84.68% passed)
+  Errors         17x [Pay] GET http://127.0.0.1:18917/checkout-sometimes-broken: http_500: check failed: status in [200]
+  Requests       222 in 3.1s (71.2 per second), 17 failed (7.66%)
+  Response time  p50 17ms, p95 31ms, max 33ms
+  Iterations     111 finished

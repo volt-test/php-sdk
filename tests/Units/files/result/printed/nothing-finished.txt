@@ -1,0 +1,4 @@
+Checkout: Failed
+  Why            no request finished
+  Requests       0 in 1.0s (0.0 per second), 0 failed
+  Iterations     0 finished, 5 cut off at the end (a request still waiting then is not counted)

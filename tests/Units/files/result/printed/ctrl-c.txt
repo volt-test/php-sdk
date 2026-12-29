@@ -1,0 +1,5 @@
+Checkout: Failed
+  Why            the test was stopped before its end
+  Requests       156 in 3.1s (50.9 per second), 0 failed
+  Response time  p50 18ms, p95 30ms, max 34ms
+  Iterations     75 finished

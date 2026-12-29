@@ -597,15 +597,67 @@ class ProcessManagerTest extends TestCase
         $this->assertSame([['--output', 'json', '--progress', 'jsonl']], $processManager->arguments);
     }
 
-    public function testRunPrintsNothing(): void
+    // --- the hand-over of the result ---
+
+    public function testTheResultIsHandedOverOnce(): void
     {
-        $this->processManager->setMockStderr("Error: something\n" . self::window([]));
         $this->processManager->setMockExitCode(1);
         $this->processManager->setMockOutput('{"passed":false,"status":"completed"}' . "\n");
+        $given = [];
 
-        $this->expectOutputString('');
+        $result = $this->processManager->execute([], onResult: static function (Result $result) use (&$given): void {
+            $given[] = $result;
+        });
 
-        $this->processManager->execute([]);
+        $this->assertSame([$result], $given);
+    }
+
+    public function testTheResultOfAStoppedRunIsHandedOverBeforeTheException(): void
+    {
+        $this->processManager->setMockExitCode(130);
+        $this->processManager->setMockOutput('{"passed":false,"status":"stopped"}' . "\n");
+        $given = [];
+
+        try {
+            $this->processManager->execute([], onResult: static function (Result $result) use (&$given): void {
+                $given[] = $result;
+            });
+            $this->fail('execute() returned a result');
+        } catch (RunStoppedException $e) {
+            $this->assertNotNull($e->result());
+            $this->assertSame([$e->result()], $given);
+        }
+    }
+
+    /**
+     * @return array<string, array{int, string, class-string<VoltTestException>}>
+     */
+    public static function runsWithoutAResult(): array
+    {
+        return [
+            'the engine could not run the test' => [2, '{"passed":false,"status":"failed"}' . "\n", EngineException::class],
+            'the engine wrote no result' => [0, '', EngineException::class],
+            'stopped before there was a result' => [130, '', RunStoppedException::class],
+        ];
+    }
+
+    /**
+     * @param class-string<VoltTestException> $exception
+     */
+    #[DataProvider('runsWithoutAResult')]
+    public function testNothingIsHandedOverWithoutAResult(int $exitCode, string $output, string $exception): void
+    {
+        $this->processManager->setMockExitCode($exitCode);
+        $this->processManager->setMockOutput($output);
+        $thrown = null;
+
+        try {
+            $this->processManager->execute([], onResult: static fn (Result $result) => self::fail('A result was handed over'));
+        } catch (VoltTestException $e) {
+            $thrown = $e;
+        }
+
+        $this->assertInstanceOf($exception, $thrown);
     }
 
     // --- helpers ---

@@ -1,0 +1,270 @@
+{
+    "wrong status": {
+        "engine": "[Pay] GET http://user:s3cretpw@127.0.0.1:55026/500?token=tok3n&q=a: b3hind#fr4g: http_500",
+        "printed": "[Pay] GET http://127.0.0.1:55026/500?...: http_500"
+    },
+    "wrong status, plain address": {
+        "engine": "[Pay] GET http://127.0.0.1:55026/500: http_500",
+        "printed": "[Pay] GET http://127.0.0.1:55026/500: http_500"
+    },
+    "failed status check": {
+        "engine": "[Pay] GET http://user:s3cretpw@127.0.0.1:55026/500?token=tok3n&q=a: b3hind#fr4g: http_500: check failed: status in [200]",
+        "printed": "[Pay] GET http://127.0.0.1:55026/500?...: http_500: check failed: status in [200]"
+    },
+    "failed status check, plain address": {
+        "engine": "[Pay] GET http://127.0.0.1:55026/500: http_500: check failed: status in [200]",
+        "printed": "[Pay] GET http://127.0.0.1:55026/500: http_500: check failed: status in [200]"
+    },
+    "failed check with \": \" in its name": {
+        "engine": "[Pay] GET http://user:s3cretpw@127.0.0.1:55026/ok?token=tok3n&q=a: b3hind#fr4g: http_200: check failed: body contains \"Wel: come\"",
+        "printed": "[Pay] GET http://127.0.0.1:55026/ok?...: http_200: check failed: body contains \"Wel: come\""
+    },
+    "failed check with \": \" in its name, plain address": {
+        "engine": "[Pay] GET http://127.0.0.1:55026/ok: http_200: check failed: body contains \"Wel: come\"",
+        "printed": "[Pay] GET http://127.0.0.1:55026/ok: http_200: check failed: body contains \"Wel: come\""
+    },
+    "several failed checks": {
+        "engine": "[Pay] GET http://user:s3cretpw@127.0.0.1:55026/ok?token=tok3n&q=a: b3hind#fr4g: http_200: check failed: status in [201]; body contains \"Welcome\"; body contains \"user@x.test\"",
+        "printed": "[Pay] GET http://127.0.0.1:55026/ok?...: http_200: check failed: status in [201]; body contains \"Welcome\"; body contains \"user@x.test\""
+    },
+    "several failed checks, plain address": {
+        "engine": "[Pay] GET http://127.0.0.1:55026/ok: http_200: check failed: status in [201]; body contains \"Welcome\"; body contains \"user@x.test\"",
+        "printed": "[Pay] GET http://127.0.0.1:55026/ok: http_200: check failed: status in [201]; body contains \"Welcome\"; body contains \"user@x.test\""
+    },
+    "missing value": {
+        "engine": "[Pay] GET http://user:s3cretpw@127.0.0.1:55026/ok?token=tok3n&q=a: b3hind#fr4g: http_200: check failed: extract t",
+        "printed": "[Pay] GET http://127.0.0.1:55026/ok?...: http_200: check failed: extract t"
+    },
+    "missing value, plain address": {
+        "engine": "[Pay] GET http://127.0.0.1:55026/ok: http_200: check failed: extract t",
+        "printed": "[Pay] GET http://127.0.0.1:55026/ok: http_200: check failed: extract t"
+    },
+    "no answer in time": {
+        "engine": "[Pay] GET http://user:s3cretpw@127.0.0.1:55026/never?token=tok3n&q=a: b3hind#fr4g: response_timeout (no response within 300ms, request.timeout)",
+        "printed": "[Pay] GET http://127.0.0.1:55026/never?...: response_timeout (no response within 300ms, request.timeout)"
+    },
+    "no answer in time, plain address": {
+        "engine": "[Pay] GET http://127.0.0.1:55026/never: response_timeout (no response within 300ms, request.timeout)",
+        "printed": "[Pay] GET http://127.0.0.1:55026/never: response_timeout (no response within 300ms, request.timeout)"
+    },
+    "body too slow": {
+        "engine": "[Pay] failed to process response: response_timeout (response not read within 300ms, request.timeout)",
+        "printed": "[Pay] failed to process response: response_timeout (response not read within 300ms, request.timeout)"
+    },
+    "body too slow, plain address": {
+        "engine": "[Pay] failed to process response: response_timeout (response not read within 300ms, request.timeout)",
+        "printed": "[Pay] failed to process response: response_timeout (response not read within 300ms, request.timeout)"
+    },
+    "no connection in time": {
+        "engine": "[Pay] GET http://user:s3cretpw@192.0.2.1/x?token=tok3n&q=a: b3hind#fr4g: connect_timeout (no connection within 500ms, http.connect_timeout)",
+        "printed": "[Pay] GET http://192.0.2.1/x?...: connect_timeout (no connection within 500ms, http.connect_timeout)"
+    },
+    "no connection in time, plain address": {
+        "engine": "[Pay] GET http://192.0.2.1/x: connect_timeout (no connection within 500ms, http.connect_timeout)",
+        "printed": "[Pay] GET http://192.0.2.1/x: connect_timeout (no connection within 500ms, http.connect_timeout)"
+    },
+    "no TLS handshake in time": {
+        "engine": "[Pay] GET https://user:s3cretpw@127.0.0.1:55026/ok?token=tok3n&q=a: b3hind#fr4g: tls_timeout (TLS handshake not done within 10s, http.tls_handshake_timeout)",
+        "printed": "[Pay] GET https://127.0.0.1:55026/ok?...: tls_timeout (TLS handshake not done within 10s, http.tls_handshake_timeout)"
+    },
+    "no TLS handshake in time, plain address": {
+        "engine": "[Pay] GET https://127.0.0.1:55026/ok: tls_timeout (TLS handshake not done within 10s, http.tls_handshake_timeout)",
+        "printed": "[Pay] GET https://127.0.0.1:55026/ok: tls_timeout (TLS handshake not done within 10s, http.tls_handshake_timeout)"
+    },
+    "connection refused": {
+        "engine": "[Pay] GET http://user:s3cretpw@127.0.0.1:1/x?token=tok3n&q=a: b3hind#fr4g: connection refused",
+        "printed": "[Pay] GET http://127.0.0.1:1/x?...: connection refused"
+    },
+    "connection refused, plain address": {
+        "engine": "[Pay] GET http://127.0.0.1:1/x: connection refused",
+        "printed": "[Pay] GET http://127.0.0.1:1/x: connection refused"
+    },
+    "no route to the host": {
+        "engine": "[Pay] GET http://user:s3cretpw@[::ffff:0:0:1]:9/x?token=tok3n&q=a: b3hind#fr4g: dial tcp [::ffff:0:0:1]:9: connect: no route to host",
+        "printed": "[Pay] GET http://[::ffff:0:0:1]:9/x?...: dial tcp [::ffff:0:0:1]:9: connect: no route to host"
+    },
+    "no route to the host, plain address": {
+        "engine": "[Pay] GET http://[::ffff:0:0:1]:9/x: dial tcp [::ffff:0:0:1]:9: connect: no route to host",
+        "printed": "[Pay] GET http://[::ffff:0:0:1]:9/x: dial tcp [::ffff:0:0:1]:9: connect: no route to host"
+    },
+    "unknown host": {
+        "engine": "[Pay] GET http://user:s3cretpw@no-such-host.invalid/x?token=tok3n&q=a: b3hind#fr4g: DNS lookup failed (host not found)",
+        "printed": "[Pay] GET http://no-such-host.invalid/x?...: DNS lookup failed (host not found)"
+    },
+    "unknown host, plain address": {
+        "engine": "[Pay] GET http://no-such-host.invalid/x: DNS lookup failed (host not found)",
+        "printed": "[Pay] GET http://no-such-host.invalid/x: DNS lookup failed (host not found)"
+    },
+    "server closes the connection": {
+        "engine": "[Pay] GET http://user:s3cretpw@127.0.0.1:55026/close?token=tok3n&q=a: b3hind#fr4g: server closed the connection unexpectedly",
+        "printed": "[Pay] GET http://127.0.0.1:55026/close?...: server closed the connection unexpectedly"
+    },
+    "server closes the connection, plain address": {
+        "engine": "[Pay] GET http://127.0.0.1:55026/close: server closed the connection unexpectedly",
+        "printed": "[Pay] GET http://127.0.0.1:55026/close: server closed the connection unexpectedly"
+    },
+    "server resets the connection": {
+        "engine": "[Pay] GET http://user:s3cretpw@127.0.0.1:55026/reset?token=tok3n&q=a: b3hind#fr4g: connection reset by server",
+        "printed": "[Pay] GET http://127.0.0.1:55026/reset?...: connection reset by server"
+    },
+    "server resets the connection, plain address": {
+        "engine": "[Pay] GET http://127.0.0.1:55026/reset: connection reset by server",
+        "printed": "[Pay] GET http://127.0.0.1:55026/reset: connection reset by server"
+    },
+    "server closes in the middle of the body": {
+        "engine": "[Pay] failed to process response: server closed the connection unexpectedly while reading response",
+        "printed": "[Pay] failed to process response: server closed the connection unexpectedly while reading response"
+    },
+    "server closes in the middle of the body, plain address": {
+        "engine": "[Pay] failed to process response: server closed the connection unexpectedly while reading response",
+        "printed": "[Pay] failed to process response: server closed the connection unexpectedly while reading response"
+    },
+    "broken body": {
+        "engine": "[Pay] failed to process response: failed to read response body: invalid byte in chunk length",
+        "printed": "[Pay] failed to process response: failed to read response body: invalid byte in chunk length"
+    },
+    "broken body, plain address": {
+        "engine": "[Pay] failed to process response: failed to read response body: invalid byte in chunk length",
+        "printed": "[Pay] failed to process response: failed to read response body: invalid byte in chunk length"
+    },
+    "answer that is not HTTP": {
+        "engine": "[Pay] GET http://user:s3cretpw@127.0.0.1:55026/garbage?token=tok3n&q=a: b3hind#fr4g: net/http: HTTP/1.x transport connection broken: malformed HTTP status code \"SSH\"",
+        "printed": "[Pay] GET http://127.0.0.1:55026/garbage?...: net/http: HTTP/1.x transport connection broken: malformed HTTP status code \"SSH\""
+    },
+    "answer that is not HTTP, plain address": {
+        "engine": "[Pay] GET http://127.0.0.1:55026/garbage: net/http: HTTP/1.x transport connection broken: malformed HTTP status code \"SSH\"",
+        "printed": "[Pay] GET http://127.0.0.1:55026/garbage: net/http: HTTP/1.x transport connection broken: malformed HTTP status code \"SSH\""
+    },
+    "broken response header": {
+        "engine": "[Pay] GET http://user:s3cretpw@127.0.0.1:55026/badheader?token=tok3n&q=a: b3hind#fr4g: net/http: HTTP/1.x transport connection broken: malformed MIME header line: \"bad header: \\x00 no\"",
+        "printed": "[Pay] GET http://127.0.0.1:55026/badheader?...: net/http: HTTP/1.x transport connection broken: malformed MIME header line: \"bad header: \\x00 no\""
+    },
+    "broken response header, plain address": {
+        "engine": "[Pay] GET http://127.0.0.1:55026/badheader: net/http: HTTP/1.x transport connection broken: malformed MIME header line: \"bad header: \\x00 no\"",
+        "printed": "[Pay] GET http://127.0.0.1:55026/badheader: net/http: HTTP/1.x transport connection broken: malformed MIME header line: \"bad header: \\x00 no\""
+    },
+    "certificate not trusted": {
+        "engine": "[Pay] GET https://user:s3cretpw@127.0.0.1:55027/ok?token=tok3n&q=a: b3hind#fr4g: TLS certificate verification failed: certificate signed by unknown authority",
+        "printed": "[Pay] GET https://127.0.0.1:55027/ok?...: TLS certificate verification failed: certificate signed by unknown authority"
+    },
+    "certificate not trusted, plain address": {
+        "engine": "[Pay] GET https://127.0.0.1:55027/ok: TLS certificate verification failed: certificate signed by unknown authority",
+        "printed": "[Pay] GET https://127.0.0.1:55027/ok: TLS certificate verification failed: certificate signed by unknown authority"
+    },
+    "too many redirects": {
+        "engine": "[Pay] GET http://user:s3cretpw@127.0.0.1:55026/loop?token=tok3n&q=a: b3hind#fr4g: too_many_redirects",
+        "printed": "[Pay] GET http://127.0.0.1:55026/loop?...: too_many_redirects"
+    },
+    "too many redirects, plain address": {
+        "engine": "[Pay] GET http://127.0.0.1:55026/loop: too_many_redirects",
+        "printed": "[Pay] GET http://127.0.0.1:55026/loop: too_many_redirects"
+    },
+    "redirect to another protocol": {
+        "engine": "[Pay] GET http://user:s3cretpw@127.0.0.1:55026/locscheme?token=tok3n&q=a: b3hind#fr4g: unsupported protocol scheme \"ftp\"",
+        "printed": "[Pay] GET http://127.0.0.1:55026/locscheme?...: unsupported protocol scheme \"ftp\""
+    },
+    "redirect to another protocol, plain address": {
+        "engine": "[Pay] GET http://127.0.0.1:55026/locscheme: unsupported protocol scheme \"ftp\"",
+        "printed": "[Pay] GET http://127.0.0.1:55026/locscheme: unsupported protocol scheme \"ftp\""
+    },
+    "redirect to an address that can't be read": {
+        "engine": "[Pay] GET http://user:s3cretpw@127.0.0.1:55026/badloc?token=tok3n&q=a: b3hind#fr4g: failed to parse Location header \"http://lu:lsecret@bad host:x/p?ltoken=lsecret\": parse \"http://lu:lsecret@bad host:x/p?ltoken=lsecret\": invalid port \":x\" after host",
+        "printed": "[Pay] GET http://...: invalid port \":x\" after host"
+    },
+    "redirect to an address that can't be read, plain address": {
+        "engine": "[Pay] GET http://127.0.0.1:55026/badloc: failed to parse Location header \"http://lu:lsecret@bad host:x/p?ltoken=lsecret\": parse \"http://lu:lsecret@bad host:x/p?ltoken=lsecret\": invalid port \":x\" after host",
+        "printed": "[Pay] GET http://...: invalid port \":x\" after host"
+    },
+    "failed expression": {
+        "engine": "[Pay] failed to prepare request: GET http://user:s3cretpw@127.0.0.1:55026/ok?token=tok3n&q=a: b3hind#fr4g: expression_error in only_if: invalid operation (mismatched types)",
+        "printed": "[Pay] failed to prepare request: GET http://127.0.0.1:55026/ok?...: expression_error in only_if: invalid operation (mismatched types)"
+    },
+    "failed expression, plain address": {
+        "engine": "[Pay] failed to prepare request: GET http://127.0.0.1:55026/ok: expression_error in only_if: invalid operation (mismatched types)",
+        "printed": "[Pay] failed to prepare request: GET http://127.0.0.1:55026/ok: expression_error in only_if: invalid operation (mismatched types)"
+    },
+    "wrong request header": {
+        "engine": "[Pay] GET http://user:s3cretpw@127.0.0.1:55026/ok?token=tok3n&q=a: b3hind#fr4g: net/http: invalid header field value for \"X-A\"",
+        "printed": "[Pay] GET http://127.0.0.1:55026/ok?...: net/http: invalid header field value for \"X-A\""
+    },
+    "wrong request header, plain address": {
+        "engine": "[Pay] GET http://127.0.0.1:55026/ok: net/http: invalid header field value for \"X-A\"",
+        "printed": "[Pay] GET http://127.0.0.1:55026/ok: net/http: invalid header field value for \"X-A\""
+    },
+    "password with /": {
+        "engine": "[Pay] failed to prepare request: failed to create request: GET http://user:s3cret/pw@127.0.0.1:55026/ok: invalid port after host",
+        "printed": "[Pay] failed to prepare request: failed to create request: GET http://...: invalid port after host"
+    },
+    "password with ?": {
+        "engine": "[Pay] failed to prepare request: failed to create request: GET http://user:s3cret?pw@127.0.0.1:55026/ok: invalid port after host",
+        "printed": "[Pay] failed to prepare request: failed to create request: GET http://...: invalid port after host"
+    },
+    "password with #": {
+        "engine": "[Pay] failed to prepare request: failed to create request: GET http://user:s3cret#pw@127.0.0.1:55026/ok: invalid port after host",
+        "printed": "[Pay] failed to prepare request: failed to create request: GET http://...: invalid port after host"
+    },
+    "password with a space": {
+        "engine": "[Pay] failed to prepare request: failed to create request: GET http://user:s3cret pw@127.0.0.1:55026/ok: net/url: invalid userinfo",
+        "printed": "[Pay] failed to prepare request: failed to create request: GET http://127.0.0.1:55026/ok: net/url: invalid userinfo"
+    },
+    "password with @": {
+        "engine": "[Pay] GET http://user:s3cret@pw@127.0.0.1:55026/500: http_500",
+        "printed": "[Pay] GET http://127.0.0.1:55026/500: http_500"
+    },
+    "broken escape in the path": {
+        "engine": "[Pay] failed to prepare request: failed to create request: GET http://user:s3cretpw@127.0.0.1:1/${env.BADESC}?token=tok3n&q=a: b3hind#fr4g: invalid URL escape",
+        "printed": "[Pay] failed to prepare request: failed to create request: GET http://127.0.0.1:1/${env.BADESC}?...: invalid URL escape"
+    },
+    "address without a path": {
+        "engine": "[Pay] GET http://127.0.0.1:1: connection refused",
+        "printed": "[Pay] GET http://127.0.0.1:1: connection refused"
+    },
+    "address without a path, and an @ in the check": {
+        "engine": "[Pay] GET http://127.0.0.1:55026: http_200: check failed: body contains \"ann@x.test\"",
+        "printed": "[Pay] GET http://127.0.0.1:55026: http_200: check failed: body contains \"ann@x.test\""
+    },
+    "env values": {
+        "engine": "[Pay] GET http://${env.USR}:${env.PASS}@127.0.0.1:1/${env.PASS}?t=${env.PASS}: connection refused",
+        "printed": "[Pay] GET http://127.0.0.1:1/${env.PASS}?...: connection refused"
+    },
+    "env values in an address that can't be read": {
+        "engine": "[Pay] failed to prepare request: failed to create request: GET http://${env.USR}:${env.PASS}@${env.BADHOST}/x?t=${env.PASS}: invalid port after host",
+        "printed": "[Pay] failed to prepare request: failed to create request: GET http://${env.BADHOST}/x?...: invalid port after host"
+    },
+    "password with /, before the request": {
+        "engine": "[Pay] failed to prepare request: GET http://user:s3cret/pw@127.0.0.1:18917/ok: expression_error in only_if: invalid operation (mismatched types)",
+        "printed": "[Pay] failed to prepare request: GET http://...: expression_error in only_if: invalid operation (mismatched types)"
+    },
+    "password with ?, before the request": {
+        "engine": "[Pay] failed to prepare request: GET http://user:s3cret?pw@127.0.0.1:18917/ok: expression_error in only_if: invalid operation (mismatched types)",
+        "printed": "[Pay] failed to prepare request: GET http://...: expression_error in only_if: invalid operation (mismatched types)"
+    },
+    "password with #, before the request": {
+        "engine": "[Pay] failed to prepare request: GET http://user:s3cret#pw@127.0.0.1:18917/ok: expression_error in only_if: invalid operation (mismatched types)",
+        "printed": "[Pay] failed to prepare request: GET http://...: expression_error in only_if: invalid operation (mismatched types)"
+    },
+    "password with / after digits": {
+        "engine": "[Pay] GET http://envuser:2026/s3cret@127.0.0.1:18917/ok: DNS lookup failed (host not found)",
+        "printed": "[Pay] GET http://...: DNS lookup failed (host not found)"
+    },
+    "password with ? after digits": {
+        "engine": "[Pay] GET http://envuser:4711?s3cret@127.0.0.1:18917/ok: DNS lookup failed (host not found)",
+        "printed": "[Pay] GET http://...: DNS lookup failed (host not found)"
+    },
+    "password with # after digits": {
+        "engine": "[Pay] GET http://envuser:4711#s3cret@127.0.0.1:18917/ok: DNS lookup failed (host not found)",
+        "printed": "[Pay] GET http://...: DNS lookup failed (host not found)"
+    },
+    "password that starts with /": {
+        "engine": "[Pay] GET http://envuser:/s3cret@127.0.0.1:18917/ok: DNS lookup failed (host not found)",
+        "printed": "[Pay] GET http://...: DNS lookup failed (host not found)"
+    },
+    "user name without a password": {
+        "engine": "[Pay] GET http://tok3n@127.0.0.1:18917/checkout-broken: http_500",
+        "printed": "[Pay] GET http://127.0.0.1:18917/checkout-broken: http_500"
+    },
+    "password and an IPv6 host": {
+        "engine": "[Pay] GET http://user:s3cret@[::1]:1/x: connection refused",
+        "printed": "[Pay] GET http://[::1]:1/x: connection refused"
+    }
+}

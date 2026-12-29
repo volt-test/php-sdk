@@ -1,0 +1,13 @@
+Black Friday: Failed
+  Why            p95 < 100ms (actual 130.687ms)
+                 rps > 5000 (actual 1146.75 req/s)
+                 failed < 1 (actual 90 failed requests)
+                 Visitor: p95 < 120ms (actual 128.959ms)
+                 ... and 11 more
+  Errors         90x [Pay] GET http://127.0.0.1:18917/checkout-sometimes-broken: http_500: check failed: status in [200]
+  Only counted   Visitor/Search: check "body contains "Thank you"" failed 144 of 144 (0% passed)
+                 Visitor/Pay: check "body contains "Thank you"" failed 144 of 144 (0% passed)
+                 ... and 10 more
+  Requests       4782 in 4.4s (1081.0 per second), 90 failed (1.88%)
+  Response time  p50 20ms, p95 131ms, max 183ms
+  Iterations     797 finished

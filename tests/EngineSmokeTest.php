@@ -610,11 +610,11 @@ class EngineSmokeTest extends TestCase
         }
     }
 
-    public function testRunPrintsNothing(): void
+    public function testRunPrintsEachResultOnceAndNothingElse(): void
     {
         $process = new Process([
             PHP_BINARY,
-            __DIR__ . '/fixtures/quiet-run.php',
+            __DIR__ . '/fixtures/two-runs.php',
             dirname(__DIR__) . '/vendor/autoload.php',
             self::engine()->binaryPath(),
             $this->server->url() . '/',
@@ -624,11 +624,15 @@ class EngineSmokeTest extends TestCase
         $process->run();
 
         $this->assertSame('', $process->getErrorOutput());
-        $this->assertSame('', $process->getOutput());
+        $this->assertMatchesRegularExpression(
+            '~\A' . self::printed('Shop: Passed')
+                . self::printed('Shop: Failed', '  Why            p95 < 1us \(actual [\d.]+m?s\)\n') . '\z~',
+            $process->getOutput()
+        );
         $this->assertSame(0, $process->getExitCode());
     }
 
-    public function testRunWithoutEngineInstallsTheEngineFirstAndPrintsNothing(): void
+    public function testRunWithoutEngineInstallsTheEngineFirstAndPrintsOnlyTheResult(): void
     {
         $root = sys_get_temp_dir() . '/volt-test-locate-run-' . bin2hex(random_bytes(6));
         mkdir($root . '/vendor', 0755, true);
@@ -655,7 +659,7 @@ class EngineSmokeTest extends TestCase
             $process->run();
 
             $this->assertSame('', $process->getErrorOutput());
-            $this->assertSame('', $process->getOutput());
+            $this->assertMatchesRegularExpression('~\A' . self::printed('Located: Passed') . '\z~', $process->getOutput());
             $this->assertSame(0, $process->getExitCode());
             $this->assertSame(1, count(file($root . '/downloads.log') ?: []), 'run() did not download the engine exactly once');
             $this->assertSame($engineHash, hash_file('sha256', $installed));
@@ -671,7 +675,7 @@ class EngineSmokeTest extends TestCase
         }
     }
 
-    public function testRunWithoutEngineUsesTheEngineOnPathAndPrintsNothing(): void
+    public function testRunWithoutEngineUsesTheEngineOnPathAndPrintsOnlyTheResult(): void
     {
         $root = sys_get_temp_dir() . '/volt-test-path-run-' . bin2hex(random_bytes(6));
         mkdir($root . '/vendor', 0755, true);
@@ -700,13 +704,24 @@ class EngineSmokeTest extends TestCase
             $process->run();
 
             $this->assertSame('', $process->getErrorOutput());
-            $this->assertSame('', $process->getOutput());
+            $this->assertMatchesRegularExpression('~\A' . self::printed('Located: Passed') . '\z~', $process->getOutput());
             $this->assertSame(0, $process->getExitCode());
             $this->assertFileDoesNotExist($root . '/downloads.log', 'run() installed an engine instead of using the one on PATH');
             $this->assertFileDoesNotExist($root . '/vendor/bin');
         } finally {
             self::removeTree($root);
         }
+    }
+
+    /**
+     * A pattern for the text of a run without a failed request. The numbers differ in every run.
+     */
+    private static function printed(string $verdict, string $why = ''): string
+    {
+        $time = '[\d.]+m?s';
+
+        return "\\n{$verdict}\\n{$why}  Requests       \\d+ in {$time} \\([\\d.]+ per second\\), 0 failed\\n"
+            . "  Response time  p50 {$time}, p95 {$time}, max {$time}\\n  Iterations     \\d+ finished\\n\\n";
     }
 
     /**

@@ -17,6 +17,7 @@ use VoltTest\Exceptions\VoltTestException;
 use VoltTest\Load\Load;
 use VoltTest\Result\Progress;
 use VoltTest\Result\Result;
+use VoltTest\Result\ResultPrinter;
 
 final class VoltTest
 {
@@ -873,7 +874,18 @@ final class VoltTest
     }
 
     /**
-     * Runs the test on the engine and returns its result. Prints nothing.
+     * Runs the test on the engine and returns its result. When the test ends, it prints a short
+     * result to stdout: Passed or Failed, why, and the main numbers. Use $printResult: false in a
+     * script whose output another program reads, such as JSON, in a cron job, because cron mails what
+     * is printed, and in a long-running worker that writes messages of its own to stdout.
+     *
+     * The printed text is for people, and its words can change in any version: read the Result in a
+     * script. Addresses in it have no user name, password, query or fragment, and are only
+     * "https://..." when it isn't clear where a password ends. A secret in the path of an address does
+     * show, and a check without a name can show the value it expects; ${env.NAME} is printed as
+     * written, never its value. After a stop signal the text comes before the exception or the call
+     * of your own signal handler. Nothing is printed when the engine could not run the test or had to
+     * be killed, in a web request, or when the script has closed STDOUT.
      *
      * A run that ends without passing, e.g. a failed threshold, still returns its Result: check
      * $result->passed(). onProgress gets a Progress for each window of about a second while the
@@ -909,12 +921,14 @@ final class VoltTest
      *
      * Example: $result = $test->run(fn (Progress $p) => printf("%s  users: %d\n", $p->elapsed, $p->activeVirtualUsers));
      * Example: $result = $test->run(env: ['TOKEN' => $token]);
+     * Example: $result = $test->run(printResult: false); echo $result->toJson();
      *
      * @param (callable(Progress): void)|null $onProgress
      * @param array<array-key, mixed> $env Values for ${env.NAME} in the test, by NAME. They go to the
      *                                     engine as environment variables and are not part of the
      *                                     test. A name missing here is read from the
      *                                     VOLT_TEST_ENV_<NAME> environment variable.
+     * @param bool $printResult False prints nothing when the test ends.
      *
      * @throws ConfigException when the test is invalid, env is not valid, a data file, a tls() file
      *                         path or a multipart file given by path is not an existing file (a
@@ -932,13 +946,16 @@ final class VoltTest
      *                                 unsupported, the download or its SHA-256 check fails, or the
      *                                 binary can't be written
      */
-    public function run(?callable $onProgress = null, #[\SensitiveParameter] array $env = []): Result
+    public function run(?callable $onProgress = null, #[\SensitiveParameter] array $env = [], bool $printResult = true): Result
     {
         $variables = EnvArgument::variables($env, 'run()');
         // Built before the engine is looked up or started, so an invalid test fails first.
         $config = $this->runPayload();
 
-        return $this->processManager()->execute($config, $onProgress, $this->histograms, $this->scenarioClasses(), $variables);
+        $name = $this->config->getName();
+        $onResult = $printResult ? static fn (Result $result) => ResultPrinter::print($name, $result) : null;
+
+        return $this->processManager()->execute($config, $onProgress, $this->histograms, $this->scenarioClasses(), $variables, $onResult);
     }
 
     /**

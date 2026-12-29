@@ -135,13 +135,14 @@ class UpgradeGuideTest extends TestCase
         }
     }
 
-    public function testRunTakesAProgressFunctionOrNothing(): void
+    public function testRunTakesTheArgumentsOfItsRows(): void
     {
         $test = self::test();
         $test->scenario('Buyer')->step('Home')->get('/');
 
         self::assertStopsAtTheEngine(static fn (): Result => $test->run());
         self::assertStopsAtTheEngine(static fn (): Result => $test->run(static fn (Progress $p): null => null));
+        self::assertStopsAtTheEngine(static fn (): Result => $test->run(printResult: false));
     }
 
     public function testOldTestStopsWithTheQuotedErrors(): void
@@ -639,8 +640,9 @@ class UpgradeGuideTest extends TestCase
     public static function rowsWithoutADefinition(): array
     {
         return [
-            'run with output' => ['### Test', '->run(true)', '->run(fn (Progress $p) => ...)'],
-            'run' => ['### Test', '->run(false)', '`->run()`'],
+            'run with output' => ['### Test', '->run(true)', '`->run()`'],
+            'run with live output' => ['### Test', '->run(true)', '`->run(fn (Progress $p) => ...)`'],
+            'run without output' => ['### Test', '->run(false)', '`->run(printResult: false)`'],
             'cloud settings' => ['### Test', '->cloud($apiKey)', '(#cloud-runs)'],
             'hasStages' => ['### Load', '->hasStages()', 'gone'],
             'autoHandleCookies' => ['### Scenario', '->autoHandleCookies()', '(#every-iteration-is-a-new-visitor)'],
@@ -678,6 +680,7 @@ class UpgradeGuideTest extends TestCase
     public static function facts(): array
     {
         return [
+            'run() prints, but does not set the exit code' => ['## Old habits that give no error', 'prints the result, but ends with 0'],
             'a login page passes' => ['## Old habits that give no error', '`->http(followRedirects: false)`'],
             'a script without exit()' => ['## Old habits that give no error', '`exit($result->passed() ? 0 : 1);`'],
             'keep 1.x redirects' => ['### Redirects are followed', '`$test->http(followRedirects: false)`'],
@@ -688,6 +691,9 @@ class UpgradeGuideTest extends TestCase
             'bytes kept of a response' => ['### Headers and large responses', '1 MiB'],
             'PHP warnings' => ['### PHP warnings no longer stop the script', 'PHP prints the warning and goes on'],
             'times are objects' => [self::SECTION, '`toMilliseconds()`'],
+            'the result is printed' => ['### What run() prints', '`run()` prints a short result'],
+            'the text can be turned off' => ['### What run() prints', '`run(printResult: false)`'],
+            'a value that is not printed' => ['### What run() prints', '`${env.NAME}`'],
             'a Failed test does not throw' => [self::SECTION, '`passed()` false'],
         ];
     }
