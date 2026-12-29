@@ -11,7 +11,8 @@ use VoltTest\Exceptions\VoltTestException;
  * definition as its string: Threshold::p95(below: '500ms') is "p95 < 500ms".
  *
  * Each metric factory takes exactly one of five named words: below: (<), atMost: (<=),
- * above: (>), atLeast: (>=) or exactly: (==). Durations are a Duration or a string such as
+ * above: (>), atLeast: (>=) or exactly: (==). A value without a word means below:, but atLeast: for
+ * checkRate(), requests(), iterations() and rps(). Durations are a Duration or a string such as
  * '500ms' or '1.5s' (us, ms, s or m); rates a percentage string such as '1%'; counts a whole
  * number; rps any number of zero or more. bytesSent() and bytesReceived() always throw for now.
  *
@@ -593,16 +594,17 @@ final readonly class Threshold
     }
 
     /**
-     * The share of checks that passed, as a percentage such as '99.5%'.
+     * The share of checks that passed, as a percentage such as '99.5%'. A plain value means at
+     * least: Threshold::checkRate('99%') is "check_rate >= 99%".
      *
      * @throws ConfigException when not exactly one word is given, or the value is not a percentage
      *                         from 0% to 100% with its "%", is below: zero or is above: 100%
      */
     public static function checkRate(
+        ?string $atLeast = null,
         ?string $below = null,
         ?string $atMost = null,
         ?string $above = null,
-        ?string $atLeast = null,
         ?string $exactly = null,
     ): self {
         $words = compact('below', 'atMost', 'above', 'atLeast', 'exactly');
@@ -611,16 +613,17 @@ final readonly class Threshold
     }
 
     /**
-     * The number of requests sent.
+     * The number of requests sent. A plain number means at least: Threshold::requests(1000) is
+     * "requests >= 1000".
      *
      * @throws ConfigException when not exactly one word is given, or the value is negative or is
      *                         below: 0
      */
     public static function requests(
+        ?int $atLeast = null,
         ?int $below = null,
         ?int $atMost = null,
         ?int $above = null,
-        ?int $atLeast = null,
         ?int $exactly = null,
     ): self {
         $words = compact('below', 'atMost', 'above', 'atLeast', 'exactly');
@@ -647,16 +650,17 @@ final readonly class Threshold
     }
 
     /**
-     * The number of scenario iterations. Not on a step.
+     * The number of scenario iterations. A plain number means at least: Threshold::iterations(1000)
+     * is "iterations >= 1000". Not on a step.
      *
      * @throws ConfigException when not exactly one word is given, or the value is negative or is
      *                         below: 0
      */
     public static function iterations(
+        ?int $atLeast = null,
         ?int $below = null,
         ?int $atMost = null,
         ?int $above = null,
-        ?int $atLeast = null,
         ?int $exactly = null,
     ): self {
         $words = compact('below', 'atMost', 'above', 'atLeast', 'exactly');
@@ -701,16 +705,17 @@ final readonly class Threshold
     }
 
     /**
-     * Requests per second over the whole run, a plain number such as 50 or 0.5.
+     * Requests per second over the whole run, a number such as 50 or 0.5. Without a word it means at
+     * least: Threshold::rps(50) is "rps >= 50".
      *
      * @throws ConfigException when not exactly one word is given, or the value is negative, not
      *                         finite or below: 0
      */
     public static function rps(
+        int|float|null $atLeast = null,
         int|float|null $below = null,
         int|float|null $atMost = null,
         int|float|null $above = null,
-        int|float|null $atLeast = null,
         int|float|null $exactly = null,
     ): self {
         $words = compact('below', 'atMost', 'above', 'atLeast', 'exactly');

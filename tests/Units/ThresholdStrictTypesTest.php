@@ -24,7 +24,7 @@ class ThresholdStrictTypesTest extends TestCase
     public function testAFloatCountIsATypeError(): void
     {
         $this->expectException(\TypeError::class);
-        $this->expectExceptionMessage('VoltTest\Threshold::requests(): Argument #3 ($above) must be of type ?int, float given');
+        $this->expectExceptionMessage('VoltTest\Threshold::requests(): Argument #4 ($above) must be of type ?int, float given');
 
         // @phpstan-ignore argument.type
         Threshold::requests(above: 1.5);

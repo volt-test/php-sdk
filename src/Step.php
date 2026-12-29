@@ -1006,7 +1006,8 @@ final class Step
 
     /**
      * Checks the length of the list at $path in the JSON response body. Give exactly one of
-     * below:, atMost:, above:, atLeast: or exactly:, as a named argument. A value that is not a
+     * exactly:, below:, atMost:, above: or atLeast:, as a named argument. A plain number means
+     * exactly: checkJsonCount('data.items', 20) passes for a list of 20. A value that is not a
      * list fails. A failed check is counted in the check rate unless onFail: says otherwise.
      *
      * Leave name: out to use the derived label, such as "json $.data.items count > 0".
@@ -1014,11 +1015,11 @@ final class Step
      * Example: $step->checkJsonCount(path: 'data.items', above: 0)
      * Example: $step->checkJsonCount(path: 'data.items', exactly: 20, name: 'full page')
      *
+     * @param int|null $exactly Passes when the length is this.
      * @param int|null $below Passes when the length is less than this.
      * @param int|null $atMost Passes when the length is this or less.
      * @param int|null $above Passes when the length is more than this.
      * @param int|null $atLeast Passes when the length is this or more.
-     * @param int|null $exactly Passes when the length is this.
      *
      * @throws ConfigException naming the step when $path is not a supported path or has a ${...},
      *                         not exactly one of the five is given, the value is negative or below:
@@ -1027,11 +1028,11 @@ final class Step
      */
     public function checkJsonCount(
         string $path,
+        ?int $exactly = null,
         ?int $below = null,
         ?int $atMost = null,
         ?int $above = null,
         ?int $atLeast = null,
-        ?int $exactly = null,
         ?string $name = null,
         OnFail $onFail = OnFail::Record,
     ): self {
