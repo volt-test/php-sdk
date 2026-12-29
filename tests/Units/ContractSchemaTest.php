@@ -12,12 +12,12 @@ use VoltTest\Load\Load;
 use VoltTest\VoltTest;
 
 /**
- * The SDK's JSON output against the contract v0.10.0 schema (a byte copy in
- * tests/Units/files/contract-v0.10.0/schema/test-definition.schema.json).
+ * The SDK's JSON output against the contract's definition schema, a byte copy (see
+ * files/contract/SOURCE.md).
  */
 class ContractSchemaTest extends TestCase
 {
-    private const FIXTURES = __DIR__ . '/files/contract-v0.10.0';
+    private const FIXTURES = __DIR__ . '/files/contract';
 
     private const SCHEMA = self::FIXTURES . '/schema/test-definition.schema.json';
 
@@ -53,9 +53,10 @@ class ContractSchemaTest extends TestCase
             $this->assertMatchesContract($roundTripped, $file);
         }
 
-        // Only the fixture with region_config is still refused by fromJson(); the other 29 must round-trip.
+        // Only the fixture with region_config is still refused by fromJson(); the other 32 must
+        // round-trip.
         $this->assertSame(['full.json'], $refused);
-        $this->assertSame(29, $readable);
+        $this->assertSame(32, $readable);
     }
 
     public function testAJsonFromAnSdkBuiltTestMatchesTheSchema(): void
@@ -188,7 +189,7 @@ class ContractSchemaTest extends TestCase
     {
         $files = glob(self::FIXTURES . '/*.json');
         self::assertIsArray($files);
-        self::assertCount(30, $files);
+        self::assertCount(33, $files);
         sort($files);
 
         $examples = [];

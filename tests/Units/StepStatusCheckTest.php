@@ -15,6 +15,37 @@ class StepStatusCheckTest extends TestCase
 {
     private const URL = 'https://example.com/';
 
+    // Every check method with arguments it accepts.
+    private const CHECK_CALLS = [
+        'checkStatus' => [200],
+        'checkStatusNot' => [500],
+        'checkStatusBetween' => [200, 299],
+        'checkHeader' => ['X-Id', '1'],
+        'checkHeaderContains' => ['X-Id', '1'],
+        'checkHeaderExists' => ['X-Id'],
+        'checkHeaderMatches' => ['X-Id', '^1$'],
+        'checkBodyEquals' => ['ok'],
+        'checkBodyContains' => ['ok'],
+        'checkBodyNotContains' => ['error'],
+        'checkBodyMatches' => ['^ok$'],
+        'checkBodySize' => ['below' => '50kb'],
+        'checkBodyEmpty' => [],
+        'checkJson' => ['data.id', 1],
+        'checkJsonExists' => ['data.id'],
+        'checkJsonMissing' => ['error'],
+        'checkJsonType' => ['data.items', 'array'],
+        'checkJsonCount' => ['data.items', 'above' => 0],
+        'checkJsonMatches' => ['data.slug', '^[a-z]+$'],
+        'checkJsonContains' => ['data.tags', 'sale'],
+        'checkHtmlExists' => ['h1'],
+        'checkHtmlText' => ['h1', 'Sale'],
+        'checkResponseTime' => ['below' => '500ms'],
+        'checkFinalUrl' => ['https://example.com/cart'],
+        'checkFinalUrlContains' => ['/cart'],
+        'checkFinalUrlMatches' => ['/cart$'],
+        'checkCookieExists' => ['session'],
+    ];
+
     public function testOnFailValues(): void
     {
         $this->assertSame(
@@ -315,7 +346,11 @@ class StepStatusCheckTest extends TestCase
             (new \ReflectionClass(Step::class))->getMethods(\ReflectionMethod::IS_PUBLIC),
             static fn (\ReflectionMethod $m): bool => str_starts_with($m->getName(), 'check')
         );
-        $this->assertGreaterThanOrEqual(27, count($methods));
+        $this->assertEqualsCanonicalizing(
+            array_keys(self::CHECK_CALLS),
+            array_map(static fn (\ReflectionMethod $m): string => $m->getName(), $methods),
+            'add a new check method to CHECK_CALLS'
+        );
 
         foreach ($methods as $method) {
             $params = [];
@@ -342,6 +377,34 @@ class StepStatusCheckTest extends TestCase
             // PHP 8.5 reports a self return type as the class name.
             $this->assertContains((string) $method->getReturnType(), ['self', Step::class], $where);
         }
+    }
+
+    /**
+     * @return iterable<string, array{string, array<int|string, int|string>}>
+     */
+    public static function checkCalls(): iterable
+    {
+        foreach (self::CHECK_CALLS as $method => $arguments) {
+            yield $method => [$method, $arguments];
+        }
+    }
+
+    /**
+     * @param array<int|string, int|string> $arguments
+     */
+    #[DataProvider('checkCalls')]
+    public function testEveryCheckMethodWritesNameAndOnFail(string $method, array $arguments): void
+    {
+        $step = $this->step();
+        $step->$method(...$arguments, name: 'my check', onFail: OnFail::Abort);
+
+        $check = $this->checks($step)[0];
+        $this->assertIsArray($check);
+        $this->assertSame(['my check', 'abort'], [$check['name'] ?? null, $check['on_fail'] ?? null]);
+
+        $this->expectException(ConfigException::class);
+        $this->expectExceptionMessage("step 'Home': {$method}() name: is blank; leave it out to use the derived label");
+        $step->$method(...$arguments, name: ' ');
     }
 
     public function testDefinitionKeepsSchemaVersion(): void

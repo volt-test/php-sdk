@@ -12,7 +12,7 @@ use VoltTest\Step;
 
 /**
  * extractJson(): the extract entries it writes, its refusals and the label rules it shares with
- * checks (contract v0.10.0 definition/validate_check.go checkLabels).
+ * checks (checkLabels in the contract's definition/validate_check.go).
  */
 class StepExtractJsonTest extends TestCase
 {

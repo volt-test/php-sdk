@@ -1,0 +1,45 @@
+{
+  "schema_version": "2.0",
+  "name": "Env references with defaults",
+  "virtual_users": 1,
+  "duration": "30s",
+  "vars": {
+    "region": "${env.REGION|default:\"eu-west\"}"
+  },
+  "scenarios": [
+    {
+      "name": "Shop",
+      "steps": [
+        {
+          "name": "Products",
+          "request": {
+            "method": "GET",
+            "url": "https://shop.example.com/api/${region}/products",
+            "headers": {
+              "Authorization": "Bearer ${env.API_TOKEN}",
+              "X-Region": "${env.REGION|default:\"eu-west\"}",
+              "X-Tenant": "${env.TENANT|upper|default:\"acme\"}"
+            }
+          }
+        },
+        {
+          "name": "Poll",
+          "repeat": {"until": "done", "max": 3},
+          "steps": [
+            {
+              "name": "Status",
+              "request": {
+                "method": "GET",
+                "url": "https://shop.example.com/api/status",
+                "headers": {
+                  "X-Tenant": "${env.TENANT|default:\"a|b\"|lower}",
+                  "X-Trace": "${env.TRACE|default:\"off\"}-${env.TRACE}"
+                }
+              }
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

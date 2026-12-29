@@ -14,8 +14,8 @@ use VoltTest\Step;
 use VoltTest\VoltTest;
 
 /**
- * JSON and HTML checks. Labels must equal contract Check.Label(); the label vectors are from
- * contract v0.10.0 definition/check_test.go, TestCheckLabel.
+ * JSON and HTML checks. Labels must equal contract Check.Label(); the label vectors are from the
+ * contract's definition/check_test.go, TestCheckLabel (see files/contract/SOURCE.md).
  */
 class StepJsonCheckTest extends TestCase
 {

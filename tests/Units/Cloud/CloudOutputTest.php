@@ -351,6 +351,16 @@ class CloudOutputTest extends CloudTestCase
         $this->assertStopped($e, 130, self::RUN_ID, ['was stopped by a signal'], 'stopped');
     }
 
+    public function testUnexpectedExitCodeAfterAResultThrowsWithThatResult(): void
+    {
+        $e = $this->failure(fn () => $this->cloudRun($this->engine(self::fixture('document-completed-passed.json'), 3, "disk full\n"))->wait());
+
+        $this->assertInstanceOf(EngineException::class, $e);
+        $this->assertSame('The engine exited with code 3 after it wrote the result of cloud run ' . self::RUN_ID . ' (disk full)', $e->getMessage());
+        $this->assertSame(3, $e->exitCode());
+        $this->assertSame('completed', $e->result()?->status);
+    }
+
     // --- no complete output ---
 
     #[DataProvider('calls')]

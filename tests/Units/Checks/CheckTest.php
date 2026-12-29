@@ -12,9 +12,10 @@ use VoltTest\OnFail;
 
 /**
  * Labels must equal contract Check.Label() (definition/check.go), so a duplicate fails in PHP.
- * The vectors are copied from contract v0.10.0 definition/check_test.go, TestCheckLabel and
- * TestCheckLabelsUnique. The "Label is total" ones (no type, no operator or two operators) are
- * left out: a Check always has a type and exactly one operator.
+ * The vectors are copied from the contract's definition/check_test.go (see
+ * files/contract/SOURCE.md), TestCheckLabel and TestCheckLabelsUnique. The "Label is total" ones
+ * (no type, no operator or two operators) are left out: a Check always has a type and exactly one
+ * operator.
  */
 class CheckTest extends TestCase
 {

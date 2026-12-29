@@ -21,8 +21,8 @@ class ProcessManagerTest extends TestCase
 {
     private const FAILED_DOCUMENT = '{"schema_version":"2.0","passed":false,"status":"failed"}';
 
-    // samples/aborted/progress.jsonl from volt-test/contract v0.10.0, unchanged.
-    private const ABORTED_PROGRESS = __DIR__ . '/files/contract-v0.10.0/samples/aborted/progress.jsonl';
+    // samples/aborted/progress.jsonl from the contract, unchanged; see files/contract/SOURCE.md.
+    private const ABORTED_PROGRESS = __DIR__ . '/files/contract/samples/aborted/progress.jsonl';
 
     private TestableProcessManager $processManager;
 

@@ -208,6 +208,8 @@ class MultipartBinaryTest extends TestCase
             'blank path' => [static fn (): File => File::path(' '), "File::path() path is blank; pass the file's path"],
             'path with a line break' => [static fn (): File => File::path("a\nb.txt"), 'File::path() path must not contain a line break (CR or LF) or NUL'],
             'path with NUL' => [static fn (): File => File::path("a\0b.txt"), 'File::path() path must not contain a line break (CR or LF) or NUL'],
+            'path that is not UTF-8' => [static fn (): File => File::path("a\xff.txt"), 'File::path() path must be valid UTF-8'],
+            'filename that is not UTF-8' => [static fn (): File => File::path('a.txt', filename: "a\xff.txt"), 'File::path() filename must be valid UTF-8'],
             'empty bytes' => [static fn (): File => File::bytes(''), 'File::bytes() needs at least one byte'],
             'blank filename' => [static fn (): File => File::path('a.txt', filename: ' '), 'File::path() filename is blank; leave it out for the default'],
             'filename with a line break' => [static fn (): File => File::bytes(self::SECRET_BYTES, filename: "a\r.bin"), 'File::bytes() filename must not contain a line break (CR or LF) or NUL'],
@@ -306,6 +308,21 @@ class MultipartBinaryTest extends TestCase
         $this->expectExceptionMessage("step 'A': a GET request can't have a body");
 
         (new Step('A'))->get('https://example.com/')->binaryBody(self::SECRET_BYTES);
+    }
+
+    public function testBinaryBodyRefusesABadContentType(): void
+    {
+        foreach ([
+            ' ' => "the content type must not be blank; pass one such as 'image/png'",
+            "image/png\r\nX-Id: 1" => 'Header value cannot contain CR or LF characters',
+        ] as $contentType => $message) {
+            try {
+                (new Step('A'))->post('https://example.com/')->binaryBody("\x01", contentType: $contentType);
+                $this->fail('a bad content type was accepted');
+            } catch (InvalidRequestValidationException $e) {
+                $this->assertSame("step 'A': " . $message, $e->getMessage());
+            }
+        }
     }
 
     public function testBinaryBodyBytesStayOutOfTraces(): void
@@ -415,6 +432,18 @@ class MultipartBinaryTest extends TestCase
             );
         }
         $this->assertFalse($processManager->wasProcessStarted());
+    }
+
+    public function testAFileOfAReplacedMultipartBodyIsNotLookedFor(): void
+    {
+        $test = VoltTest::create('T');
+        $test->scenario('S')->step('Upload')->post('https://example.com/')->multipart(files: ['f' => 'missing/a.txt'])->json(['x' => 1]);
+        $processManager = self::fakeEngine($test);
+
+        $test->run();
+
+        $definition = self::decoded(json_decode($processManager->getWrittenInput()));
+        $this->assertSame(['method', 'url', 'body_type', 'body_json'], array_keys(self::dig(self::firstStep($definition), 'request')));
     }
 
     public function testADirectoryIsNotAFile(): void

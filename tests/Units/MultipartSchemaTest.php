@@ -9,12 +9,11 @@ use VoltTest\VoltTest;
 
 /**
  * Step::multipart(), File, Step::binaryBody() and Step::binaryResponse() against the contract
- * schema, a byte-for-byte copy from contract v0.11.0 (unchanged since v0.10.0, whose folder holds
- * it); a contract bump in the SDK must refresh it.
+ * schema, a byte copy (see files/contract/SOURCE.md).
  */
 class MultipartSchemaTest extends TestCase
 {
-    private const SCHEMA = __DIR__ . '/files/contract-v0.10.0/schema/test-definition.schema.json';
+    private const SCHEMA = __DIR__ . '/files/contract/schema/test-definition.schema.json';
 
     protected function tearDown(): void
     {

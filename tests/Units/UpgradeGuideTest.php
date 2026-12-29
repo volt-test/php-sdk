@@ -16,8 +16,8 @@ class UpgradeGuideTest extends TestCase
 
     private const SECTION = '## TestResult is now Result';
 
-    // samples/ from volt-test/contract v0.10.0, unchanged.
-    private const SAMPLE = __DIR__ . '/files/contract-v0.10.0/samples/threshold-failed/result.json';
+    // samples/ from the contract, unchanged; see files/contract/SOURCE.md.
+    private const SAMPLE = __DIR__ . '/files/contract/samples/threshold-failed/result.json';
 
     public function testTableHasOneRowPerTestResultGetter(): void
     {

@@ -21,12 +21,14 @@ use VoltTest\VoltTest;
 
 class VoltTestFromJsonTest extends TestCase
 {
-    private const FIXTURES = __DIR__ . '/files/contract-v0.10.0';
+    private const FIXTURES = __DIR__ . '/files/contract';
 
-    // Contract v0.10.0 testdata/v2/valid fixtures that fromJson() reads and writes back unchanged.
+    // Contract testdata/v2/valid fixtures that fromJson() reads and writes back unchanged; see
+    // files/contract/SOURCE.md.
     private const ROUND_TRIP = [
         'body_form', 'body_form_empty', 'body_json', 'cloud_body_base64', 'cloud_env_literal', 'cloud_multipart_content',
-        'cloud_multipart_fields', 'cloud_multipart_path', 'cookies_vars', 'dynamic_steps', 'http_tier2', 'http_tls',
+        'cloud_multipart_fields', 'cloud_multipart_path', 'cloud_nonpublic_hosts', 'cloud_nonpublic_lookalikes',
+        'cookies_vars', 'dynamic_steps', 'env_defaults', 'http_tier2', 'http_tls',
         'load_lifecycle', 'load_ramping_rate', 'load_rate', 'minimal', 'multipart', 'once_per_vu', 'run_once', 'scenario_load',
         'scenario_load_only', 'setup_teardown', 'staged', 'stages_empty_constant', 'templated_base', 'think_time_range', 'thresholds',
     ];
@@ -74,7 +76,7 @@ class VoltTestFromJsonTest extends TestCase
         $pinned = [...self::ROUND_TRIP, ...self::ROUND_TRIP_DECODED, ...self::READ_WITHOUT_ZERO_VALUES, ...array_keys(self::REFUSED)];
         sort($pinned);
 
-        $this->assertCount(30, $files);
+        $this->assertCount(33, $files);
         $this->assertSame($pinned, $files);
     }
 
@@ -759,6 +761,11 @@ class VoltTestFromJsonTest extends TestCase
                 '',
                 ['load' => ['type' => 'rate', 'rate' => 5, 'duration' => '2s', 'preallocated_virtual_users' => 2]],
             ],
+            'rate, max equal to preallocated' => [
+                '{"type":"rate","rate":1,"duration":"1s","preallocated_virtual_users":3,"max_virtual_users":3}',
+                '',
+                ['load' => ['type' => 'rate', 'rate' => 1, 'duration' => '1s', 'preallocated_virtual_users' => 3, 'max_virtual_users' => 3]],
+            ],
             'rate, keys in another order' => [
                 '{"preallocated_virtual_users":2,"duration":"2s","rate":5,"type":"rate"}',
                 '',
@@ -1156,6 +1163,20 @@ class VoltTestFromJsonTest extends TestCase
         $this->assertSame([['duration' => '1m', 'target' => 5]], $out['stages']);
     }
 
+    public function testZeroRampUpAndRampDownGraceAreKept(): void
+    {
+        $constant = VoltTest::fromJson($this->definition(['ramp_up' => '0s']))->toArray();
+        $staged = VoltTest::fromJson($this->definition([
+            'virtual_users' => 0,
+            'duration' => '',
+            'stages' => [['duration' => '1m', 'target' => 5]],
+            'ramp_down_grace' => '0s',
+        ]))->toArray();
+
+        $this->assertSame('0s', $constant['ramp_up'] ?? null);
+        $this->assertSame('0s', $staged['ramp_down_grace'] ?? null);
+    }
+
     /**
      * @return array<string, array{array<string, mixed>, string}>
      */
@@ -1171,9 +1192,25 @@ class VoltTestFromJsonTest extends TestCase
             'ramp_up with stages' => [['virtual_users' => 0, 'duration' => '', 'ramp_up' => '5s', 'stages' => $stages], 'ramp_up'],
             'no load' => [['virtual_users' => 0, 'duration' => ''], 'virtual_users'],
             'virtual_users not an int' => [['virtual_users' => '5'], 'virtual_users'],
+            'initial_virtual_users a fraction' => [
+                ['virtual_users' => 0, 'duration' => '', 'initial_virtual_users' => 2.5, 'stages' => $stages],
+                'initial_virtual_users must be an integer of 0 or more, got 2.5',
+            ],
+            'stage not an object' => [
+                ['virtual_users' => 0, 'duration' => '', 'stages' => [5]],
+                'stages[0] must be an object, got 5',
+            ],
+            'stage duration a number' => [
+                ['virtual_users' => 0, 'duration' => '', 'stages' => [['duration' => 60, 'target' => 5]]],
+                'stages[0].duration must be a string, got 60',
+            ],
             'stage with an extra key' => [
                 ['virtual_users' => 0, 'duration' => '', 'stages' => [['duration' => '1m', 'target' => 5, 'rate' => 1]]],
                 'stages[0].rate',
+            ],
+            'stage target a fraction' => [
+                ['virtual_users' => 0, 'duration' => '', 'stages' => [['duration' => '1m', 'target' => 4.5]]],
+                'stages[0].target must be an integer of 0 or more, got 4.5',
             ],
             'negative stage target' => [
                 ['virtual_users' => 0, 'duration' => '', 'stages' => [['duration' => '1m', 'target' => -1]]],
@@ -1257,15 +1294,19 @@ class VoltTestFromJsonTest extends TestCase
     {
         return [
             'blank name' => [['name' => ' '], 'name'],
+            'name a number' => [['name' => 5], 'fromJson(): name must be a non-blank string, got 5'],
             'http_debug not a bool' => [['http_debug' => 'yes'], 'http_debug'],
             'description not a string' => [['description' => 1], 'description'],
             'target extra key' => [['target' => ['host' => 'x']], 'target.host'],
             'target not an object' => [['target' => 'https://example.com'], 'target'],
             'bad base_url' => [['target' => ['base_url' => 'ftp://x']], 'target.base_url'],
+            'expected_statuses not a list' => [['expected_statuses' => 200], 'expected_statuses must be a list of status codes, got 200'],
+            'scenarios an object' => [['scenarios' => ['name' => 'S']], 'scenarios must be a list, got stdClass'],
             'bad status' => [['expected_statuses' => [200, 99]], 'expected_statuses[1]'],
             'blank threshold' => [['thresholds' => ['p95 < 1s', '']], 'thresholds[1]'],
             'scenario not an object' => [['scenarios' => ['S']], 'scenarios[0]'],
             'scenario without name' => [['scenarios' => [['steps' => []]]], 'scenarios[0].name'],
+            'scenario name a number' => [['scenarios' => [['name' => 7]]], 'fromJson(): scenarios[0].name must be a non-blank string, got 7'],
             'float in a scenario' => [['scenarios' => [['name' => 'S', 'x' => [1, 2.5]]]], 'scenarios[0].x[1]'],
             'body_json string' => [['scenarios' => [['name' => 'S', 'a' => ['b' => ['body_json' => 'x']]]]], "scenarios[0].a.b.body_json must be a JSON object or array, got string"],
             'body_json null' => [['scenarios' => [['name' => 'S', 'body_json' => null]]], 'scenarios[0].body_json must be a JSON object or array, got null'],

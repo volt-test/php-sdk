@@ -235,11 +235,12 @@ class VoltTestBuilderTest extends TestCase
     public function testLaterListsReplaceEarlier(): void
     {
         $test = VoltTest::create('T')
-            ->expectedStatuses([200])->expectedStatuses([201, 204])
+            // 100 and 599 are the lowest and the highest status code.
+            ->expectedStatuses([200])->expectedStatuses([100, 599])
             ->thresholds(['p95 < 1s'])->thresholds(['p99 < 2s']);
 
         $array = $test->toArray();
-        $this->assertSame([201, 204], $array['expected_statuses']);
+        $this->assertSame([100, 599], $array['expected_statuses']);
         $this->assertSame(['p99 < 2s', 'failed < 1'], $array['thresholds']);
     }
 

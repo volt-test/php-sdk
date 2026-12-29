@@ -42,6 +42,8 @@ class VoltTestNameDescriptionTest extends TestCase
             ->load(Load::constant(virtualUsers: 10));
 
         $this->assertInstanceOf(VoltTest::class, $result);
+        $array = $this->test->toArray();
+        $this->assertSame(['New Name', 'New Description'], [$array['name'], $array['description']]);
     }
 
     public function testSetDescriptionFluentChaining(): void

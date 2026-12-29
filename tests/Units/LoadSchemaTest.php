@@ -8,13 +8,12 @@ use VoltTest\Load\Load;
 use VoltTest\VoltTest;
 
 /**
- * Load::rate() and Load::rampingRate() against the contract schema. The schema is a byte-for-byte
- * copy from contract v0.11.0 (unchanged since v0.10.0, whose folder holds it); a contract bump in
- * the SDK must refresh it.
+ * Load::rate() and Load::rampingRate() against the contract schema, a byte copy (see
+ * files/contract/SOURCE.md).
  */
 class LoadSchemaTest extends TestCase
 {
-    private const SCHEMA = __DIR__ . '/files/contract-v0.10.0/schema/test-definition.schema.json';
+    private const SCHEMA = __DIR__ . '/files/contract/schema/test-definition.schema.json';
 
     // $defs.Load keys a test-level rate load never holds: the scenario-only constant and stages
     // keys, and stop_grace, which the SDK writes at the top level instead.

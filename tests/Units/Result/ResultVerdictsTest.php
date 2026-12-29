@@ -17,8 +17,8 @@ use VoltTest\Result\ThresholdResult;
  */
 class ResultVerdictsTest extends TestCase
 {
-    // samples/ from volt-test/contract v0.10.0, unchanged; see SOURCE.md there.
-    private const SAMPLES = __DIR__ . '/../files/contract-v0.10.0/samples';
+    // samples/ from the contract, unchanged; see files/contract/SOURCE.md.
+    private const SAMPLES = __DIR__ . '/../files/contract/samples';
 
     // A control character or a Unicode line break: what describe() must never print.
     private const CONTROL = '/[\x00-\x1F\x7F\x{85}\x{2028}\x{2029}]/u';

@@ -1,0 +1,34 @@
+{
+  "schema_version": "2.0",
+  "name": "Local and private hosts, refused on VoltTest Cloud",
+  "virtual_users": 1,
+  "duration": "30s",
+  "target": {
+    "url": "http://127.0.0.1/",
+    "base_url": "http://localhost:8080"
+  },
+  "scenarios": [
+    {
+      "name": "Local",
+      "steps": [
+        {"name": "Relative", "request": {"method": "GET", "url": "/a"}},
+        {"name": "Loopback IPv6", "request": {"method": "GET", "url": "http://[::1]:9000/x"}},
+        {
+          "name": "Group",
+          "repeat": {"until": "done == 1", "max": 2},
+          "steps": [
+            {"name": "Under localhost", "request": {"method": "GET", "url": "http://api.localhost/y"}}
+          ]
+        }
+      ]
+    },
+    {
+      "name": "Network",
+      "steps": [
+        {"name": "Unspecified", "request": {"method": "GET", "url": "http://0.0.0.0/"}},
+        {"name": "Private", "request": {"method": "GET", "url": "http://10.0.0.5/"}},
+        {"name": "Metadata", "request": {"method": "GET", "url": "http://169.254.169.254/latest/meta-data/"}}
+      ]
+    }
+  ]
+}
