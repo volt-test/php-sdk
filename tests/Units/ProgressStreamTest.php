@@ -212,6 +212,110 @@ class ProgressStreamTest extends TestCase
         $this->assertSame('GET http://...', $stream->errorText());
     }
 
+    /**
+     * The engine writes a block a line at a time, and each line of a body is a log event of its own.
+     *
+     * @return array<string, array{0: list<string>, 1: string, 2?: bool}> the log, what is kept of it with
+     *                                                                debug on, and whether a part is left out
+     */
+    public static function debugLogs(): array
+    {
+        $end = '===================';
+        $failed = 'run_once scenario "L" failed: step "S": GET http://h/x: http_500';
+
+        return [
+            'killed behind a block' => [['=== Response Received ===', 'Body           : PW9', 'Headers        : map[X:[PW9]]', $end], ''],
+            'killed in a body that looks like an error' => [
+                ['=== Step ===', 'VU             : 1', $end, '=== Prepared Request ===', 'Body           : a1', 'Engine error: PW9', 'PW9'],
+                '',
+            ],
+            'two virtual users at the same time' => [
+                ['=== Prepared Request ===', '=== Prepared Request ===', 'Body           : a1', $end, 'Engine error: PW9'],
+                '',
+            ],
+            'a body with the line that ends a block' => [
+                ['=== Prepared Request ===', 'Body           : a1', $end, 'Engine error: PW9', $end, '=== Executing Request ===', $end],
+                '',
+            ],
+            'more ends than starts' => [[$end, $end, '=== Step ===', 'Engine error: PW9'], ''],
+            'a line that is not in a block' => [['Load duration reached: PW9'], ''],
+            'an error behind the load' => [['=== Step ===', $end, 'Engine error: disk full'], 'Engine error: disk full'],
+            'an error before the load' => [
+                ['Running run_once scenario "L"', $failed . '; the load did not start', 'Engine error: test failed', $failed],
+                "Running run_once scenario \"L\"\n{$failed}; the load did not start\nEngine error: test failed\n{$failed}",
+                false,
+            ],
+            'an address with a line break in it' => [
+                ['run_once scenario "L" failed: step "S": GET http://bob:PW9', 'PW9@h/x: expression_error in only_if: x'],
+                'run_once scenario "L" failed: step "S": GET http://h/x: expression_error in only_if: x',
+                false,
+            ],
+            'a request before a block' => [['run_once scenario "L" failed: step "S": GET http://h/PW9: x', '=== Step ===', $end], ''],
+        ];
+    }
+
+    /**
+     * @param list<string> $log
+     */
+    #[DataProvider('debugLogs')]
+    public function testDebugModeKeepsOnlyTheErrorsOfTheEngine(array $log, string $kept, bool $leftOut = true): void
+    {
+        $stream = new ProgressStream(debug: true);
+        $stream->write(self::log(...$log));
+
+        $this->assertSame($kept, $stream->errorText());
+        $this->assertSame($leftOut, $stream->leftOut());
+
+        $stream = new ProgressStream();
+        $stream->write(self::log(...$log));
+        $this->assertFalse($stream->leftOut());
+        $this->assertNotSame('', $stream->errorText());
+    }
+
+    public function testDebugModeKeepsEachErrorOfTheEngine(): void
+    {
+        $errors = [
+            'Engine error: x', 'Error: test definition: x', 'run_once scenario "L" failed: x', 'teardown scenario "L" failed: x',
+            'Running run_once scenario "L"', 'Running teardown scenario "L"', 'Error building x', 'Error waiting x', 'Error writing x', 'Error closing x',
+            'Error starting x', 'Error initializing x', 'Error decoding x', 'Error reporting x', 'Error stopping x', 'The test did not stop within 5s',
+        ];
+        $stream = new ProgressStream(debug: true);
+        $stream->write(self::log(...$errors));
+        $this->assertSame(implode("\n", $errors), $stream->errorText());
+        $this->assertFalse($stream->leftOut());
+
+        // Not the engine's own words, or in the middle of a line.
+        $stream->write(self::log('=== Step ===', '===================', 'Error: x', 'Error x', 'x Engine error: x'));
+        $this->assertSame('', $stream->errorText());
+    }
+
+    public function testDebugModeLeavesOutAnEventThatWasCut(): void
+    {
+        foreach (['{"event":"log","message":"Body           : PW9', ' { "event" : "log", "message": "X-Key: PW9', '{"eve'] as $cut) {
+            $stream = new ProgressStream(debug: true);
+            $stream->write("panic: x\n" . $cut);
+            $stream->finish();
+            $this->assertSame('panic: x', $stream->errorText());
+            $this->assertTrue($stream->leftOut());
+
+            $stream = new ProgressStream();
+            $stream->write("panic: x\n" . $cut);
+            $stream->finish();
+            $this->assertSame("panic: x\n" . trim($cut), $stream->errorText());
+            $this->assertFalse($stream->leftOut());
+        }
+    }
+
+    public function testDebugModeKeepsPlainLines(): void
+    {
+        $stream = new ProgressStream(debug: true);
+
+        $stream->write(self::log('=== Step ===') . "panic: x\n" . self::log('Body           : PW9', '===================') . "goroutine 1 [running]:\n");
+
+        $this->assertSame("panic: x\ngoroutine 1 [running]:", $stream->errorText());
+        $this->assertTrue($stream->leftOut());
+    }
+
     public function testTextWithoutAnAddressStays(): void
     {
         $stream = new ProgressStream();

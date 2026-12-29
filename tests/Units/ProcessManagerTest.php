@@ -195,6 +195,38 @@ class ProcessManagerTest extends TestCase
         ];
     }
 
+    public function testDebugLogOfADeadEngineIsLeftOutAndTheMessageSaysWhy(): void
+    {
+        $log = '';
+        foreach (['=== Prepared Request ===', 'URL            : http://bob:PW9@h/', 'Body           : pin=PW9'] as $line) {
+            $log .= json_encode(['event' => 'log', 'message' => $line]) . "\n";
+        }
+        $note = " The engine's log is left out, because with http(debug: true) it holds requests and responses. To see the rest of it, turn debug off and run again.";
+        $this->processManager->setMockOutput('');
+        $this->processManager->setMockStderr($log);
+
+        $this->processManager->setMockExitCode(137);
+        $this->assertSame(
+            'The engine exited with code 137 without a complete result.' . $note,
+            $this->engineException(['http_debug' => true])->getMessage()
+        );
+        $this->processManager->setMockExitCode(2);
+        $this->assertSame(
+            'The engine could not run the test: it exited with code 2.' . $note,
+            $this->engineException(['http_debug' => true])->getMessage()
+        );
+
+        // An error of the engine says more, and with debug off there is nothing to leave out.
+        $this->processManager->setMockStderr($log . "panic: out of memory\n");
+        $this->assertSame('The engine could not run the test: panic: out of memory', $this->engineException(['http_debug' => true])->getMessage());
+        $this->assertStringContainsString("\nBody           : pin=PW9\n", $this->engineException()->getMessage());
+        $this->processManager->setMockStderr('');
+        $this->assertSame(
+            'The engine could not run the test: it exited with code 2 and wrote no error',
+            $this->engineException(['http_debug' => true])->getMessage()
+        );
+    }
+
     public function testOtherExitCodeIsNamedWithTheEngineText(): void
     {
         $this->processManager->setMockOutput('');
@@ -662,10 +694,13 @@ class ProcessManagerTest extends TestCase
 
     // --- helpers ---
 
-    private function engineException(): EngineException
+    /**
+     * @param array<string, mixed> $config
+     */
+    private function engineException(array $config = []): EngineException
     {
         try {
-            $this->processManager->execute([]);
+            $this->processManager->execute($config);
         } catch (EngineException $e) {
             return $e;
         }
