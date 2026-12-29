@@ -162,6 +162,7 @@ PHP does not stop these lines. The test runs, but it does something else.
 - **JSON bodies:** `json()` sends your old string exactly as written. It also takes an array, but that can send something else: in `json(['id' => '${id}'])` a number from a CSV file becomes the text `"7"`, and `json([])` sends `[]`, not `{}`.
 - **Form bodies:** `body($body, contentType: 'application/x-www-form-urlencoded')` sends your old string. `form(['q' => 'desk lamp'])` takes plain values and URL-encodes them. All three methods set the `Content-Type`, so you can remove that `header()` line.
 - **JSON paths:** `'data.token'` and `'$.data.token'` are the same, and `'[0].id'` reads the first element of a list. A path with two indexes in a row, such as `'rows[0][1]'`, is refused.
+- **Fixed text:** a `${...}` in a JSON path, a CSS selector or an attribute is refused, because the engine would look for that text as written.
 - **Exceptions:** a wrong JSON path throws `ConfigException`, a `VoltTestException`, and a wrong regular expression makes `run()` throw `EngineException`. `InvalidJsonPathException` and `InvalidRegexException` are gone.
 
 ## TestResult is now Result
