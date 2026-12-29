@@ -291,11 +291,14 @@ final class ScenarioBuilder
     }
 
     /**
-     * With a bool, turns off or on the cookies each virtual user keeps from the responses it gets
-     * and sends back; they are on by default. With an array, sets cookies every request of this
-     * scenario sends, by name, as VoltTest::cookies() does: one of the same name replaces the
-     * test's, and a step's cookies() replaces one. Each kind of call replaces only its own
-     * earlier setting, and an empty array removes the scenario's cookies.
+     * With a bool, turns off or on keeping the cookies that responses set and sending them back; it
+     * is on by default. Every iteration starts without them, as a new visitor, unless the scenario has
+     * a oncePerVu() step: then each virtual user keeps them. Scenarios never share them.
+     *
+     * With an array, sets cookies every request of this scenario sends, by name, as
+     * VoltTest::cookies() does: one of the same name replaces the test's, and a step's cookies()
+     * replaces one. Each kind of call replaces only its own earlier setting, and an empty array
+     * removes the scenario's cookies.
      *
      * Example: $scenario->cookies(false)
      * Example: $scenario->cookies(['locale' => 'de-DE', 'cart' => '${cart_id}'])
@@ -451,10 +454,11 @@ final class ScenarioBuilder
     }
 
     /**
-     * Makes this a setup scenario: one virtual user runs it once before the load starts, and the
-     * variables it extracts are readable as ${name} by every virtual user. It takes no weight, no
-     * oncePerVu(), repeat() or forEach() step, and no step group. VoltTest Cloud refuses run_once
-     * scenarios for now; run() runs them.
+     * Makes this a setup scenario: one virtual user runs it once before the load starts, and every
+     * iteration starts with the values it extracts, readable as ${name}. Its cookies are not shared:
+     * extract one with extractCookie() and send it with cookies() on the other scenarios. It takes no
+     * weight, no oncePerVu(), repeat() or forEach() step, and no step group. VoltTest Cloud refuses
+     * run_once scenarios for now; run() runs them.
      *
      * Example: $test->scenario('Seed')->runOnce()->step('Create')->post('/products')->json(['name' => 'Load test'])
      */

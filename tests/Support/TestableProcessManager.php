@@ -42,7 +42,7 @@ class TestableProcessManager extends ProcessManager
 
     private int $mockEngineVersionExitCode = 0;
 
-    private string $mockEngineVersionOutput = '{"engine_version":"2.0.0-preview.1","protocol_version":2,"supported_schema_versions":["1","2.0"]}';
+    private string $mockEngineVersionOutput = '{"engine_version":"2.0.0","protocol_version":2,"supported_schema_versions":["1","2.0"]}';
 
     private string $mockEngineVersionStderr = '';
 
@@ -72,7 +72,7 @@ class TestableProcessManager extends ProcessManager
 
     /**
      * What the engine answers to `--version --json`: its exit code, stdout and stderr. By default,
-     * a 2.0 preview engine.
+     * a 2.0 engine.
      */
     public function setMockEngineVersion(int $exitCode, string $output, string $stderr = ''): void
     {

@@ -4,7 +4,8 @@
 // writes to the port file. Unlike php -S, which folds repeated request headers into one value, it
 // logs each request's head as received: one JSON line per request, with the request line and
 // every header line in order. Each request gets 200 and Connection: close; /set-cookie also sets
-// the cookie jar=from-response.
+// the cookie jar=from-response. ?session=<value> sets the cookie sid=<value>, and ?echo=<value>
+// returns the value as "echo"; a value is a to z, 0 to 9 and '-', at most 64 characters.
 
 $log = $argv[1] ?? '';
 $portFile = $argv[2] ?? '';
@@ -46,7 +47,12 @@ for (;;) {
 
     $target = explode(' ', $requestLine)[1] ?? '/';
     $setCookie = parse_url($target, PHP_URL_PATH) === '/set-cookie' ? "Set-Cookie: jar=from-response; Path=/\r\n" : '';
-    $body = '{"status":"ok"}';
+    parse_str((string) parse_url($target, PHP_URL_QUERY), $query);
+    $values = array_filter($query, static fn (mixed $value): bool => is_string($value) && preg_match('/\A[a-z0-9-]{1,64}\z/', $value) === 1);
+    if (isset($values['session'])) {
+        $setCookie .= "Set-Cookie: sid={$values['session']}; Path=/\r\n";
+    }
+    $body = (string) json_encode(['status' => 'ok'] + array_intersect_key($values, ['echo' => true]));
     fwrite($connection, "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: " . strlen($body) . "\r\n"
         . $setCookie . "Connection: close\r\n\r\n" . $body);
     fclose($connection);

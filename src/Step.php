@@ -448,15 +448,15 @@ class Step
     }
 
     /**
-     * Reads a value from the JSON response body into $variable, which later steps use as
-     * ${variable} in a URL, header or body. "$." in front of the path is optional; a path
-     * starting with [0] or [*] reads a response that is a list. When the path finds several
+     * Reads a value from the JSON response body into $variable, which later steps of the
+     * iteration use as ${variable} in a URL, header or body. "$." in front of the path is optional;
+     * a path starting with [0] or [*] reads a response that is a list. When the path finds several
      * values, pick: says which to take; without it, a [*] path takes the first.
      *
      * A miss (nothing found, or a JSON null) sets the variable to "". With required: true a miss
      * is also a failed check labelled "extract <variable>", which by default is OnFail::Abort: it
-     * fails the run and ends the virtual user's current iteration. onFail: changes that and only
-     * applies with required: true.
+     * makes the result Failed and ends the virtual user's current iteration. onFail: changes that
+     * and only applies with required: true.
      *
      * Example: $step->extractJson('token', 'data.access_token')
      * Example: $step->extractJson('product_id', 'items[*].id', pick: Pick::Random, required: true)
@@ -479,10 +479,10 @@ class Step
     }
 
     /**
-     * Reads the response header $header into $variable, which later steps use as ${variable}.
-     * The name is matched in any case. When redirects are followed it reads the final response,
-     * so a redirect's Location is not seen. A miss (no such header, or an empty one) sets the
-     * variable to "". With required: true a miss is also a failed check labelled
+     * Reads the response header $header into $variable, which later steps of the iteration use as
+     * ${variable}. The name is matched in any case. When redirects are followed it reads the final
+     * response, so a redirect's Location is not seen. A miss (no such header, or an empty one) sets
+     * the variable to "". With required: true a miss is also a failed check labelled
      * "extract <variable>", OnFail::Abort unless onFail: says otherwise.
      *
      * Example: $step->extractHeader('request_id', 'X-Request-Id', required: true)
@@ -501,10 +501,10 @@ class Step
     }
 
     /**
-     * Reads the cookie $cookie into $variable, which later steps use as ${variable}. It is read
-     * from the Set-Cookie headers of the response and of any redirect followed to reach it. A
-     * miss sets the variable to ""; with required: true it is also a failed check labelled
-     * "extract <variable>", OnFail::Abort unless onFail: says otherwise.
+     * Reads the cookie $cookie into $variable, which later steps of the iteration use as
+     * ${variable}. It is read from the Set-Cookie headers of the response and of any redirect
+     * followed to reach it. A miss sets the variable to ""; with required: true it is also a failed
+     * check labelled "extract <variable>", OnFail::Abort unless onFail: says otherwise.
      *
      * Example: $step->extractCookie('session', 'PHPSESSID')
      *
@@ -523,10 +523,10 @@ class Step
 
     /**
      * Reads the first capture group of $pattern's match in the response body into $variable,
-     * which later steps use as ${variable}. $pattern is RE2 syntax written without delimiters,
-     * such as 'name="_token" value="([^"]+)"'; a pattern with no capture group never finds a
-     * value. The engine checks the syntax before the first request. pick: chooses among several
-     * matches; without it the first match is taken.
+     * which later steps of the iteration use as ${variable}. $pattern is RE2 syntax written without
+     * delimiters, such as 'name="_token" value="([^"]+)"'; a pattern with no capture group never
+     * finds a value. The engine checks the syntax before the first request. pick: chooses among
+     * several matches; without it the first match is taken.
      *
      * A miss sets the variable to ""; with required: true it is also a failed check labelled
      * "extract <variable>", OnFail::Abort unless onFail: says otherwise.
@@ -552,10 +552,10 @@ class Step
 
     /**
      * Reads the trimmed text, or the attribute $attribute, of an element $selector matches in
-     * the HTML response body into $variable, which later steps use as ${variable}. Without pick:
-     * it reads the first element, and an empty value is a miss; pick: chooses among the elements
-     * whose value is not empty. The HTML parser lowercases attribute names, so write $attribute
-     * in lowercase. The engine checks the CSS before the first request.
+     * the HTML response body into $variable, which later steps of the iteration use as ${variable}.
+     * Without pick: it reads the first element, and an empty value is a miss; pick: chooses among the
+     * elements whose value is not empty. The HTML parser lowercases attribute names, so write
+     * $attribute in lowercase. The engine checks the CSS before the first request.
      *
      * A miss sets the variable to ""; with required: true it is also a failed check labelled
      * "extract <variable>", OnFail::Abort unless onFail: says otherwise.
@@ -1364,8 +1364,13 @@ class Step
 
     /**
      * Runs this step only on each virtual user's first iteration of the scenario, e.g. a login.
-     * A step that fails, or misses a value it extracts, runs again on the next iteration. The
-     * values it extracts stay set for the later iterations, which skip it.
+     * A step that fails, or misses a value it extracts, runs again on the next iteration.
+     *
+     * Every iteration starts as a new visitor: no cookies, and no extracted values except those of
+     * runOnce() scenarios. A scenario with a oncePerVu() step keeps more, for each virtual user: all
+     * its cookies, and the variables its oncePerVu() steps extract, with their newest value. So a user
+     * who logged in once stays logged in. Its other extracted values still start unset, and other
+     * scenarios see nothing it keeps.
      *
      * In a runOnce() or teardown() scenario, or on a step inside a step group, toArray(), run() and
      * cloud() throw.
@@ -1483,8 +1488,8 @@ class Step
      * variable such as one extractJson() gets with pick: Pick::All. At most 1000 elements run.
      *
      * An empty list runs nothing and is not a failure. The same goes for "", which an extractor that
-     * found nothing sets: give the extractor required: true to fail the run then. A variable that was
-     * never set, or holds anything else that is not a list, is a failed request.
+     * found nothing sets: give the extractor required: true to make the result Failed then. A variable
+     * with no value in this iteration, or with any other value that is not a list, is a failed request.
      *
      * It can't be used with repeat(). In a runOnce() or teardown() scenario, or on a step inside a
      * step group, toArray(), run() and cloud() throw. A later call replaces it.
@@ -1577,8 +1582,8 @@ class Step
 
     /**
      * Sets cookies this step's request sends, by name, as VoltTest::cookies() does: one of the
-     * same name replaces the scenario's or the test's. A later call replaces them, and an empty
-     * array removes them.
+     * same name replaces the scenario's or the test's. Later steps don't send them. A later call
+     * replaces them, and an empty array removes them.
      *
      * Example: $step->get('/account')->cookies(['session' => '${session_id}'])
      *
@@ -1600,9 +1605,14 @@ class Step
     }
 
     /**
-     * Drops the cookies the virtual user kept from earlier responses before this step's request,
-     * e.g. to start a fresh session. The cookies set with cookies() are still sent. toArray(),
-     * run() and cloud() throw when the scenario has cookies(false), which keeps none.
+     * Drops the cookies this scenario kept from earlier responses before this step's request. The
+     * cookies set with cookies() are still sent, and other scenarios keep theirs.
+     *
+     * Every iteration starts without cookies, except in a scenario with a oncePerVu() step. When that
+     * step is not the login, call this on the login, so that each login starts logged out. After a
+     * oncePerVu() login the session cookie is gone for good, because that login doesn't run again.
+     *
+     * toArray(), run() and cloud() throw when the scenario has cookies(false), which keeps none.
      *
      * Example: $scenario->step('Log in again')->post('/login')->clearCookies()
      */

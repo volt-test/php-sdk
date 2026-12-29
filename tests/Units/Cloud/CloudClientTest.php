@@ -137,9 +137,9 @@ class CloudClientTest extends CloudTestCase
     public function testEngineWithoutCloudModesIsRefused(): void
     {
         $reports = [
-            'protocol_version 2' => '{"engine_version":"2.0.0-preview.1","protocol_version":2,"supported_schema_versions":["1","2.0"]}',
-            'no protocol_version' => '{"engine_version":"2.0.0-preview.1","supported_schema_versions":["1","2.0"]}',
-            'reports no protocol_version' => '{"engine_version":"2.0.0-preview.1","protocol_version":"3","supported_schema_versions":["1","2.0"]}',
+            'protocol_version 2' => '{"engine_version":"2.0.0","protocol_version":2,"supported_schema_versions":["1","2.0"]}',
+            'no protocol_version' => '{"engine_version":"2.0.0","supported_schema_versions":["1","2.0"]}',
+            'reports no protocol_version' => '{"engine_version":"2.0.0","protocol_version":"3","supported_schema_versions":["1","2.0"]}',
         ];
         foreach ($reports as $reported => $report) {
             $manager = $this->engine(self::fixture('receipt.json'));
@@ -150,7 +150,7 @@ class CloudClientTest extends CloudTestCase
                 $test->cloud(self::KEY)->dispatch();
                 $this->fail('An engine without cloud modes was started');
             } catch (ConfigException $e) {
-                $this->assertStringContainsString('/opt/volt-test (version 2.0.0-preview.1)', $e->getMessage());
+                $this->assertStringContainsString('/opt/volt-test (version 2.0.0)', $e->getMessage());
                 $this->assertStringContainsString($reported, $e->getMessage());
                 $this->assertStringContainsString('protocol_version 3 or higher', $e->getMessage());
                 $this->assertSame(UnsupportedByEngineException::class, $e::class);

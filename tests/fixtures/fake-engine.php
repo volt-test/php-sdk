@@ -34,7 +34,7 @@ $int = static fn (mixed $value): int => is_int($value) ? $value : 0;
 if (in_array('--version', $arguments, true)) {
     $version = $map($script['version'] ?? [
         'exit' => 0,
-        'stdout' => '{"engine_version":"2.0.0-preview.1","protocol_version":2,"supported_schema_versions":["1","2.0"]}' . "\n",
+        'stdout' => '{"engine_version":"2.0.0","protocol_version":2,"supported_schema_versions":["1","2.0"]}' . "\n",
     ]);
     fwrite(STDOUT, $text($version['stdout'] ?? ''));
     fwrite(STDERR, $text($version['stderr'] ?? ''));
