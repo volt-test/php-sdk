@@ -27,7 +27,7 @@
 //   print:             makes the run through VoltTest::run(), so it prints its result
 //   cloud:             "dispatch" or "wait": calls that instead of run(), on the fake engine, with
 //   kill_after:        and forward_after: that call's stop rule, in seconds; the other call's rule
-//                      kills after 60 s, so a mix-up shows
+//                      kills after 60 s, so a mix-up shows. "wait" prints its result
 //   through_volttest:  makes that call through VoltTest::cloud() and its own stop rules instead,
 //                      in an app whose shutdown function throws after a fatal error; for "wait",
 //                      dispatch() first reads receipt.json from an engine without fake

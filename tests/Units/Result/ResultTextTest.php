@@ -17,6 +17,11 @@ class ResultTextTest extends TestCase
 
     private const REQUESTS = ['total_requests' => 100, 'requests_per_second' => 10.0, 'iterations' => 50];
 
+    // The zeros of a cloud run whose numbers are missing: there is no "iterations" among them.
+    private const NO_NUMBERS = ['total_requests' => 0, 'failed_requests' => 0, 'requests_per_second' => 0, 'max_latency_ms' => 0];
+
+    private const LINK = 'https://volt-test.com/runs/1';
+
     /**
      * @return iterable<string, array{string}>
      */
@@ -125,6 +130,11 @@ class ResultTextTest extends TestCase
             'stopped early for another reason' => [
                 ['status' => 'aborted', 'summary' => self::REQUESTS, 'abort_reason' => ['reason' => 'time_limit']], ['stopped early: time_limit'],
             ],
+            // What the cloud writes: it doesn't say which limit.
+            'stopped early by a limit without a name' => [
+                ['status' => 'aborted', 'summary' => self::REQUESTS, 'thresholds' => [$limit], 'abort_reason' => ['reason' => 'threshold', 'thresholds' => []]],
+                ['stopped early by a limit', 'error_rate < 1% (actual 20%)'],
+            ],
             'stopped early without a reason' => [['status' => 'aborted', 'summary' => self::REQUESTS], ['stopped early']],
             'status failed' => [['status' => 'failed', 'summary' => self::REQUESTS], ['the test ended with status "failed"']],
             'unknown status' => [['status' => "paused\n::error::", 'summary' => self::REQUESTS], ['the test ended with status "paused ::error::"']],
@@ -150,6 +160,101 @@ class ResultTextTest extends TestCase
             $this->assertSame('Checkout: Passed', self::lines($document)[0]);
             $this->assertSame([], self::row('Why', $document));
         }
+    }
+
+    // --- a cloud run ---
+
+    public function testACloudRunWithoutNumbersSaysSo(): void
+    {
+        $details = '  Details        ' . self::LINK;
+        $noNumbers = '  Requests       no numbers from the cloud, see the link';
+        $aborted = ['status' => 'aborted', 'abort_reason' => ['reason' => 'threshold', 'thresholds' => []], 'summary' => self::NO_NUMBERS];
+
+        $this->assertSame(
+            ['Checkout: Failed', '  Why            stopped early by a limit', $noNumbers, $details],
+            self::cloudLines($aborted)
+        );
+        $this->assertSame(
+            ['Checkout: Failed', '  Why            the engine gave no reason', $noNumbers, $details],
+            self::cloudLines(['summary' => ['percentiles' => ['p50' => 0, 'max' => 0]] + self::NO_NUMBERS])
+        );
+    }
+
+    public function testACloudRunWithoutRequestsStillHasNumbers(): void
+    {
+        $document = [
+            'started_at' => '2026-12-29T00:00:00Z', 'ended_at' => '2026-12-29T00:00:30Z',
+            'summary' => ['iterations' => 0] + self::NO_NUMBERS,
+        ];
+
+        $this->assertSame([
+            'Checkout: Failed',
+            '  Why            no request finished',
+            '  Requests       0 in 30.0s (0.0 per second), 0 failed',
+            '  Iterations     0 finished',
+            '  Details        ' . self::LINK,
+        ], self::cloudLines($document));
+
+        $noTime = ['ended_at' => $document['started_at']] + $document;
+        $this->assertContains('  Requests       0, 0 failed', self::cloudLines($noTime));
+        $this->assertSame(['0 in 0.0ms (0.0 per second), 0 failed'], self::row('Requests', $noTime));
+    }
+
+    /**
+     * @return array<string, array{string|null, float|int, string, string}> the end, the rate, and the text of a cloud and of a local run
+     */
+    public static function unrecordedNumbers(): array
+    {
+        return [
+            'both known' => ['00:00:30', 3.3, '100 in 30.0s (3.3 per second), 2 failed (2%)', '100 in 30.0s (3.3 per second), 2 failed (2%)'],
+            'no time' => ['00:00:00', 3.3, '100, 2 failed (2%)', '100 in 0.0ms (3.3 per second), 2 failed (2%)'],
+            'no rate' => ['00:00:30', 0, '100 in 30.0s, 2 failed (2%)', '100 in 30.0s (0.0 per second), 2 failed (2%)'],
+            'neither' => ['00:00:00', 0, '100, 2 failed (2%)', '100 in 0.0ms (0.0 per second), 2 failed (2%)'],
+            'a time under 0.1ms' => ['00:00:00.00002', 3.3, '100 in 0.0ms (3.3 per second), 2 failed (2%)', '100 in 0.0ms (3.3 per second), 2 failed (2%)'],
+            'a rate under 0.1' => ['00:00:30', 0.01, '100 in 30.0s (0.0 per second), 2 failed (2%)', '100 in 30.0s (0.0 per second), 2 failed (2%)'],
+            'no end' => [null, 3.3, '100, 2 failed (2%)', '100, 2 failed (2%)'],
+        ];
+    }
+
+    #[DataProvider('unrecordedNumbers')]
+    public function testOnlyACloudRunLeavesOutANumberThatIsZero(?string $end, float|int $rate, string $cloud, string $local): void
+    {
+        $document = [
+            'started_at' => '2026-12-29T00:00:00Z', 'ended_at' => $end === null ? '' : "2026-12-29T{$end}Z",
+            'summary' => ['failed_requests' => 2, 'requests_per_second' => $rate] + self::REQUESTS,
+        ];
+
+        $this->assertContains('  Requests       ' . $cloud, self::cloudLines($document));
+        $this->assertSame([$local], self::row('Requests', $document));
+    }
+
+    public function testUnknownIterationsOfACloudRunGetNoLine(): void
+    {
+        $summary = self::REQUESTS;
+        unset($summary['iterations']);
+        $document = ['passed' => true, 'summary' => ['percentiles' => ['p50' => 1, 'max' => 2]] + $summary];
+
+        $this->assertSame([
+            'Checkout: Passed',
+            '  Requests       100, 0 failed',
+            '  Response time  p50 1.0ms, max 2.0ms',
+            '  Details        ' . self::LINK,
+        ], self::cloudLines($document));
+        // The engine of a local run always counts them.
+        $this->assertSame(['Requests', 'Response time', 'Iterations'], self::labels($document));
+    }
+
+    public function testTheLinkIsCleanedAndNeverShortened(): void
+    {
+        $long = self::LINK . '?' . str_repeat('x', 400);
+
+        $this->assertSame('  Details        ' . $long, self::cloudLines([], $long)[4]);
+        $this->assertSame('  Details        https://a.test/  ::error::x [2J', self::cloudLines([], "https://a.test/\r\n::error::x\e[2J")[4]);
+    }
+
+    public function testOnlyACloudRunHasALink(): void
+    {
+        $this->assertNotContains('Details', self::labels(['summary' => self::REQUESTS]));
     }
 
     // --- the lists ---
@@ -544,6 +649,16 @@ class ResultTextTest extends TestCase
     }
 
     // --- helpers ---
+
+    /**
+     * @param array<string, mixed> $document
+     *
+     * @return list<string>
+     */
+    private static function cloudLines(array $document, string $link = self::LINK): array
+    {
+        return explode("\n", rtrim(ResultText::of('Checkout', self::resultOf($document + ['summary' => self::REQUESTS]), link: $link), "\n"));
+    }
 
     /**
      * @param array<string, mixed> $document

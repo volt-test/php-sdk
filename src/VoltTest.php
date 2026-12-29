@@ -7,6 +7,7 @@ use VoltTest\Checks\Size;
 use VoltTest\Cloud\CloudArguments;
 use VoltTest\Cloud\CloudClient;
 use VoltTest\Cloud\CloudEngine;
+use VoltTest\Cloud\DispatchMark;
 use VoltTest\Exceptions\ConfigException;
 use VoltTest\Exceptions\EngineException;
 use VoltTest\Exceptions\EngineInstallException;
@@ -18,6 +19,14 @@ use VoltTest\Result\Progress;
 use VoltTest\Result\Result;
 use VoltTest\Result\ResultPrinter;
 
+/**
+ * A load test: its settings and its scenarios. Start one with create() or fromJson().
+ *
+ * `clone $test` gives an independent test: a method you call on one of the two never changes the
+ * other. A scenario or step you kept in a variable still belongs to the test it was made on. Only
+ * objects are shared: a change to an object you passed to json(), or to one that toArray() returns
+ * for a test read by fromJson(), shows in both.
+ */
 final class VoltTest
 {
     private Configuration $config;
@@ -64,11 +73,24 @@ final class VoltTest
 
     private bool $histograms = false;
 
+    // Null until cloud() has returned a client.
+    private ?DispatchMark $dispatchMark = null;
+
     private function __construct(string $name, string $description, bool $addErrorLimit = true)
     {
         // Here, not in cloud(): an app's shutdown function that throws or exits skips every later one.
         ShutdownStop::register();
         $this->config = new Configuration($name, $description, $addErrorLimit);
+    }
+
+    public function __clone()
+    {
+        $this->config = clone $this->config;
+        foreach ($this->scenarios as $i => $scenario) {
+            $this->scenarios[$i] = clone $scenario;
+        }
+        // cloud() was never called on the copy.
+        $this->dispatchMark = null;
     }
 
     /**
@@ -873,10 +895,14 @@ final class VoltTest
     }
 
     /**
-     * Runs the test on the engine and returns its result. When the test ends, it prints a short
-     * result to stdout: Passed or Failed, why, and the main numbers. Use $printResult: false in a
-     * script whose output another program reads, such as JSON, in a cron job, because cron mails what
-     * is printed, and in a long-running worker that writes messages of its own to stdout.
+     * Runs the test on this machine, also after cloud(), and returns its result. When the test ends,
+     * it prints a short result to stdout: Passed or Failed, why, and the main numbers. Use
+     * $printResult: false in a script whose output another program reads, such as JSON, in a cron job,
+     * because cron mails what is printed, and in a long-running worker that writes messages of its own
+     * to stdout.
+     *
+     * After a cloud() whose client was dropped before dispatch(), run() throws: in 1.x these two calls
+     * started a cloud run.
      *
      * The printed text is for people, and its words can change in any version: read the Result in a
      * script. Addresses in it have no user name, password, query or fragment, and are only
@@ -933,7 +959,8 @@ final class VoltTest
      *                                     VOLT_TEST_ENV_<NAME> environment variable.
      * @param bool $printResult False prints nothing when the test ends.
      *
-     * @throws ConfigException when the test is invalid, env is not valid, a data file, a tls() file
+     * @throws ConfigException when cloud() was called and its client dropped before dispatch(), the test
+     *                         is invalid, env is not valid, a data file, a tls() file
      *                         path or a multipart file given by path is not an existing file (a
      *                         relative multipart path is read from the current directory, or, in a
      *                         scenario or SharedSteps class, from the folder of the class file, which
@@ -951,6 +978,10 @@ final class VoltTest
      */
     public function run(?callable $onProgress = null, #[\SensitiveParameter] array $env = [], bool $printResult = true): Result
     {
+        if ($this->dispatchMark !== null && ! $this->dispatchMark->dispatched && $this->dispatchMark->clients === 0) {
+            throw new ConfigException('cloud() was called, but no cloud run was started, and run() always runs the test on this machine. '
+                . 'For a cloud run, replace run() with cloud(...)->dispatch()->wait()->result(). To run the test here, remove cloud().');
+        }
         $variables = EnvArgument::variables($env, 'run()');
         // Built before the engine is looked up or started, so an invalid test fails first.
         $config = $this->runPayload();
@@ -968,6 +999,9 @@ final class VoltTest
      * that engine can't run 2.0 definitions, is a 2.0 preview too old for this SDK, or can't run cloud
      * tests, which need protocol_version 3 or higher.
      *
+     * cloud() starts nothing and doesn't make run() a cloud run. When you drop the client before
+     * dispatch() and then call run() on the same test, run() throws a ConfigException.
+     *
      * The API key and the env values are never part of the test: toArray(), toJson() and the
      * stored cloud test don't hold them. Everything set on the test is, including an inline
      * tls() client key. tls() values must be inline PEM: the cloud refuses file paths. The test's
@@ -981,6 +1015,8 @@ final class VoltTest
      * dispatch() fails before anything is sent when the test has a binaryBody() or a File::bytes(),
      * which the cloud does not take, more than 10 multipart file parts across its steps, or a file
      * that is empty or over the cloud's size limits.
+     *
+     * CloudRun::wait() prints the result as run() does, with the test's name as it is now.
      *
      * Example: $result = $test->cloud(regions: ['us-east-1' => 70, 'eu-west-1' => 30])->dispatch()->wait()->result();
      *
@@ -1022,9 +1058,17 @@ final class VoltTest
             $definition['region_config'] = $regionConfig;
         }
 
-        $engine = new CloudEngine(fn (): ProcessManager => $this->processManager(), classes: $this->scenarioClasses());
+        $engine = new CloudEngine(
+            fn (): ProcessManager => $this->processManager(),
+            classes: $this->scenarioClasses(),
+            name: $this->config->getName()
+        );
 
-        return new CloudClient($engine, self::encode($definition), $variables);
+        $json = self::encode($definition);
+        // Last, so a cloud() that throws leaves nothing behind.
+        $this->dispatchMark ??= new DispatchMark();
+
+        return new CloudClient($engine, $json, $variables, $this->dispatchMark);
     }
 
     /**

@@ -6,6 +6,7 @@ use VoltTest\Exceptions\VoltTestException;
 use VoltTest\ProcessManager;
 use VoltTest\ProgressStream;
 use VoltTest\Result\Result;
+use VoltTest\Result\ResultPrinter;
 use VoltTest\ShutdownStop;
 
 /**
@@ -17,6 +18,9 @@ use VoltTest\ShutdownStop;
 final readonly class CloudEngine
 {
     private const API_KEY_ENV = 'VOLTTEST_API_KEY';
+
+    // Bytes of the key. A shorter piece says nothing, and could be normal text.
+    private const SHORTEST_KEY_PIECE = 6;
 
     // Microseconds between reads. Short at first, because Symfony writes the definition to stdin
     // only while we poll; the engine then writes nothing for seconds.
@@ -30,12 +34,14 @@ final readonly class CloudEngine
      * @param \Closure(): ProcessManager $manager called for every engine process, so the engine is
      *                                            looked up when the first one starts
      * @param array<string, list<string>> $classes the scenario names of each class, for Result::scenario()
+     * @param string $name the test's name, for the printed result
      */
     public function __construct(
         private \Closure $manager,
         public StopRule $dispatchStop = new StopRule(StopRule::DISPATCH_KILL_AFTER),
         public StopRule $waitStop = new StopRule(StopRule::WAIT_KILL_AFTER),
         private array $classes = [],
+        private string $name = 'Cloud run',
     ) {
     }
 
@@ -58,7 +64,7 @@ final readonly class CloudEngine
     }
 
     /**
-     * Waits for the run to end and reads its result.
+     * Waits for the run to end, reads its result and, with $printResult, prints it.
      *
      * @param array<string, string> $env the API key, and the ${env.NAME} values, which the engine
      *                                   keeps out of the text it writes
@@ -72,16 +78,24 @@ final readonly class CloudEngine
         string $definition,
         #[\SensitiveParameter]
         array $env,
+        bool $printResult,
     ): Result {
         // Not $this->classes in the closure: a trace that holds a bound $this shows the whole test.
         $classes = $this->classes;
+        $name = $this->name;
+        $link = $run->dashboardUrl;
+        $onResult = $printResult ? static fn (Result $result) => ResultPrinter::print($name, $result, $link) : null;
 
         return $this->call(
             ['--cloud', '--attach', $run->runId, '--output', 'json', '--progress', 'jsonl', '--cloud-timeout', $timeout],
             $definition,
             $env,
             $this->waitStop,
-            static fn (EngineExit $exit): Result => (new CloudOutput(CloudMode::Wait, $exit, $run))->result($classes)
+            // In here, so before call() gives the signal handlers back: one of the app's can end PHP.
+            static fn (EngineExit $exit): Result => ProcessManager::handOver(
+                static fn (): Result => (new CloudOutput(CloudMode::Wait, $exit, $run))->result($classes),
+                $onResult
+            )
         );
     }
 
@@ -183,8 +197,8 @@ final readonly class CloudEngine
 
             return $read(new EngineExit(
                 $process->getExitCode() ?? -1,
-                $process->getOutput(),
-                $stream->errorText(),
+                self::withoutKey($process->getOutput(), $env, asJson: true),
+                self::withoutCutKey(self::withoutKey($stream->errorText(), $env), $env),
                 ProcessManager::termSignal($process),
                 $signalAt !== null,
                 $killedAfter
@@ -194,5 +208,43 @@ final readonly class CloudEngine
                 $restoreSignals();
             }
         }
+    }
+
+    /**
+     * $text with the engine's own word in place of the API key. $asJson looks for the key as JSON
+     * writes it, so the document stays valid.
+     *
+     * @param array<string, string> $env
+     */
+    private static function withoutKey(#[\SensitiveParameter] string $text, #[\SensitiveParameter] array $env, bool $asJson = false): string
+    {
+        $key = $env[self::API_KEY_ENV] ?? '';
+        if ($asJson) {
+            $key = substr((string) json_encode($key, JSON_UNESCAPED_SLASHES), 1, -1);
+        }
+
+        return $key === '' ? $text : str_replace($key, '[REDACTED]', $text);
+    }
+
+    /**
+     * $text without the piece of the API key that is left where ProgressStream shortened it: before
+     * the "..." that ends a line, after the one that starts the text, or between the two.
+     *
+     * @param array<string, string> $env
+     */
+    private static function withoutCutKey(#[\SensitiveParameter] string $text, #[\SensitiveParameter] array $env): string
+    {
+        $key = $env[self::API_KEY_ENV] ?? '';
+        for ($length = strlen($key) - 1; $length >= self::SHORTEST_KEY_PIECE; $length--) {
+            $text = (string) preg_replace([
+                '~' . preg_quote(substr($key, 0, $length), '~') . '(?=\.{3}$)~m',
+                '~\A\.{3}\K' . preg_quote(substr($key, -$length), '~') . '~',
+            ], '[REDACTED]', $text);
+        }
+        if (preg_match('~\A\.{3}(.{' . self::SHORTEST_KEY_PIECE . ',})\.{3}$~m', $text, $line) === 1 && str_contains($key, $line[1])) {
+            $text = '...[REDACTED]...' . substr($text, strlen($line[0]));
+        }
+
+        return $text;
     }
 }

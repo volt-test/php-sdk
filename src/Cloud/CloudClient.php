@@ -26,11 +26,15 @@ final class CloudClient
 
     private readonly \SensitiveParameterValue $env;
 
+    // Null only in a client made without its constructor, as some test tools do.
+    private ?DispatchMark $mark = null;
+
     /**
      * @internal use VoltTest::cloud()
      *
      * @param string $definition the test definition as JSON
      * @param array<string, string> $env the API key and the ${env.NAME} values, by variable name
+     * @param DispatchMark $mark shared with the test
      */
     public function __construct(
         private readonly CloudEngine $engine,
@@ -38,15 +42,32 @@ final class CloudClient
         string $definition,
         #[\SensitiveParameter]
         array $env,
+        DispatchMark $mark = new DispatchMark(),
     ) {
         $this->definition = new \SensitiveParameterValue($definition);
         $this->env = new \SensitiveParameterValue($env);
+        $this->mark = $mark;
+        $mark->clients++;
+    }
+
+    public function __clone()
+    {
+        if ($this->mark !== null) {
+            $this->mark->clients++;
+        }
+    }
+
+    public function __destruct()
+    {
+        if ($this->mark !== null) {
+            $this->mark->clients--;
+        }
     }
 
     /**
      * Stores the test in VoltTest Cloud, uploads its files, starts a run and returns once the cloud
-     * has accepted it; it does not wait for the run. A test of the same name is updated. Every call
-     * starts another run.
+     * has accepted it; it does not wait for the run and prints nothing. A test of the same name is
+     * updated. Every call starts another run.
      *
      * Nothing is retried when the cloud refuses the start. Error code START_IN_PROGRESS means that
      * another run of your organization was starting at that moment; no run was started, so it is
@@ -80,6 +101,10 @@ final class CloudClient
      */
     public function dispatch(): CloudRun
     {
+        // First, so a dispatch() that fails counts too.
+        if ($this->mark !== null) {
+            $this->mark->dispatched = true;
+        }
         /** @var string $definition */
         $definition = $this->definition->getValue();
         /** @var array<string, string> $env */

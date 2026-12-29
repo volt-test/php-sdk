@@ -164,6 +164,22 @@ class CloudStopSignalTest extends TestCase
         ]], $report['host_calls']);
     }
 
+    public function testTheResultIsPrintedBeforeAHostHandlerThatExits(): void
+    {
+        $this->start('wait', [
+            ['stderr' => self::ABORTING],
+            ['stdout' => self::fixture('document-stopped-by-signal.json')],
+        ], [], ['host_handlers' => true, 'host_action' => 'exit', 'host_call_file' => $this->driver->file('host-call')]);
+        $this->driver->signalGroup(SIGINT);
+
+        $driver = $this->driver->wait();
+        $this->assertSame(7, $driver->getExitCode(), $driver->getErrorOutput());
+        $this->assertNull($this->driver->report(), 'wait() returned or threw after the host handler exited');
+        $this->assertStringStartsWith("\nCloud run: Failed\n  Why            the test was stopped before its end\n", $driver->getOutput());
+        $this->assertStringEndsWith("\n  Details        https://volt-test.com/runs/run-1\n\n", $driver->getOutput());
+        $this->assertSame(1, substr_count($driver->getOutput(), 'Cloud run'));
+    }
+
     public function testExceptionFromACallersHandlerStillLetsTheEngineEnd(): void
     {
         // As a job timeout does: the handler of another signal throws in the middle of dispatch().

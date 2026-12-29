@@ -11,6 +11,8 @@ use VoltTest\Cloud\CloudRun;
 use VoltTest\Duration;
 use VoltTest\Exceptions\CloudException;
 use VoltTest\Exceptions\ConfigException;
+use VoltTest\Exceptions\EngineException;
+use VoltTest\Exceptions\RunFailedException;
 use VoltTest\Exceptions\UnsupportedByEngineException;
 use VoltTest\Exceptions\VoltTestException;
 use VoltTest\VoltTest;
@@ -23,6 +25,9 @@ class CloudClientTest extends CloudTestCase
     private const ENV_VALUE = 'SENTINELENV';
 
     private const LITERAL_SECRET = 'SENTINELHEADER';
+
+    // As long as KEY, with the character that ends the SDK's own patterns near both ends.
+    private const KEY_WITH_TILDES = 'vt_~SENTINEL~KEY1~45';
 
     // --- the engine processes ---
 
@@ -506,6 +511,108 @@ class CloudClientTest extends CloudTestCase
         }
     }
 
+    /**
+     * The engine takes the key out itself, but the SDK must not depend on it.
+     */
+    public function testTheKeyIsTakenOutOfTheResult(): void
+    {
+        $document = str_replace('"message":"b"', '"message":"GET https://example.com/?key=' . self::KEY . '"', self::fixture('document-completed-passed.json'));
+        $run = $this->cloudRun($this->engine($document));
+        $result = $run->wait()->result();
+
+        $this->assertSame('GET https://example.com/?key=[REDACTED]', $result->errors[0]->message);
+        ob_start();
+        var_dump($run);
+        $this->assertNoSecret((string) ob_get_clean() . $result->toJson() . print_r($result, true));
+    }
+
+    public function testAKeyThatJsonEscapesIsTakenOutAndTheDocumentStaysValid(): void
+    {
+        $key = 'vt_"SENTINEL\\x/y';
+        $document = json_encode(['passed' => false, 'status' => 'completed', 'errors' => [['message' => "key {$key}, wrong"]]], JSON_THROW_ON_ERROR | JSON_UNESCAPED_SLASHES);
+        $manager = $this->engine(self::fixture('receipt.json'));
+        $run = $this->test($manager)->cloud($key)->dispatch();
+        $manager->setMockOutput($document . "\n");
+        $manager->setMockExitCode(1);
+        $result = $run->wait()->result();
+
+        $this->assertSame('key [REDACTED], wrong', $result->errors[0]->message);
+        $this->assertNoSecret($result->toJson());
+    }
+
+    public function testTheKeyIsTakenOutOfExceptions(): void
+    {
+        $line = json_encode(['error' => ['type' => 'authentication', 'code' => 'UNAUTHORIZED', 'message' => 'bad key ' . self::KEY]]) . "\n";
+        $stderr = 'refused ' . self::KEY . "\n";
+        $previous = ini_set('zend.exception_ignore_args', '0');
+
+        try {
+            foreach ([
+                'an error line' => [$line, 2, '', 'bad key [REDACTED]'],
+                'text on stderr' => ['', 2, $stderr, 'refused [REDACTED]'],
+            ] as $case => [$stdout, $exit, $stderrText, $message]) {
+                $manager = $this->engine(self::fixture('receipt.json'));
+                $client = $this->secretClient($manager);
+                $run = $client->dispatch();
+                $manager->setMockOutput($stdout);
+                $manager->setMockExitCode($exit);
+                $manager->setMockStderr($stderrText);
+                foreach ([fn (): CloudRun => $client->dispatch(), fn (): CloudRun => $run->wait(), fn (): string => $run->status()] as $call) {
+                    $this->assertStringContainsString($message, $this->assertThrowsWithoutSecrets($call)->getMessage(), $case);
+                }
+            }
+
+            // The two that hold a result.
+            foreach ([['document-failed-no-verdict.json', 2], ['document-completed-passed.json', 3]] as [$file, $exit]) {
+                $document = str_replace('"message":"b"', '"message":"' . self::KEY . '"', self::fixture($file));
+                $run = $this->cloudRun($this->engine($document, $exit, $stderr));
+                $e = $this->assertThrowsWithoutSecrets(fn (): CloudRun => $run->wait());
+                $this->assertStringContainsString('refused [REDACTED]', $e->getMessage());
+                $this->assertTrue($e instanceof RunFailedException || $e instanceof EngineException);
+                $this->assertNoSecret((string) $e->result()?->toJson());
+            }
+        } finally {
+            ini_set('zend.exception_ignore_args', (string) $previous);
+        }
+    }
+
+    public function testNoPieceOfTheKeyStaysAtTheEndOfAShortenedLine(): void
+    {
+        foreach ([[6, self::KEY], [19, self::KEY], [6, self::KEY_WITH_TILDES]] as [$left, $key]) {
+            // A line keeps its first 4000 bytes.
+            $message = $this->dispatchError(str_repeat('x', 4000 - $left) . $key . "\nthe next line\n", $key);
+
+            $this->assertStringContainsString("x[REDACTED]...\nthe next line", $message);
+            $this->assertNoPieceOfTheKey($message, $key);
+        }
+    }
+
+    public function testNoPieceOfTheKeyStaysAtTheStartOfAShortenedText(): void
+    {
+        foreach ([[6, self::KEY], [19, self::KEY], [6, self::KEY_WITH_TILDES]] as [$left, $key]) {
+            // The whole text keeps its last 4000 bytes.
+            $message = $this->dispatchError('refused ' . $key . "\n" . str_repeat('x', 3999 - $left) . "\n", $key);
+
+            $this->assertStringContainsString("...[REDACTED]\nx", $message);
+            $this->assertNoPieceOfTheKey($message, $key);
+        }
+    }
+
+    public function testNoPieceOfTheKeyStaysWhenTheLineAndTheTextAreCutInIt(): void
+    {
+        // The line keeps the key up to $end, and then the text keeps it from $start.
+        foreach ([[1, 19], [3, 18], [1, 7], [13, 19]] as [$start, $end]) {
+            $line = str_repeat('x', 4000 - $end) . self::KEY . " refused\n";
+            $message = $this->dispatchError($line . str_repeat('y', 4000 - strlen("...\n") - ($end - $start)) . "\n");
+
+            $this->assertStringContainsString("...[REDACTED]...\ny", $message);
+            $this->assertNoPieceOfTheKey($message);
+        }
+        // Not a piece of the key.
+        $message = $this->dispatchError(str_repeat('x', 4001) . "\n" . str_repeat('y', 3988) . "\n");
+        $this->assertStringContainsString("...xxxxxxxx...\ny", $message);
+    }
+
     #[Group('posix-signals')]
     public function testTraceOfAFailedSignalForwardHidesSecrets(): void
     {
@@ -578,12 +685,12 @@ class CloudClientTest extends CloudTestCase
     /**
      * A client of a test with a literal secret in a header, a key and an env value.
      */
-    private function secretClient(TestableProcessManager $manager): CloudClient
+    private function secretClient(TestableProcessManager $manager, string $key = self::KEY): CloudClient
     {
         $test = VoltTest::create('T');
         $test->scenario('Browse')->step('Home')->get('https://example.com/')->header('Authorization', self::LITERAL_SECRET);
 
-        return $this->on($manager, $test)->cloud(self::KEY, env: ['TOKEN' => self::ENV_VALUE]);
+        return $this->on($manager, $test)->cloud($key, env: ['TOKEN' => self::ENV_VALUE]);
     }
 
     /**
@@ -634,6 +741,26 @@ class CloudClientTest extends CloudTestCase
             return $e;
         }
         $this->fail('Nothing was thrown');
+    }
+
+    /**
+     * The message of a dispatch() with this key whose engine only wrote $stderr.
+     */
+    private function dispatchError(string $stderr, string $key = self::KEY): string
+    {
+        try {
+            $this->secretClient($this->engine('', 2, $stderr), $key)->dispatch();
+        } catch (EngineException $e) {
+            return $e->getMessage();
+        }
+        $this->fail('Nothing was thrown');
+    }
+
+    private function assertNoPieceOfTheKey(string $text, string $key = self::KEY): void
+    {
+        for ($start = 0; $start <= strlen($key) - 6; $start++) {
+            $this->assertStringNotContainsString(substr($key, $start, 6), $text);
+        }
     }
 
     private function assertNoSecret(string $text): void

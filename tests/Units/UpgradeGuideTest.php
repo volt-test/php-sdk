@@ -205,10 +205,21 @@ class UpgradeGuideTest extends TestCase
 
     public function testCloudAloneStartsNothing(): void
     {
-        $this->assertTrue(self::hasRow('## Old habits that give no error', "\$test->cloud('vt_...');", "\$test->cloud('vt_...')->dispatch()->wait()"));
+        $this->assertStringContainsString(
+            "If you call `cloud()`, don't keep what it returns, and then call `run()`, you get a `ConfigException`.",
+            self::section('## Cloud runs')
+        );
 
         $test = self::test();
         $test->scenario('Buyer')->step('Home')->get('/');
+        $test->cloud('vt_...');
+
+        try {
+            $test->run();
+            $this->fail('run() started a run');
+        } catch (ConfigException $e) {
+            $this->assertStringStartsWith('cloud() was called, but no cloud run was started', $e->getMessage());
+        }
         $client = $test->cloud('vt_...');
         $this->assertInstanceOf(CloudClient::class, $client);
 
@@ -228,6 +239,16 @@ class UpgradeGuideTest extends TestCase
         $test = self::test();
         $test->scenario('Buyer')->step('Home')->get('/');
         self::assertStopsAtTheEngine(static fn (): CloudRun => $test->cloud('vt_...', regions: ['us-east-1' => 60, 'eu-west-1' => 40])->dispatch());
+    }
+
+    public function testCloudWaitTakesTheArgumentTheGuideNames(): void
+    {
+        $this->assertStringContainsString('`wait(printResult: false)`', self::section('## Cloud runs'));
+        $names = array_map(
+            static fn (\ReflectionParameter $parameter): string => $parameter->getName(),
+            (new \ReflectionMethod(CloudRun::class, 'wait'))->getParameters()
+        );
+        $this->assertSame(['timeout', 'printResult'], $names);
     }
 
     public function testEveryPhpBlockParses(): void

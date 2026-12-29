@@ -78,6 +78,11 @@ final class Step
         $this->request = new Request($name);
     }
 
+    public function __clone()
+    {
+        $this->request = clone $this->request;
+    }
+
     /**
      * Sends a GET request. A later verb replaces the method and the URL.
      *

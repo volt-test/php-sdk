@@ -181,7 +181,7 @@ class ScenarioClassTest extends TestCase
 
     public function testConfigHasEverySettingOfTheInlineChain(): void
     {
-        $inline = self::settings(ScenarioBuilder::class, ['step', 'steps', 'getName', 'getWeight', 'toArray']);
+        $inline = self::settings(ScenarioBuilder::class, ['__clone', 'step', 'steps', 'getName', 'getWeight', 'toArray']);
         $config = self::settings(ScenarioConfig::class, ['name', 'description', 'weight']);
 
         $this->assertNotSame([], $inline);

@@ -258,15 +258,25 @@ $run = $test->cloud(
     env: ['TOKEN' => getenv('SHOP_TOKEN') ?: ''],
 )->dispatch();
 
-echo $run->dashboardUrl(), "\n";
+echo $run->dashboardUrl(), "\n"; // to watch the run while it goes on
 
 $result = $run->wait('15m')->result();
-echo $result->summary->p95, "\n";
 exit($result->passed() ? 0 : 1);
+```
+
+When the run ends, `wait()` prints the result, with the link to the run in the last line (example numbers):
+
+```
+Checkout: Passed
+  Requests       71650 in 5m 02s (237.3 per second), 0 failed
+  Response time  p50 84ms, p95 231ms, max 912ms
+  Iterations     71650 finished
+  Details        https://volt-test.com/runs/7f3c2a9e-4b1d-4e8a-9c2f-1a2b3c4d5e6f
 ```
 
 - **API key:** set `VOLTTEST_API_KEY`, or pass `apiKey:`. Create a key at <https://volt-test.com/settings?tab=api_keys>.
 - **`dispatch()`** returns as soon as the run has started. `$run->status()` asks for its status now, and `$run->wait()` waits for its end, 30 minutes unless you pass another timeout.
+- **The printed result** is the same text `run()` prints, and [What run() prints](#what-run-prints) applies to it too. `$run->wait(printResult: false)` turns it off. `dispatch()`, `status()` and `result()` print nothing, and neither does a `wait()` that throws, unless Ctrl-C stopped it and there are results. When the cloud has no numbers for a run, the text says so.
 - **`regions:`** is a list of region codes, which share the users evenly, or a map of region code to percent that adds up to 100. Without it, the run uses the default region.
 - **`env:`** holds the values of `${env.NAME}` in the test. They are sent with the run and not stored with the test. A local run takes them too: `$test->run(env: [...])`.
 - **The result** is the same `Result` a local run returns. Its verdict covers all load nodes together. `p75` and `p999` can be null for a run on several nodes.
