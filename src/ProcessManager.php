@@ -521,8 +521,9 @@ class ProcessManager
     {
         if (! is_file($this->binaryPath) || ! is_executable($this->binaryPath)) {
             throw new ConfigException(sprintf(
-                'VoltTest engine binary not found or not executable at %s. Run `composer install` '
-                . '(or `composer volt-test`) to download it, or point Engine::at() at the engine binary.',
+                'VoltTest engine binary not found or not executable at %s. If Engine::at() names it, correct '
+                . 'the path or leave engine() out, so the SDK finds or installs one. If the SDK installed it, '
+                . 'delete the file and the next run() installs it again.',
                 $this->binaryPath
             ));
         }
@@ -633,7 +634,8 @@ class ProcessManager
                 . 'newer engine, or unset VOLTTEST_BINARY.',
             'PATH' => ' It was found on PATH: replace or remove it there, or point VOLTTEST_BINARY or Engine::at() at a '
                 . 'newer engine.',
-            null => ' Point Engine::at() at a newer engine, or leave engine() out, so the SDK finds or installs one.',
+            null => ' If Engine::at() names this one, point it at a newer engine or leave engine() out, so the SDK '
+                . 'finds or installs one. If the SDK installed it, delete the file and the next run() installs it again.',
         };
     }
 
@@ -644,8 +646,9 @@ class ProcessManager
                 . 'VOLTTEST_BINARY or Engine::at() at a 2.0 preview binary, or unset VOLTTEST_BINARY.',
             'PATH' => ' It was found on PATH. SDK 2.x needs the 2.0 preview engine: upgrade or remove the engine on '
                 . 'PATH, or point VOLTTEST_BINARY or Engine::at() at a 2.0 preview binary.',
-            null => ' SDK 2.x needs the 2.0 preview engine: run `composer install` (or `composer volt-test`) '
-                . 'to download it, or point Engine::at() at a 2.0 preview binary.',
+            null => ' SDK 2.x needs the 2.0 preview engine. If Engine::at() names this one, point it at a 2.0 '
+                . 'preview binary or leave engine() out, so the SDK finds or installs one. If the SDK installed '
+                . 'it, delete the file and the next run() installs it again.',
         };
     }
 
