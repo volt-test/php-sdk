@@ -102,6 +102,8 @@ PHP does not stop these lines. The test runs, but it does something else.
 
 ## New names
 
+`VoltTest`, `Step` and `Platform` are `final`: you can't extend them, or replace them with a mock in your tests.
+
 ### Test
 
 | 1.x | 2.0 |

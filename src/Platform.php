@@ -7,7 +7,7 @@ use VoltTest\Exceptions\EngineInstallException;
 /**
  * Installs the engine binary in Composer's bin directory.
  */
-class Platform
+final class Platform
 {
     private const BINARY_NAME = 'volt-test';
 

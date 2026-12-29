@@ -12,6 +12,7 @@ use VoltTest\Engine;
 use VoltTest\Exceptions\ConfigException;
 use VoltTest\Exceptions\ErrorHandler;
 use VoltTest\Load\Load;
+use VoltTest\Platform;
 use VoltTest\Result\Progress;
 use VoltTest\Result\Result;
 use VoltTest\ScenarioBuilder;
@@ -154,6 +155,14 @@ class UpgradeGuideTest extends TestCase
         // @phpstan-ignore method.notFound
         $oldName = self::errorOf(static fn (): mixed => self::test()->setVirtualUsers(10));
         $this->assertStringContainsString("`{$oldName}`", self::opening());
+    }
+
+    public function testClassesTheGuideCallsFinalAreFinal(): void
+    {
+        $this->assertStringContainsString('`VoltTest`, `Step` and `Platform` are `final`', self::section('## New names'));
+        foreach ([VoltTest::class, Step::class, Platform::class] as $class) {
+            $this->assertTrue((new \ReflectionClass($class))->isFinal(), $class);
+        }
     }
 
     public function testOldIdleTimeoutArgumentIsIgnored(): void

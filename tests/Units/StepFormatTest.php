@@ -191,7 +191,7 @@ class StepFormatTest extends TestCase
     public function testValidateStatusIsRemoved(): void
     {
         // Split so that a grep for the old name finds only UPGRADE.md.
-        $this->assertFalse(method_exists(Step::class, 'validate' . 'Status'));
+        $this->assertFalse((new \ReflectionClass(Step::class))->hasMethod('validate' . 'Status'));
     }
 
     public function testHtmlExtractorWithoutAttributeLeavesItOut(): void

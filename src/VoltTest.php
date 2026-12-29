@@ -18,7 +18,7 @@ use VoltTest\Load\Load;
 use VoltTest\Result\Progress;
 use VoltTest\Result\Result;
 
-class VoltTest
+final class VoltTest
 {
     private Configuration $config;
 

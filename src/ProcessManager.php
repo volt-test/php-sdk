@@ -14,6 +14,11 @@ use VoltTest\Exceptions\UnsupportedByEngineException;
 use VoltTest\Result\Progress;
 use VoltTest\Result\Result;
 
+/**
+ * Runs the engine for the SDK. Its methods can change in any version.
+ *
+ * @internal
+ */
 class ProcessManager
 {
     private const SCHEMA_VERSION = '2.0';
