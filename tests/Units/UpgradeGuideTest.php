@@ -206,6 +206,20 @@ class UpgradeGuideTest extends TestCase
         self::assertStopsAtTheEngine(static fn (): CloudRun => $client->dispatch());
     }
 
+    public function testCloudNamesExist(): void
+    {
+        foreach (['id', 'testId'] as $property) {
+            $this->assertTrue(property_exists(CloudRun::class, $property), $property);
+        }
+        foreach (['dashboardUrl', 'status', 'wait', 'result'] as $method) {
+            $this->assertTrue(method_exists(CloudRun::class, $method), $method);
+        }
+
+        $test = self::test();
+        $test->scenario('Buyer')->step('Home')->get('/');
+        self::assertStopsAtTheEngine(static fn (): CloudRun => $test->cloud('vt_...', regions: ['us-east-1' => 60, 'eu-west-1' => 40])->dispatch());
+    }
+
     public function testEveryPhpBlockParses(): void
     {
         preg_match_all('/^```php\n(.*?)^```$/ms', self::file('UPGRADE.md'), $blocks);
@@ -609,7 +623,7 @@ class UpgradeGuideTest extends TestCase
 
     /**
      * Rows whose 2.0 cell builds nothing. The two run() rows are covered by
-     * testRunTakesAProgressFunctionOrNothing().
+     * testRunTakesAProgressFunctionOrNothing(), the cloud rows by testCloudNamesExist().
      *
      * @return array<string, array{string, string, string}>
      */
@@ -621,6 +635,17 @@ class UpgradeGuideTest extends TestCase
             'cloud settings' => ['### Test', '->cloud($apiKey)', '(#cloud-runs)'],
             'hasStages' => ['### Load', '->hasStages()', 'gone'],
             'autoHandleCookies' => ['### Scenario', '->autoHandleCookies()', '(#every-iteration-is-a-new-visitor)'],
+
+            'cloud and run' => ['## Cloud runs', '->cloud($apiKey)`, then `->run()', '->cloud($apiKey)->dispatch()->wait()'],
+            'regions' => ['## Cloud runs', '->regions([...])', "->cloud('vt_...', regions: [...])"],
+            'setCloudTimeout' => ['## Cloud runs', '->setCloudTimeout($seconds)', '$run->wait($seconds)'],
+            'setOnConflictPrompt' => ['## Cloud runs', '->setOnConflictPrompt(...)', 'gone'],
+            'CloudRun as a type' => ['## Cloud runs', '`VoltTest\CloudRun`', '`' . CloudRun::class . '`'],
+            'ids and address of a run' => [
+                '## Cloud runs', '$run->getRunId()`, `getTestId()`, `getDashboardUrl()', '`$run->id`, `$run->testId`, `$run->dashboardUrl()`',
+            ],
+            'getStatus' => ['## Cloud runs', '$run->getStatus()', '`$run->status()`'],
+            'isSuccessful' => ['## Cloud runs', '$run->isSuccessful()', '$run->wait()->result()->passed()'],
         ];
     }
 
@@ -629,7 +654,13 @@ class UpgradeGuideTest extends TestCase
      */
     public static function tablesOfNewNames(): array
     {
-        return ['Test' => ['### Test'], 'Load' => ['### Load'], 'Scenario' => ['### Scenario'], 'Step' => ['### Step']];
+        return [
+            'Test' => ['### Test'],
+            'Load' => ['### Load'],
+            'Scenario' => ['### Scenario'],
+            'Step' => ['### Step'],
+            'Cloud runs' => ['## Cloud runs'],
+        ];
     }
 
     /**
@@ -639,6 +670,7 @@ class UpgradeGuideTest extends TestCase
     {
         return [
             'a login page passes' => ['## Old habits that give no error', '`->http(followRedirects: false)`'],
+            'a script without exit()' => ['## Old habits that give no error', '`exit($result->passed() ? 0 : 1);`'],
             'keep 1.x redirects' => ['### Redirects are followed', '`$test->http(followRedirects: false)`'],
             'log in once' => ['### Every iteration is a new visitor', '`oncePerVu()`'],
             'start with 0 users' => ['### Start and end of a test', '`Load::stages(initialVirtualUsers: 0)`'],

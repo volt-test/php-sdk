@@ -97,7 +97,7 @@ PHP does not stop these lines. The test runs, but it does something else.
 | `->checkStatus(200)` for a page that redirects | follows the redirect, so a login page that answers 200 passes | `->http(followRedirects: false)` on the test |
 | `$test->cloud('vt_...');` and then `$test->run();` | runs the test on your own machine | `$test->cloud('vt_...')->dispatch()->wait()` |
 | `->target($url, '60s')` | ignores `'60s'` | `->target($url)->http(idleTimeout: '60s')` |
-| `->scenario('Buyer', '12')` | uses a description that is a number as the weight | `->scenario('Buyer', description: '12')` |
+| `->scenario('Buyer', '12')` | uses a description that is a number as the weight, unless the file has `strict_types=1` | `->scenario('Buyer', description: '12')` |
 | `$test->run();` as the last line | prints nothing and ends with 0, also when the result is Failed | `$result = $test->run();` and `exit($result->passed() ? 0 : 1);` |
 
 ## New names
@@ -218,8 +218,8 @@ A request fails when:
 
 To allow failed requests, set your own `error_rate` or `failed` threshold on the test. A limit on a scenario or a step is checked too, but the added `failed < 1` stays.
 
-- **To allow a few**, use `$test->thresholds(['error_rate < 1%'])` with `$test->expectedStatuses([200])`, and no `checkStatus()` on those steps: one failed `checkStatus()` makes the result Failed, whatever your limit.
-- **To allow all**, for a stress test, use `error_rate <= 100%`, and write status checks as `checkStatus(200, onFail: OnFail::Record)`; `OnFail` is `VoltTest\OnFail`. A test where no request got any answer is still Failed.
+- **To allow a few**, use `$test->thresholds(['error_rate < 1%'])` with `$test->expectedStatuses([200, 302])`, which lists every status that is right in your test. Leave `checkStatus()` and `required: true` out of those steps: one failure of either makes the result Failed, whatever your limit.
+- **To allow all**, for a stress test, use `error_rate <= 100%`, and write status checks as `checkStatus(200, onFail: OnFail::Record)`; `OnFail` is `VoltTest\OnFail`. Leave `required: true` out there too. A test where no request got any answer is still Failed.
 
 ### Other checks are only counted
 
@@ -283,7 +283,7 @@ When no step has set `${name}` in this iteration, 2.0 sends the text `${name}` a
 
 - **Start:** a test with stages starts with 1 virtual user; 1.x started with 0, as `Load::stages(initialVirtualUsers: 0)` does.
 - **End:** 1.x stopped at once and did not count requests that were still waiting. 2.0 gives each virtual user up to 30 seconds, the stop grace, to finish its iteration, so a test can take longer than its duration. `Load::constant(virtualUsers: 10, duration: '1m', stopGrace: '0s')` stops at once.
-- **Cut off:** a request that is still waiting after that does not count as failed. So when one page never answers and the others do, a short test can pass. Set a request timeout well below the length of the test, such as `$test->http(timeout: '5s')`; the default is 30 seconds. `$result->summary->interruptedIterations` is the number of iterations that were cut off. The threshold `interrupted_iterations < 1` makes the result Failed when there is one. Leave it out when an iteration normally takes longer than the stop grace.
+- **Cut off:** a request that is still waiting after that does not count as failed. So a test can pass when a page that never answers is first requested after the load time, or when the stop grace is short. Set a request timeout well below the stop grace, such as `$test->http(timeout: '5s')`; the default is 30 seconds. `$result->summary->interruptedIterations` is the number of iterations that were cut off. The threshold `interrupted_iterations < 1` makes the result Failed when there is one. Leave it out when an iteration normally takes longer than the stop grace.
 
 ### Headers and large responses
 
@@ -327,6 +327,7 @@ exit($result->passed() ? 0 : 1);
 | `$run->isSuccessful()` | `$run->wait()->result()->passed()` |
 
 - `dispatch()` does not wait for the end of the run. `wait()` does, for up to 30 minutes unless you pass a time, and prints nothing meanwhile. `result()` throws until `wait()` has returned.
+- The cloud exceptions, such as `PlanLimitException`, keep their names. `dispatch()` and `wait()` throw them now.
 - A run stopped from the dashboard no longer throws. `wait()` returns, and the result has status `stopped` and `passed()` false. When the run had no result yet, `wait()` throws a `RunStoppedException`.
 
 ## Scenarios as classes

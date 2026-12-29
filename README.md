@@ -71,6 +71,8 @@ p95: 3.307ms
 Failed
 ```
 
+Redirects are followed. When a page sends visitors to a login page that answers 200, `checkStatus(200)` passes. To catch that, put `->http(followRedirects: false)` on the test.
+
 ## Scenarios as classes
 
 A scenario can be a class, so several tests can use it. `configure()` holds its settings, and `steps()` its steps:
@@ -181,7 +183,7 @@ $cloud = VoltTest::create('Buyer')
     ->cloud(env: ['SHOP_PASSWORD' => getenv('SHOP_PASSWORD') ?: '']);
 ```
 
-- **`run()`** needs `load:` unless `configure()` calls `load()`, and leaves the class's weight out. It also takes `http:`, `tls:` and `onProgress:`. A class that calls `runOnce()` (it runs once, before the load) or `teardown()` (once, after it) can't run alone. An error limit in `configure()` belongs to the scenario and doesn't replace the added `failed < 1`, so pass it in `thresholds:` ([When the result is Failed](#when-the-result-is-failed)).
+- **`run()`** needs `load:` unless `configure()` calls `load()`, and leaves the class's weight out. It also takes `http:`, such as `['followRedirects' => false]`, `tls:` and `onProgress:`. A class that calls `runOnce()` (it runs once, before the load) or `teardown()` (once, after it) can't run alone. An error limit in `configure()` belongs to the scenario and doesn't replace the added `failed < 1`, so pass it in `thresholds:` ([When the result is Failed](#when-the-result-is-failed)).
 - **Constructor arguments:** pass an object to `scenarios()`, such as `new RegionScenario('de')`. `run()` only takes a class that needs none.
 - **Files:** a relative path in a class is read from the folder of the class's own file. For a cloud run that uploads files, start PHP in your project's folder.
 - **JSON:** `toJson()` writes the same JSON for a class as for the inline form. `fromJson()` reads the scenarios back, but not their classes, so look up their results by name.
@@ -201,7 +203,7 @@ $test = VoltTest::create('Shop')
     ->target('https://shop.example.com')
     ->http(timeout: '5s')
     ->load(Load::constant(virtualUsers: 20, duration: '1m'));
-$test->scenario('Buyer')->thinkTime('1s-3s')->step('Cart')->get('/cart');
+$test->scenario('Buyer')->thinkTime('1s-3s')->step('Cart')->get('/cart')->checkStatus(200);
 
 $result = $test->run();
 
@@ -212,15 +214,15 @@ exit($result->passed() ? 0 : 1);
 ```
 
 - **The added limit:** a test without an `error_rate` or `failed` threshold gets `failed < 1`. A request fails when no answer comes back before its timeout, when its status is not expected (200 to 399, unless you set others), or when a check with `OnFail::Fail` or `OnFail::Abort` fails on it; status checks have `OnFail::Fail` by default. A test read by `fromJson()` keeps the thresholds in its JSON, and none is added.
-- **Your own limit** in the test's `thresholds()` replaces it, such as `$test->thresholds(['error_rate < 1%'])`. One on a scenario or a step doesn't. A failed `checkStatus()` still makes the result Failed; to allow a few wrong answers, use `$test->expectedStatuses([200])` instead of status checks.
-- **A stress test** that accepts errors needs two lines, one for the requests and one for the check:
+- **Your own limit** in the test's `thresholds()` replaces it, such as `$test->thresholds(['error_rate < 1%'])`. One on a scenario or a step doesn't. A failed `checkStatus()` or a missing value with `required: true` still makes the result Failed. To allow a few wrong answers, use neither, and list every status that is right: `$test->expectedStatuses([200, 302])`.
+- **A stress test** that accepts errors needs two lines, one for the requests and one for the check, and no `required: true`:
 
   ```php
   $test->thresholds(['error_rate <= 100%']);
   $step->checkStatus(200, onFail: OnFail::Record); // use VoltTest\OnFail;
   ```
 
-- **A request still waiting when the test ends** isn't counted as failed. So when one page never answers and the others do, a short test can pass. Set a request timeout well below the length of the test, as above, or add the threshold `interrupted_iterations < 1`.
+- **A request still waiting when the test ends** isn't counted as failed. Virtual users get up to 30 seconds after the load time to finish, so a test can pass when a page that never answers is first requested in those seconds. A short request timeout, as above, catches that, and so does the threshold `interrupted_iterations < 1`.
 - **`failures()`** lists the thresholds and checks that failed, and `$result->errors` says why requests failed: `foreach ($result->errors as $error) { echo "{$error->count}x {$error->message}\n"; }`. The list from `failures()` can be empty when the result is Failed, for example when you allow every error and no request got an answer, so decide with `passed()`.
 
 ## Cloud runs
