@@ -19,6 +19,14 @@ use VoltTest\Result\Progress;
 use VoltTest\Result\Result;
 use VoltTest\Result\ResultPrinter;
 
+/**
+ * A load test: its settings and its scenarios. Start one with create() or fromJson().
+ *
+ * `clone $test` gives an independent test: a method you call on one of the two never changes the
+ * other. A scenario or step you kept in a variable still belongs to the test it was made on. Only
+ * objects are shared: a change to an object you passed to json(), or to one that toArray() returns
+ * for a test read by fromJson(), shows in both.
+ */
 final class VoltTest
 {
     private Configuration $config;
@@ -77,6 +85,10 @@ final class VoltTest
 
     public function __clone()
     {
+        $this->config = clone $this->config;
+        foreach ($this->scenarios as $i => $scenario) {
+            $this->scenarios[$i] = clone $scenario;
+        }
         // cloud() was never called on the copy.
         $this->dispatchMark = null;
     }

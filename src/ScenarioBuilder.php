@@ -87,6 +87,15 @@ final class ScenarioBuilder
         $this->weight = $weight;
     }
 
+    public function __clone()
+    {
+        foreach ($this->steps as $i => $step) {
+            $this->steps[$i] = clone $step;
+        }
+        // A closure that is running adds its steps to the original only.
+        $this->openGroup = null;
+    }
+
     /**
      * @internal use ScenarioConfig::name()
      *

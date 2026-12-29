@@ -22,6 +22,13 @@ final class StepGroup
     ) {
     }
 
+    public function __clone()
+    {
+        foreach ($this->steps as $i => $step) {
+            $this->steps[$i] = clone $step;
+        }
+    }
+
     public function getName(): string
     {
         return $this->name;
