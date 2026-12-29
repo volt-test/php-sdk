@@ -199,7 +199,7 @@ PHP does not stop these lines. The test runs, but it does something else.
 - a cron job, because cron mails what is printed
 - a worker that runs for a long time and writes its own messages
 
-The text is for people, and its words can change in any version, so don't read it in code as you may have done with `getRawOutput()`: use `$result`. An address is printed without its user name and password, and without what follows `?` or `#`. When it isn't clear where a password ends, only `https://...` is printed. In a user name or password, write `/`, `?` and `#` as `%2F`, `%3F` and `%23`: an address with a raw one doesn't work anyway. A secret in the path, such as `/reset/abc123`, does show, and so can the value that a check without a `name:` expects. Write a secret as `${env.NAME}` and pass it with `run(env: [...])`: then only `${env.NAME}` is printed.
+The text is for people, and its words can change in any version, so don't read it in code as you may have done with `getRawOutput()`: use `$result`. An address is printed without its user name and password, and without what follows `?` or `#`. The message of an exception shows it the same way. When it isn't clear where a password ends, only `https://...` is printed. In a user name or password, write `/`, `?` and `#` as `%2F`, `%3F` and `%23`: an address with a raw one doesn't work anyway. A secret in the path, such as `/reset/abc123`, does show, and so can the value that a check without a `name:` expects. Write a secret as `${env.NAME}` and pass it with `run(env: [...])`: then only `${env.NAME}` is printed.
 
 For live progress, pass a function. It gets a `Progress` about once a second:
 

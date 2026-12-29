@@ -2,6 +2,7 @@
 
 namespace VoltTest\Data;
 
+use VoltTest\Address;
 use VoltTest\Exceptions\ConfigException;
 use VoltTest\Paths;
 
@@ -97,7 +98,7 @@ abstract readonly class Data
      *
      * @throws ConfigException naming the scenario when $path is not an existing file
      */
-    protected static function resolve(string $path, string $scenarioName, ?string $folder): string
+    protected static function resolve(#[\SensitiveParameter] string $path, string $scenarioName, ?string $folder): string
     {
         // realpath() throws a ValueError for a path with a NUL byte.
         $resolved = str_contains($path, "\0") ? false : realpath(Paths::in($folder, $path));
@@ -105,7 +106,7 @@ abstract readonly class Data
             throw new ConfigException(sprintf(
                 "scenario '%s': data_config.data_source file not found: '%s'%s",
                 $scenarioName,
-                str_replace("\0", '\0', $path),
+                Address::inText(str_replace("\0", '\0', $path)),
                 $folder === null || Paths::isAbsolute($path)
                     ? ''
                     : sprintf("; a relative path in a class is read from the folder of its file, '%s'", $folder)

@@ -73,7 +73,7 @@ final readonly class ImportedScenario
         throw new ConfigException(sprintf(
             "scenario '%s': data_config.data_source file not found: '%s'%s",
             $this->name,
-            str_replace("\0", '\0', $path),
+            Address::inText(str_replace("\0", '\0', $path)),
             Paths::isAbsolute($path) ? '' : '; a relative path is read from the current directory'
         ));
     }

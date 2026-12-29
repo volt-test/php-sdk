@@ -679,7 +679,7 @@ final class Step
      *                         is not valid UTF-8, name: is blank, or the label is already used by
      *                         another check in the step
      */
-    public function checkHeader(string $header, string $value, ?string $name = null, OnFail $onFail = OnFail::Record): self
+    public function checkHeader(string $header, #[\SensitiveParameter] string $value, ?string $name = null, OnFail $onFail = OnFail::Record): self
     {
         $header = $this->headerName('checkHeader', $header);
         $this->checkUtf8('checkHeader', 'value', $value);
@@ -700,7 +700,7 @@ final class Step
      *                         empty, a string is not valid UTF-8, name: is blank, or the label is
      *                         already used by another check in the step
      */
-    public function checkHeaderContains(string $header, string $text, ?string $name = null, OnFail $onFail = OnFail::Record): self
+    public function checkHeaderContains(string $header, #[\SensitiveParameter] string $text, ?string $name = null, OnFail $onFail = OnFail::Record): self
     {
         $header = $this->headerName('checkHeaderContains', $header);
         $this->checkNotEmpty('checkHeaderContains', 'text', $text);
@@ -741,7 +741,7 @@ final class Step
      *                         $pattern is empty, a string is not valid UTF-8, name: is blank, or
      *                         the label is already used by another check in the step
      */
-    public function checkHeaderMatches(string $header, string $pattern, ?string $name = null, OnFail $onFail = OnFail::Record): self
+    public function checkHeaderMatches(string $header, #[\SensitiveParameter] string $pattern, ?string $name = null, OnFail $onFail = OnFail::Record): self
     {
         $header = $this->headerName('checkHeaderMatches', $header);
         $this->checkNotEmpty('checkHeaderMatches', 'pattern', $pattern);
@@ -762,7 +762,7 @@ final class Step
      * @throws ConfigException naming the step when $body or name: is not valid UTF-8, name: is
      *                         blank, or the label is already used by another check in the step
      */
-    public function checkBodyEquals(string $body, ?string $name = null, OnFail $onFail = OnFail::Record): self
+    public function checkBodyEquals(#[\SensitiveParameter] string $body, ?string $name = null, OnFail $onFail = OnFail::Record): self
     {
         $this->checkUtf8('checkBodyEquals', 'body', $body);
 
@@ -782,7 +782,7 @@ final class Step
      *                         name: is blank, or the label is already used by another check in
      *                         the step
      */
-    public function checkBodyContains(string $text, ?string $name = null, OnFail $onFail = OnFail::Record): self
+    public function checkBodyContains(#[\SensitiveParameter] string $text, ?string $name = null, OnFail $onFail = OnFail::Record): self
     {
         $this->checkNotEmpty('checkBodyContains', 'text', $text);
 
@@ -802,7 +802,7 @@ final class Step
      *                         name: is blank, or the label is already used by another check in
      *                         the step
      */
-    public function checkBodyNotContains(string $text, ?string $name = null, OnFail $onFail = OnFail::Record): self
+    public function checkBodyNotContains(#[\SensitiveParameter] string $text, ?string $name = null, OnFail $onFail = OnFail::Record): self
     {
         $this->checkNotEmpty('checkBodyNotContains', 'text', $text);
 
@@ -822,7 +822,7 @@ final class Step
      *                         UTF-8, name: is blank, or the label is already used by another
      *                         check in the step
      */
-    public function checkBodyMatches(string $pattern, ?string $name = null, OnFail $onFail = OnFail::Record): self
+    public function checkBodyMatches(#[\SensitiveParameter] string $pattern, ?string $name = null, OnFail $onFail = OnFail::Record): self
     {
         $this->checkNotEmpty('checkBodyMatches', 'pattern', $pattern);
 
@@ -914,6 +914,7 @@ final class Step
      */
     public function checkJson(
         string $path,
+        #[\SensitiveParameter]
         string|int|float|bool|JsonNumber|null $value,
         ?string $name = null,
         OnFail $onFail = OnFail::Record,
@@ -1048,7 +1049,7 @@ final class Step
      *                         empty, a string is not valid UTF-8, name: is blank, or the label is
      *                         already used by another check in the step
      */
-    public function checkJsonMatches(string $path, string $pattern, ?string $name = null, OnFail $onFail = OnFail::Record): self
+    public function checkJsonMatches(string $path, #[\SensitiveParameter] string $pattern, ?string $name = null, OnFail $onFail = OnFail::Record): self
     {
         $selector = $this->jsonPath('checkJsonMatches', $path);
         $this->checkNotEmpty('checkJsonMatches', 'pattern', $pattern);
@@ -1077,6 +1078,7 @@ final class Step
      */
     public function checkJsonContains(
         string $path,
+        #[\SensitiveParameter]
         string|int|float|bool|JsonNumber|null $value,
         ?string $name = null,
         OnFail $onFail = OnFail::Record,
@@ -1121,7 +1123,7 @@ final class Step
      *                         UTF-8, name: is blank, or the label is already used by another check
      *                         in the step
      */
-    public function checkHtmlText(string $selector, string $text, ?string $name = null, OnFail $onFail = OnFail::Record): self
+    public function checkHtmlText(string $selector, #[\SensitiveParameter] string $text, ?string $name = null, OnFail $onFail = OnFail::Record): self
     {
         $selector = $this->cssSelector('checkHtmlText', $selector);
         $this->checkUtf8('checkHtmlText', 'text', $text);
@@ -1186,19 +1188,13 @@ final class Step
      *                         is not valid UTF-8, name: is blank, or the label is already used by
      *                         another check in the step
      */
-    public function checkFinalUrl(string $url, ?string $name = null, OnFail $onFail = OnFail::Record): self
+    public function checkFinalUrl(#[\SensitiveParameter] string $url, ?string $name = null, OnFail $onFail = OnFail::Record): self
     {
         $this->checkUtf8('checkFinalUrl', 'url', $url);
         // The engine compares with Go's url.URL.String(), so a value Go can't parse, or one
         // without a lower-case scheme and a host, would fail on every request.
         if (! FinalUrl::isValid($url)) {
-            $hint = FinalUrl::hint($url);
-
-            throw new ConfigException($this->prefix() . sprintf(
-                'checkFinalUrl() takes an absolute http(s) URL, got %s%s',
-                Check::quoteShort($url),
-                $hint === '' ? '' : '; ' . $hint
-            ));
+            throw new ConfigException($this->prefix() . 'checkFinalUrl() takes an absolute http(s) URL, got ' . FinalUrl::refused($url));
         }
 
         return $this->addCheck('checkFinalUrl', new Check('url', null, 'equals', $url, $name, $onFail));
@@ -1217,7 +1213,7 @@ final class Step
      *                         name: is blank, or the label is already used by another check in
      *                         the step
      */
-    public function checkFinalUrlContains(string $text, ?string $name = null, OnFail $onFail = OnFail::Record): self
+    public function checkFinalUrlContains(#[\SensitiveParameter] string $text, ?string $name = null, OnFail $onFail = OnFail::Record): self
     {
         $this->checkNotEmpty('checkFinalUrlContains', 'text', $text);
 
@@ -1238,7 +1234,7 @@ final class Step
      *                         UTF-8, name: is blank, or the label is already used by another
      *                         check in the step
      */
-    public function checkFinalUrlMatches(string $pattern, ?string $name = null, OnFail $onFail = OnFail::Record): self
+    public function checkFinalUrlMatches(#[\SensitiveParameter] string $pattern, ?string $name = null, OnFail $onFail = OnFail::Record): self
     {
         $this->checkNotEmpty('checkFinalUrlMatches', 'pattern', $pattern);
 
@@ -1813,7 +1809,8 @@ final class Step
     }
 
     /**
-     * The step name and its URL when the URL is a path that needs VoltTest::target(), else null.
+     * The step name and its URL, without its secrets, when the URL is a path that needs
+     * VoltTest::target(), else null.
      *
      * @internal
      *
@@ -1823,7 +1820,7 @@ final class Step
     {
         $url = $this->request->relativeUrl();
 
-        return $url === null ? null : [$this->name, $url];
+        return $url === null ? null : [$this->name, Address::shown($url)];
     }
 
     /**
@@ -1945,7 +1942,7 @@ final class Step
      *
      * @throws ConfigException naming the step and $method
      */
-    private function addCheck(string $method, Check $check): self
+    private function addCheck(string $method, #[\SensitiveParameter] Check $check): self
     {
         $name = $check->name();
         if ($name !== null) {
@@ -1962,7 +1959,7 @@ final class Step
                 throw new ConfigException($this->prefix() . sprintf(
                     '%s(): the label %s is already used by checks[%d]; set a name: that is unique in the step',
                     $method,
-                    Check::quoteShort($label),
+                    Check::quoteShort(Address::inText($label)),
                     $k
                 ));
             }
@@ -2036,7 +2033,7 @@ final class Step
     /**
      * @throws ConfigException naming the step and $method when $value is not valid UTF-8
      */
-    private function checkUtf8(string $method, string $argument, string $value): void
+    private function checkUtf8(string $method, string $argument, #[\SensitiveParameter] string $value): void
     {
         if (preg_match('//u', $value) !== 1) {
             throw new ConfigException($this->prefix() . sprintf('%s() %s must be valid UTF-8', $method, $argument));
@@ -2062,7 +2059,7 @@ final class Step
      *
      * @throws ConfigException naming the step and $method when $value is empty or not valid UTF-8
      */
-    private function checkNotEmpty(string $method, string $argument, string $value): void
+    private function checkNotEmpty(string $method, string $argument, #[\SensitiveParameter] string $value): void
     {
         $this->checkUtf8($method, $argument, $value);
         if ($value === '') {
@@ -2089,7 +2086,7 @@ final class Step
      * @throws ConfigException naming the step and $method when $value is null, not finite, a
      *                         whole float a float can't hold exactly, or invalid UTF-8
      */
-    private function jsonScalar(string $method, string $path, string|int|float|bool|JsonNumber|null $value): string|int|float|bool|JsonNumber
+    private function jsonScalar(string $method, string $path, #[\SensitiveParameter] string|int|float|bool|JsonNumber|null $value): string|int|float|bool|JsonNumber
     {
         if ($value === null) {
             if ($method === 'checkJson') {

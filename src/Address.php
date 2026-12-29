@@ -108,6 +108,15 @@ final class Address
     }
 
     /**
+     * Whether $value, given where an address is wrong, holds one anyway: a "://", or a "//" or a
+     * password in front of an "@", as in "user:password@host".
+     */
+    public static function isIn(string $value): bool
+    {
+        return preg_match('~://|^\s*(?:https?(?:[:;]/*|/+)|[^\s:/?#@]*(?://|:(?=\S))).*@\S~is', $value) === 1;
+    }
+
+    /**
      * A line of the engine's log without the secrets of its addresses.
      */
     public static function inEngineLine(string $line): string

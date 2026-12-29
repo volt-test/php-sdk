@@ -2,6 +2,8 @@
 
 namespace VoltTest\Checks;
 
+use VoltTest\Address;
+
 /**
  * Mirrors the parts of Go's url.Parse that decide whether a URL can be a final URL.
  *
@@ -52,11 +54,32 @@ final class FinalUrl
     }
 
     /**
+     * A URL isValid() refused, quoted without its secrets, and what is wrong with it.
+     */
+    public static function refused(string $url): string
+    {
+        $shown = Address::shown($url);
+        $advice = Address::advice($url);
+        if ($advice !== '') {
+            return Check::quoteShort($shown) . $advice;
+        }
+        $hint = self::hint($url, quotes: $shown === $url);
+        if (self::isValid($shown)) {
+            $hint = 'in the part that is not shown: '
+                . ($hint !== '' ? $hint : 'a user name or password needs %XX for a character such as ^ or ü');
+        }
+
+        return Check::quoteShort($shown) . ($hint === '' ? '' : '; ' . $hint);
+    }
+
+    /**
      * What is wrong with a URL isValid() refused, or '' when no single fact clearly applies. It
      * never writes a fixed URL, and suggests checkFinalUrlContains() only with a text that a
      * final URL can contain.
+     *
+     * @param bool $quotes Whether it may repeat a part of $url.
      */
-    public static function hint(string $url): string
+    private static function hint(string $url, bool $quotes = true): string
     {
         $lowered = (string) preg_replace_callback('/\Ahttps?(?=:\/\/)/i', static fn (array $m): string => strtolower($m[0]), $url);
         if ($lowered !== $url && self::isValid($lowered)) {
@@ -79,13 +102,13 @@ final class FinalUrl
                 return $hint;
             }
 
-            return $hint . (strlen($path) <= Check::MAX_LABEL_BYTES
+            return $hint . ($quotes && strlen($path) <= Check::MAX_LABEL_BYTES
                 ? '; to check the path, use checkFinalUrlContains(text: ' . Check::quoteShort($path) . ')'
                 : '; to check the path, use checkFinalUrlContains() with it');
         }
         if (preg_match('/\A([A-Za-z][A-Za-z0-9+.\-]*):\/\/([^\/?#]*)/', $url, $m) !== 1) {
             if (self::canBeContained($url)) {
-                return strlen($url) <= Check::MAX_LABEL_BYTES
+                return $quotes && strlen($url) <= Check::MAX_LABEL_BYTES
                     ? 'to check part of the URL, use checkFinalUrlContains(text: ' . Check::quoteShort($url) . ')'
                     : 'to check part of the URL, use checkFinalUrlContains()';
             }
@@ -125,7 +148,7 @@ final class FinalUrl
         // Go checks %XX escapes in the user info, path and fragment, not in the query.
         $checked = (string) preg_replace('/\?[^#]*/', '', $url, 1);
 
-        return self::authorityHint($m[2])
+        return self::authorityHint($m[2], $quotes)
             ?? (preg_match('/%(?![0-9A-Fa-f]{2})/', $checked) === 1 ? 'a % must start a %XX escape, such as %20' : '');
     }
 
@@ -176,7 +199,7 @@ final class FinalUrl
         return preg_match('/\A(?:[A-Za-z0-9\-._~!$&\'()*+,;=:@\/]|%[0-9A-Fa-f]{2})*(?:\?[!"$-z|~]*)?\z/', $text) === 1;
     }
 
-    private static function authorityHint(string $authority): ?string
+    private static function authorityHint(string $authority, bool $quotes): ?string
     {
         $at = strrpos($authority, '@');
         $host = $at === false ? $authority : substr($authority, $at + 1);
@@ -196,7 +219,7 @@ final class FinalUrl
             $port = substr($host, $close + 2);
         }
         if (isset($port) && preg_match('/\A[0-9]*\z/', $port) !== 1) {
-            return 'the port must be digits, got ' . Check::quoteShort($port);
+            return 'the port must be digits' . ($quotes ? ', got ' . Check::quoteShort($port) : '');
         }
 
         return null;

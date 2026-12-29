@@ -1268,7 +1268,7 @@ final class VoltTest
      * @throws ConfigException when the load keys don't form one constant or staged load, or, with
      *                         $ownLoadOnly, a load key holds a value
      */
-    private static function importLoad(array $fields, bool $ownLoadOnly): ?Load
+    private static function importLoad(#[\SensitiveParameter] array $fields, bool $ownLoadOnly): ?Load
     {
         // array_key_exists(), not ??, so a null is refused like the definition format does.
         $virtualUsers = array_key_exists('virtual_users', $fields) ? $fields['virtual_users'] : 0;
@@ -1386,7 +1386,7 @@ final class VoltTest
      *
      * @throws ConfigException naming the first key fromJson() doesn't read, or the key whose value is not valid
      */
-    private static function importRateLoad(mixed $load, ?string $stopGrace): Load
+    private static function importRateLoad(#[\SensitiveParameter] mixed $load, ?string $stopGrace): Load
     {
         if (! $load instanceof \stdClass) {
             throw new ConfigException('fromJson(): load must be an object, got ' . get_debug_type($load));
@@ -1516,7 +1516,7 @@ final class VoltTest
      *
      * @throws ConfigException naming the stage or its key, never the value
      */
-    private static function importRateStage(int $i, mixed $stage, string $lp = 'load'): array
+    private static function importRateStage(int $i, #[\SensitiveParameter] mixed $stage, string $lp = 'load'): array
     {
         $path = sprintf('%s.stages[%d]', $lp, $i);
         if (! $stage instanceof \stdClass) {
@@ -1567,7 +1567,7 @@ final class VoltTest
      *
      * @throws ConfigException when the value is not a string holding a duration greater than zero, or of zero or more
      */
-    private static function importLoadDuration(array $keys, string $key, string $prefix = 'load.', bool $positive = true): ?string
+    private static function importLoadDuration(#[\SensitiveParameter] array $keys, string $key, string $prefix = 'load.', bool $positive = true): ?string
     {
         if (! array_key_exists($key, $keys)) {
             return null;
@@ -1623,7 +1623,7 @@ final class VoltTest
      *
      * @throws ConfigException naming stages[i] or its key when the stage can't be read
      */
-    private static function importStage(int $i, mixed $stage): array
+    private static function importStage(int $i, #[\SensitiveParameter] mixed $stage): array
     {
         if (! $stage instanceof \stdClass) {
             throw new ConfigException(sprintf('fromJson(): stages[%d] must be an object, got %s', $i, self::describe($stage)));
@@ -1649,7 +1649,7 @@ final class VoltTest
     /**
      * @throws ConfigException when target is not an object of url, idle_timeout and base_url strings
      */
-    private static function importTarget(Configuration $config, mixed $target): void
+    private static function importTarget(#[\SensitiveParameter] Configuration $config, #[\SensitiveParameter] mixed $target): void
     {
         if (! $target instanceof \stdClass) {
             throw new ConfigException('fromJson(): target must be an object, got ' . self::describe($target));
@@ -1680,7 +1680,7 @@ final class VoltTest
      *
      * @throws ConfigException naming the first key fromJson() doesn't read, or the key whose value is not valid
      */
-    private static function importHttp(Configuration $config, mixed $http): void
+    private static function importHttp(#[\SensitiveParameter] Configuration $config, #[\SensitiveParameter] mixed $http): void
     {
         if (! $http instanceof \stdClass) {
             throw new ConfigException('fromJson(): http must be an object, got ' . get_debug_type($http));
@@ -1830,7 +1830,7 @@ final class VoltTest
      *
      * @throws ConfigException naming the path of the first value fromJson() can't keep
      */
-    private static function importScenarios(mixed $scenarios, #[\SensitiveParameter] string $json): array
+    private static function importScenarios(#[\SensitiveParameter] mixed $scenarios, #[\SensitiveParameter] string $json): array
     {
         if (! is_array($scenarios) || ! array_is_list($scenarios)) {
             throw new ConfigException('fromJson(): scenarios must be a list, got ' . self::describe($scenarios));
@@ -1881,7 +1881,7 @@ final class VoltTest
      *
      * @throws ConfigException naming the path and the value's type, never the value
      */
-    private static function checkLoadKeys(\stdClass $scenario, string $path): void
+    private static function checkLoadKeys(#[\SensitiveParameter] \stdClass $scenario, string $path): void
     {
         if (isset($scenario->load)) {
             if (! $scenario->load instanceof \stdClass) {
@@ -2032,7 +2032,7 @@ final class VoltTest
      *
      * @throws ConfigException naming the full path
      */
-    private static function checkKeepable(mixed $value, string $path): void
+    private static function checkKeepable(#[\SensitiveParameter] mixed $value, string $path): void
     {
         if (is_float($value)) {
             throw new ConfigException(sprintf(
@@ -2081,7 +2081,7 @@ final class VoltTest
      *
      * @throws ConfigException when the value is not a string
      */
-    private static function importString(array $fields, string $key, string $prefix = ''): ?string
+    private static function importString(#[\SensitiveParameter] array $fields, string $key, string $prefix = ''): ?string
     {
         if (! array_key_exists($key, $fields)) {
             return null;
@@ -2102,7 +2102,7 @@ final class VoltTest
      *
      * @throws ConfigException naming thresholds[i] when an entry is not a valid threshold string or object
      */
-    private static function importThresholds(mixed $thresholds): array
+    private static function importThresholds(#[\SensitiveParameter] mixed $thresholds): array
     {
         if (! is_array($thresholds)) {
             throw new ConfigException('fromJson(): thresholds must be a list of strings and threshold objects, got ' . self::describe($thresholds));
@@ -2202,6 +2202,10 @@ final class VoltTest
 
     private static function describe(mixed $value): string
     {
+        if (is_string($value) && Address::isIn($value)) {
+            $value = Address::shown($value);
+        }
+
         return is_scalar($value) ? var_export($value, true) : get_debug_type($value);
     }
 }
