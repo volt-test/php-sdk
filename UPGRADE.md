@@ -218,7 +218,7 @@ A request fails when:
 
 To allow failed requests, set your own `error_rate` or `failed` threshold on the test. A limit on a scenario or a step is checked too, but the added `failed < 1` stays.
 
-- **To allow a few**, use `$test->thresholds(['error_rate < 1%'])` with `$test->expectedStatuses([200, 302])`, which lists every status that is right in your test. Leave `checkStatus()` and `required: true` out of those steps: one failure of either makes the result Failed, whatever your limit.
+- **To allow a few**, use `$test->thresholds(['error_rate < 1%'])` with `$test->expectedStatuses([200])`. Leave `checkStatus()` and `required: true` out of the steps that may fail: one failure of either makes the result Failed, whatever your limit. A step where another status is right keeps its own check, such as `checkStatus(302)` for a login.
 - **To allow all**, for a stress test, use `error_rate <= 100%`, and write status checks as `checkStatus(200, onFail: OnFail::Record)`; `OnFail` is `VoltTest\OnFail`. Leave `required: true` out there too. A test where no request got any answer is still Failed.
 
 ### Other checks are only counted
@@ -283,7 +283,7 @@ When no step has set `${name}` in this iteration, 2.0 sends the text `${name}` a
 
 - **Start:** a test with stages starts with 1 virtual user; 1.x started with 0, as `Load::stages(initialVirtualUsers: 0)` does.
 - **End:** 1.x stopped at once and did not count requests that were still waiting. 2.0 gives each virtual user up to 30 seconds, the stop grace, to finish its iteration, so a test can take longer than its duration. `Load::constant(virtualUsers: 10, duration: '1m', stopGrace: '0s')` stops at once.
-- **Cut off:** a request that is still waiting after that does not count as failed. So a test can pass when a page that never answers is first requested after the load time, or when the stop grace is short. Set a request timeout well below the stop grace, such as `$test->http(timeout: '5s')`; the default is 30 seconds. `$result->summary->interruptedIterations` is the number of iterations that were cut off. The threshold `interrupted_iterations < 1` makes the result Failed when there is one. Leave it out when an iteration normally takes longer than the stop grace.
+- **Cut off:** a request that is still waiting after that does not count as failed. So a test can pass when a page that never answers is first requested after the test's duration, or when the stop grace is short. Set a request timeout well below the stop grace, such as `$test->http(timeout: '5s')`; the default is 30 seconds. `$result->summary->interruptedIterations` is the number of iterations that were cut off. The threshold `interrupted_iterations < 1` makes the result Failed when there is one. Leave it out when an iteration normally takes longer than the stop grace.
 
 ### Headers and large responses
 

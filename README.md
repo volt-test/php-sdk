@@ -214,7 +214,7 @@ exit($result->passed() ? 0 : 1);
 ```
 
 - **The added limit:** a test without an `error_rate` or `failed` threshold gets `failed < 1`. A request fails when no answer comes back before its timeout, when its status is not expected (200 to 399, unless you set others), or when a check with `OnFail::Fail` or `OnFail::Abort` fails on it; status checks have `OnFail::Fail` by default. A test read by `fromJson()` keeps the thresholds in its JSON, and none is added.
-- **Your own limit** in the test's `thresholds()` replaces it, such as `$test->thresholds(['error_rate < 1%'])`. One on a scenario or a step doesn't. A failed `checkStatus()` or a missing value with `required: true` still makes the result Failed. To allow a few wrong answers, use neither, and list every status that is right: `$test->expectedStatuses([200, 302])`.
+- **Your own limit** in the test's `thresholds()` replaces it, such as `$test->thresholds(['error_rate < 1%'])`. One on a scenario or a step doesn't. A failed `checkStatus()` or a missing value with `required: true` still makes the result Failed. To allow a few wrong answers, use neither on those steps, and set `$test->expectedStatuses([200])`. A step where another status is right keeps its own check, such as `checkStatus(302)`.
 - **A stress test** that accepts errors needs two lines, one for the requests and one for the check, and no `required: true`:
 
   ```php
@@ -222,7 +222,7 @@ exit($result->passed() ? 0 : 1);
   $step->checkStatus(200, onFail: OnFail::Record); // use VoltTest\OnFail;
   ```
 
-- **A request still waiting when the test ends** isn't counted as failed. Virtual users get up to 30 seconds after the load time to finish, so a test can pass when a page that never answers is first requested in those seconds. A short request timeout, as above, catches that, and so does the threshold `interrupted_iterations < 1`.
+- **A request still waiting when the test ends** isn't counted as failed. Virtual users get up to 30 seconds after the test's duration to finish, so a test can pass when a page that never answers is first requested in those seconds. A short request timeout, as above, catches that, and so does the threshold `interrupted_iterations < 1`.
 - **`failures()`** lists the thresholds and checks that failed, and `$result->errors` says why requests failed: `foreach ($result->errors as $error) { echo "{$error->count}x {$error->message}\n"; }`. The list from `failures()` can be empty when the result is Failed, for example when you allow every error and no request got an answer, so decide with `passed()`.
 
 ## Cloud runs
