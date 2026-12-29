@@ -7,6 +7,7 @@ use VoltTest\Checks\Size;
 use VoltTest\Cloud\CloudArguments;
 use VoltTest\Cloud\CloudClient;
 use VoltTest\Cloud\CloudEngine;
+use VoltTest\Cloud\DispatchMark;
 use VoltTest\Exceptions\ConfigException;
 use VoltTest\Exceptions\EngineException;
 use VoltTest\Exceptions\EngineInstallException;
@@ -64,11 +65,20 @@ final class VoltTest
 
     private bool $histograms = false;
 
+    // Null until cloud() has returned a client.
+    private ?DispatchMark $dispatchMark = null;
+
     private function __construct(string $name, string $description, bool $addErrorLimit = true)
     {
         // Here, not in cloud(): an app's shutdown function that throws or exits skips every later one.
         ShutdownStop::register();
         $this->config = new Configuration($name, $description, $addErrorLimit);
+    }
+
+    public function __clone()
+    {
+        // cloud() was never called on the copy.
+        $this->dispatchMark = null;
     }
 
     /**
@@ -873,10 +883,14 @@ final class VoltTest
     }
 
     /**
-     * Runs the test on the engine and returns its result. When the test ends, it prints a short
-     * result to stdout: Passed or Failed, why, and the main numbers. Use $printResult: false in a
-     * script whose output another program reads, such as JSON, in a cron job, because cron mails what
-     * is printed, and in a long-running worker that writes messages of its own to stdout.
+     * Runs the test on this machine, also after cloud(), and returns its result. When the test ends,
+     * it prints a short result to stdout: Passed or Failed, why, and the main numbers. Use
+     * $printResult: false in a script whose output another program reads, such as JSON, in a cron job,
+     * because cron mails what is printed, and in a long-running worker that writes messages of its own
+     * to stdout.
+     *
+     * After a cloud() whose client was dropped before dispatch(), run() throws: in 1.x these two calls
+     * started a cloud run.
      *
      * The printed text is for people, and its words can change in any version: read the Result in a
      * script. Addresses in it have no user name, password, query or fragment, and are only
@@ -933,7 +947,8 @@ final class VoltTest
      *                                     VOLT_TEST_ENV_<NAME> environment variable.
      * @param bool $printResult False prints nothing when the test ends.
      *
-     * @throws ConfigException when the test is invalid, env is not valid, a data file, a tls() file
+     * @throws ConfigException when cloud() was called and its client dropped before dispatch(), the test
+     *                         is invalid, env is not valid, a data file, a tls() file
      *                         path or a multipart file given by path is not an existing file (a
      *                         relative multipart path is read from the current directory, or, in a
      *                         scenario or SharedSteps class, from the folder of the class file, which
@@ -951,6 +966,10 @@ final class VoltTest
      */
     public function run(?callable $onProgress = null, #[\SensitiveParameter] array $env = [], bool $printResult = true): Result
     {
+        if ($this->dispatchMark !== null && ! $this->dispatchMark->dispatched && $this->dispatchMark->clients === 0) {
+            throw new ConfigException('cloud() was called, but no cloud run was started, and run() always runs the test on this machine. '
+                . 'For a cloud run, replace run() with cloud(...)->dispatch()->wait()->result(). To run the test here, remove cloud().');
+        }
         $variables = EnvArgument::variables($env, 'run()');
         // Built before the engine is looked up or started, so an invalid test fails first.
         $config = $this->runPayload();
@@ -967,6 +986,9 @@ final class VoltTest
      * engine() sets, looked up as run() describes. dispatch() throws UnsupportedByEngineException when
      * that engine can't run 2.0 definitions, is a 2.0 preview too old for this SDK, or can't run cloud
      * tests, which need protocol_version 3 or higher.
+     *
+     * cloud() starts nothing and doesn't make run() a cloud run. When you drop the client before
+     * dispatch() and then call run() on the same test, run() throws a ConfigException.
      *
      * The API key and the env values are never part of the test: toArray(), toJson() and the
      * stored cloud test don't hold them. Everything set on the test is, including an inline
@@ -1030,7 +1052,11 @@ final class VoltTest
             name: $this->config->getName()
         );
 
-        return new CloudClient($engine, self::encode($definition), $variables);
+        $json = self::encode($definition);
+        // Last, so a cloud() that throws leaves nothing behind.
+        $this->dispatchMark ??= new DispatchMark();
+
+        return new CloudClient($engine, $json, $variables, $this->dispatchMark);
     }
 
     /**
