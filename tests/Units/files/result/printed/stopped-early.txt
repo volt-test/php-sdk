@@ -1,0 +1,7 @@
+Checkout: Failed
+  Why            stopped early by a limit: error_rate < 10% (actual 49.47%)
+                 Buyer/Pay: check "status in [200]" failed 140 of 140 (0% passed)
+  Errors         140x [Pay] GET http://127.0.0.1:18917/checkout-broken: http_500: check failed: status in [200]
+  Requests       283 in 1.0s (278.4 per second), 140 failed (49.47%)
+  Response time  p50 18ms, p95 30ms, max 33ms
+  Iterations     140 finished

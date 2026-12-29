@@ -1,0 +1,5 @@
+Checkout: Passed
+  Only counted   Buyer/Login: check "body contains "Welcome back"" failed 113 of 113 (0% passed)
+  Requests       226 in 3.1s (71.7 per second), 0 failed
+  Response time  p50 17ms, p95 30ms, max 33ms
+  Iterations     113 finished

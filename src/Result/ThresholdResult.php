@@ -70,7 +70,8 @@ final readonly class ThresholdResult implements Failure
      * ", passed" at the end when the threshold held.
      *
      * A rate or rps value is rounded to 2 decimals away from passing, so a failed
-     * "error_rate < 0.01%" with 0.012 prints 0.02%, never 0.01%.
+     * "error_rate < 0.01%" with 0.012 prints 0.02%, never 0.01%. A time from one second up is
+     * rounded in the same way and printed in seconds, e.g. 1.82s.
      *
      * Example: "Checkout/Pay: p95 < 500ms (actual 612.4ms)",
      * "error_rate < 1% (actual 0.4%), passed" or "Buyer/Pay: p95 < 500ms (no data: nothing was measured)"
@@ -95,11 +96,12 @@ final readonly class ThresholdResult implements Failure
 
     private function actualText(float $actual): string
     {
-        if ($this->unit === 'ms') {
-            return (string) (Duration::fromResultMilliseconds($actual) ?? Line::exact($actual) . 'ms');
-        }
-
         $up = $this->roundUp();
+        if ($this->unit === 'ms') {
+            return $actual < 1000
+                ? (string) (Duration::fromResultMilliseconds($actual) ?? Line::exact($actual) . 'ms')
+                : Line::rounded($actual / 1000, 2, $up) . 's';
+        }
 
         return match ($this->unit) {
             '%' => Line::rounded($actual, 2, $up) . '%',

@@ -39,7 +39,8 @@ abstract class Scenario
 
     /**
      * Runs this scenario alone on this machine, as a test with one scenario, and returns its result
-     * as VoltTest::run() does. A weight the class sets is left out.
+     * as VoltTest::run() does. It prints a short result too, under the name of the scenario. A weight
+     * the class sets is left out.
      *
      * The class must be creatable without constructor arguments. For one that needs them, or to run
      * in the cloud, use VoltTest::create() and scenarios(). Called on an object, run() still creates
@@ -53,6 +54,7 @@ abstract class Scenario
      * @param array<array-key, mixed> $thresholds As VoltTest::thresholds() takes them, with the same "failed < 1" added. An error limit set in configure() belongs to the scenario and does not replace it: pass it here.
      * @param array<array-key, mixed> $env As VoltTest::run() takes them.
      * @param (callable(Progress): void)|null $onProgress
+     * @param bool $printResult False prints nothing, as VoltTest::run() describes.
      *
      * @throws ConfigException when the class can't be created from its name, is a runOnce() or
      *                         teardown() scenario or has no load, http or tls has an unknown name or a
@@ -69,10 +71,11 @@ abstract class Scenario
         #[\SensitiveParameter]
         array $env = [],
         ?callable $onProgress = null,
+        bool $printResult = true,
     ): Result {
         // VoltTest::run() checks env too, but only once the class has run.
         EnvArgument::variables($env, 'run()');
 
-        return VoltTest::forScenario(static::class, $target, $load, $http, $tls, $thresholds)->run($onProgress, $env);
+        return VoltTest::forScenario(static::class, $target, $load, $http, $tls, $thresholds)->run($onProgress, $env, $printResult);
     }
 }

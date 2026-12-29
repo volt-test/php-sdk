@@ -1,0 +1,4 @@
+Checkout: Passed
+  Requests       1 in 21ms (45.1 per second), 0 failed
+  Response time  p50 20ms, p95 20ms, max 20ms
+  Iterations     1 finished

@@ -5,6 +5,7 @@ namespace Tests;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\Attributes\Group;
 use PHPUnit\Framework\TestCase;
+use Symfony\Component\Process\Process;
 use Tests\Scenarios\BuyerScenario;
 use Tests\Scenarios\ClosureScenario;
 use Tests\Scenarios\MemberScenario;
@@ -241,6 +242,23 @@ class EngineScenarioClassSmokeTest extends TestCase
             static fn (ThresholdResult $threshold): array => [$threshold->expr, $threshold->passed, $threshold->actual],
             $result->thresholds
         ));
+    }
+
+    public function testRunPrintsItsResultUnderTheNameOfTheScenario(): void
+    {
+        $process = new Process(
+            [PHP_BINARY, __DIR__ . '/fixtures/class-runs.php', dirname(__DIR__) . '/vendor/autoload.php', $this->server->url()],
+            env: ['VOLTTEST_BINARY' => self::engine()->binaryPath()]
+        );
+        $process->setTimeout(60);
+        $process->run();
+
+        $this->assertSame('', $process->getErrorOutput());
+        $this->assertSame(0, $process->getExitCode());
+        // No namespace, and not the file path that PHP puts in the name of an anonymous class. The
+        // fourth run has printResult: false.
+        preg_match_all('/^\S.*$/m', $process->getOutput(), $lines);
+        $this->assertSame(['Buyer: Passed', 'Visitor: Passed', 'Night shift: Passed'], $lines[0], $process->getOutput());
     }
 
     public function testTheTlsOptionsOfRunReachTheRealEngine(): void

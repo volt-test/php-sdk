@@ -1,0 +1,4 @@
+Checkout: Passed
+  Requests       246 in 3.0s (81.5 per second), 0 failed
+  Response time  p50 20ms, p95 30ms, max 33ms
+  Iterations     246 finished, 353 not started (every virtual user was busy)

@@ -21,7 +21,7 @@ class ResultVerdictsTest extends TestCase
     private const SAMPLES = __DIR__ . '/../files/contract/samples';
 
     // A control character or a Unicode line break: what describe() must never print.
-    private const CONTROL = '/[\x00-\x1F\x7F\x{85}\x{2028}\x{2029}]/u';
+    private const CONTROL = '/[\x00-\x1F\x7F-\x{9F}\x{2028}\x{2029}]/u';
 
     protected function setUp(): void
     {
@@ -230,8 +230,15 @@ class ResultVerdictsTest extends TestCase
         yield 'no spaces around the operator' => [$failed('error_rate<1%', 17.796610169491526, '%'), 'error_rate<1% (actual 17.796610169491526%)'];
         yield 'tabs around the operator read as spaces' => [$failed("error_rate\t<\t1%", 0.012, '%'), 'error_rate < 1% (actual 0.02%)'];
 
-        yield 'ms as a Duration' => [$failed('p95 < 1s', 1612.3, 'ms'), 'p95 < 1s (actual 1s612.3ms)'];
-        yield 'ms too long for a Duration' => [$failed('p95 < 1s', 1e20, 'ms'), 'p95 < 1s (actual 100000000000000000000ms)'];
+        yield 'ms under a second as a Duration' => [$failed('p95 < 500ms', 999.9995, 'ms'), 'p95 < 500ms (actual 999.9995ms)'];
+        yield 'a failed < in seconds rounds up' => [$failed('p95 < 1s', 1612.3, 'ms'), 'p95 < 1s (actual 1.62s)'];
+        yield 'a failed < just above its limit' => [$failed('p95 < 1s', 1000.4, 'ms'), 'p95 < 1s (actual 1.01s)'];
+        yield 'a failed > in seconds rounds down' => [$failed('p95 > 2s', 1999.9, 'ms'), 'p95 > 2s (actual 1.99s)'];
+        yield 'a passed < in seconds rounds down' => [$passed('p95 < 2s', 1999.9, 'ms'), 'p95 < 2s (actual 1.99s), passed'];
+        yield 'exactly one second' => [$failed('p95 < 1s', 1000, 'ms'), 'p95 < 1s (actual 1s)'];
+        yield 'minutes stay seconds' => [$failed('p95 < 1m', 90120, 'ms'), 'p95 < 1m (actual 90.12s)'];
+        yield 'seconds without a direction to round in' => [$failed('p95 == 1s', 1612.345, 'ms'), 'p95 == 1s (actual 1.612345s)'];
+        yield 'ms too long for a Duration' => [$failed('p95 < 1s', 1e20, 'ms'), 'p95 < 1s (actual 100000000000000000s)'];
         yield 'negative ms' => [$failed('p95 < 1s', -1.5, 'ms'), 'p95 < 1s (actual -1.5ms)'];
         yield 'failed requests' => [$failed('failed < 1', 3, ''), 'failed < 1 (actual 3 failed requests)'];
         yield 'one failed request' => [$failed('failed < 1', 1, ''), 'failed < 1 (actual 1 failed request)'];
@@ -413,6 +420,8 @@ class ResultVerdictsTest extends TestCase
             'GitHub command in a step' => [static fn (): Failure => self::dirtyThreshold(['step' => "Pay\n::error::x"]), 'Buyer/Pay ::error::x: p95 < 5ms (actual 6ms)'],
             'carriage return in a scenario' => [static fn (): Failure => self::dirtyThreshold(['scenario' => "Buy\rer"]), 'Buy er/Pay: p95 < 5ms (actual 6ms)'],
             'NEL in an expr' => [static fn (): Failure => self::dirtyThreshold(['expr' => "p95 < 5ms\u{85}::warning::x"]), 'Buyer/Pay: p95 < 5ms ::warning::x (actual 6ms)'],
+            // The terminal codes of one character, such as U+009B for "ESC [". The space U+00A0 behind them stays.
+            'U+0080 to U+009F in a step' => [static fn (): Failure => self::dirtyThreshold(['step' => "a\u{80}b\u{9B}2Jc\u{9F}d\u{A0}é"]), "Buyer/a b 2Jc d\u{A0}é: p95 < 5ms (actual 6ms)"],
             'DEL and NUL in a unit' => [static fn (): Failure => self::dirtyThreshold(['unit' => "wid\x7Fgets\x00", 'actual' => 6.5]), 'Buyer/Pay: p95 < 5ms (actual 6.5 wid gets )'],
             'line separator in a check name' => [static fn (): Failure => self::dirtyCheck(['name' => "status\u{2028}::error::x"]), 'Browse/Slow page: check "status ::error::x" failed 1 of 1 (0% passed)'],
             'paragraph separator in a check step' => [static fn (): Failure => self::dirtyCheck(['scope' => ['scenario' => 'Browse', 'step' => "Slow\u{2029}page"]]), 'Browse/Slow page: check "status in [200]" failed 1 of 1 (0% passed)'],

@@ -18,7 +18,14 @@ class LocalServer
     private ?string $log = null;
 
     /**
-     * Starts `php -S` with the fixture. Pass a port only when testing this helper.
+     * @param string $script the router script, which must answer "/" as fixtures/server.php does
+     */
+    public function __construct(private readonly string $script = __DIR__ . '/../fixtures/server.php')
+    {
+    }
+
+    /**
+     * Starts `php -S` with the script. Pass a port only when testing this helper.
      */
     public function start(?int $port = null): void
     {
@@ -43,7 +50,7 @@ class LocalServer
         // fills up after about 64 KiB and the server then stops answering, so
         // both streams go to a file. Both append, so they don't overwrite each other.
         $process = proc_open(
-            [PHP_BINARY, '-S', '127.0.0.1:' . $this->port, __DIR__ . '/../fixtures/server.php'],
+            [PHP_BINARY, '-S', '127.0.0.1:' . $this->port, $this->script],
             [['pipe', 'r'], ['file', $log, 'a'], ['file', $log, 'a']],
             $pipes
         );

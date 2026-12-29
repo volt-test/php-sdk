@@ -239,7 +239,7 @@ class RunScenarioClassTest extends TestCase
         $this->assertTrue($run->isStatic());
         $this->assertTrue($run->isPublic());
         $this->assertSame(
-            ['target', 'load', 'http', 'tls', 'thresholds', 'env', 'onProgress'],
+            ['target', 'load', 'http', 'tls', 'thresholds', 'env', 'onProgress', 'printResult'],
             array_map(static fn (\ReflectionParameter $p): string => $p->getName(), $run->getParameters())
         );
         $this->assertSame(1, $run->getNumberOfRequiredParameters());

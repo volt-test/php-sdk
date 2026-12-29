@@ -11,7 +11,7 @@ Other old names give an error such as `Call to undefined method VoltTest\VoltTes
 1. Run `composer require volt-test/php-sdk:^2.0`. A `^1.2` in your `composer.json` never updates to 2.0.
 2. Put `->http(followRedirects: false)` on the test. 2.0 follows redirects and 1.x did not. With this line your old status checks keep their meaning.
 3. Replace the old names with the tables in [New names](#new-names), [TestResult is now Result](#testresult-is-now-result) and, for cloud tests, [Cloud runs](#cloud-runs).
-4. End the script with `exit($result->passed() ? 0 : 1);`. `run()` prints no report, and without this line the script ends with 0 also when the result is Failed.
+4. End the script with `exit($result->passed() ? 0 : 1);`. `run()` prints Passed or Failed, but without this line the script ends with 0 also when the result is Failed.
 5. Read [What behaves differently](#what-behaves-differently). A test with the new names can still give another result.
 
 ## The same test in 1.x and 2.0
@@ -81,10 +81,6 @@ $buyer->step('Orders')
 
 $result = $test->run();
 
-foreach ($result->failures() as $failure) {
-    echo $failure->describe(), "\n";
-}
-echo $result->summary->p95, "\n";
 exit($result->passed() ? 0 : 1);
 ```
 
@@ -98,7 +94,7 @@ PHP does not stop these lines. The test runs, but it does something else.
 | `$test->cloud('vt_...');` and then `$test->run();` | runs the test on your own machine | `$test->cloud('vt_...')->dispatch()->wait()` |
 | `->target($url, '60s')` | ignores `'60s'` | `->target($url)->http(idleTimeout: '60s')` |
 | `->scenario('Buyer', '12')` | uses a description that is a number as the weight, unless the file has `strict_types=1` | `->scenario('Buyer', description: '12')` |
-| `$test->run();` as the last line | prints nothing and ends with 0, also when the result is Failed | `$result = $test->run();` and `exit($result->passed() ? 0 : 1);` |
+| `$test->run();` as the last line | prints the result, but ends with 0, also when the result is Failed | `$result = $test->run();` and `exit($result->passed() ? 0 : 1);` |
 
 ## New names
 
@@ -116,8 +112,8 @@ PHP does not stop these lines. The test runs, but it does something else.
 | `->setHttpTimeout('10s')` | `->http(timeout: '10s')` |
 | `->setHttpDebug(true)` | `->http(debug: true)`; `run()` does not show the details that 1.x printed with `run(true)`, but `$result->errors` says why requests failed |
 | `->scenario('Buyer', 'Buys a lamp')` | `->scenario('Buyer', description: 'Buys a lamp')` |
-| `->run(true)` | `->run(fn (Progress $p) => ...)`, see [What run() prints](#what-run-prints); `Progress` is `VoltTest\Result\Progress` |
-| `->run(false)` | `->run()` |
+| `->run(true)` | `->run()`, which prints a short result; for live progress `->run(fn (Progress $p) => ...)`, see [What run() prints](#what-run-prints) |
+| `->run()`, `->run(false)` | `->run(printResult: false)`; `->run()` alone now prints a short result |
 | `->cloud($apiKey)`, `->regions([...])`, `->setCloudTimeout(900)`, `->setOnConflictPrompt(...)` | see [Cloud runs](#cloud-runs) |
 
 ### Load
@@ -194,11 +190,19 @@ PHP does not stop these lines. The test runs, but it does something else.
 - **`$result->duration`** is the time from start to end, so it includes any stop grace. `->summary->rps` divides by that whole time.
 - **`toArray()` is the engine's result document**, with keys such as `summary.p95_latency_ms`. The 1.x keys, such as `responseTime.p95`, are gone.
 - **A Failed test** returns a `Result` with `passed()` false; `run()` does not throw for it. `failures()` lists the thresholds and checks that failed. It can be empty, so decide with `passed()`.
-- **`$result->errors`** says why requests failed: `foreach ($result->errors as $error) { echo "{$error->count}x {$error->message}\n"; }` prints lines such as `1x [Orders] GET http://localhost:8000/orders: http_500`.
+- **`$result->errors`** says why requests failed. `run()` prints the most frequent errors, such as `1x [Orders] GET http://localhost:8000/orders: http_500`. The `message` of an error has the whole address, so it can hold a password or a token that `run()` does not print.
 
 ### What run() prints
 
-`run(true)` printed live output. In 2.0 the SDK prints nothing, so your script prints what it needs. There is no text report like the one from `getRawOutput()`. For live output, pass a function. It gets a `Progress` about once a second:
+`run(true)` is gone. When the test ends, `run()` prints a short result: Passed or Failed, why, and the main numbers. Nothing is printed in a web request. `run(printResult: false)` turns it off. Use that in:
+
+- a script whose output another program reads, such as JSON
+- a cron job, because cron mails what is printed
+- a worker that runs for a long time and writes its own messages
+
+The text is for people, and its words can change in any version, so don't read it in code as you may have done with `getRawOutput()`: use `$result`. An address is printed without its user name and password, and without what follows `?` or `#`. When it isn't clear where a password ends, only `https://...` is printed. In a user name or password, write `/`, `?` and `#` as `%2F`, `%3F` and `%23`: an address with a raw one doesn't work anyway. A secret in the path, such as `/reset/abc123`, does show, and so can the value that a check without a `name:` expects. Write a secret as `${env.NAME}` and pass it with `run(env: [...])`: then only `${env.NAME}` is printed.
+
+For live progress, pass a function. It gets a `Progress` about once a second:
 
 ```php
 use VoltTest\Result\Progress;

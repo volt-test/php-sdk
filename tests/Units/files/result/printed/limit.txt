@@ -1,0 +1,5 @@
+Checkout: Failed
+  Why            p95 < 100ms (actual 156.159ms)
+  Requests       188 in 3.2s (59.2 per second), 0 failed
+  Response time  p50 31ms, p95 156ms, max 181ms
+  Iterations     94 finished

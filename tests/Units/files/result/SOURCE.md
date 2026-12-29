@@ -1,7 +1,7 @@
 # Source
 
-Two results of the real 2.0 engine: the exact stdout of the public `v2.0.0-preview.3` binary
-(engine commit `501c158`). Nothing was edited.
+Everything here comes from the public `v2.0.0-preview.3` binary (engine commit `501c158`). The
+results are its exact stdout; nothing was edited.
 
 | File | What happened |
 |---|---|
@@ -54,3 +54,37 @@ replace a file:
   threshold's in `thresholds`.
 
 Then write the new numbers into `RecordedResultTest` from the JSON, not from what the SDK read.
+
+## `printed/`: results and the text `run()` prints for them
+
+Each `.txt` is what `ResultText::of()` gives for the `.json` next to it. After a change of the text,
+write the `.txt` files again and read each one before you commit it.
+
+The test is named `Checkout`, has 5 virtual users in the scenario `Buyer` and runs for 2 or 3
+seconds against a local shop that answers in 3 to 28 ms. What differs:
+
+| File | The test |
+|---|---|
+| `passed` | three steps that all answer 200 |
+| `limit` | `p95 < 100ms`, and a page that takes up to 180 ms |
+| `some-failed` | "Pay" answers about every 8th request with 500 |
+| `only-counted` | `checkBodyContains('Welcome back')`, which the page never has |
+| `server-down` | nothing listens on the port |
+| `server-down-errors-allowed` | the same with two steps and `error_rate <= 100%` |
+| `no-answer` | "Pay" gets no answer, so its requests end after 30 s |
+| `cut-off` | the same with `stopGrace: '1s'` |
+| `nothing-finished` | only "Pay", with `stopGrace: '0s'` |
+| `stopped-early` | "Pay" always answers 500, and `error_rate < 10%` ends the run after a second |
+| `ctrl-c` | the engine got a SIGINT after 3 of 20 seconds |
+| `rate` | 200 iterations a second, with 2 virtual users |
+| `once` | no load, so one iteration |
+| `many` | `Black Friday`: 6 scenarios with 6 steps and a limit each, 60 virtual users |
+
+## `error-texts.json`: error texts
+
+For each kind of failed request, `engine` is the `message` the engine wrote in `errors`, and
+`printed` is what is left of it in the printed text. Only the step's name was changed, to `Pay`.
+
+Each request had a password and a query with `token=tok3n`, a `: ` and a `#fragment` in its address,
+and once more a plain address. The last ones each have another address. The server gave each of the wrong answers on its own port: no answer,
+a reset, half a body, an answer that is not HTTP, and so on.
