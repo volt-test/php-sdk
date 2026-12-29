@@ -84,7 +84,7 @@ class StepRequestTest extends TestCase
 
     public function testRemovedStepMethodsAreGone(): void
     {
-        $this->assertFalse(method_exists(Step::class, 'setThinkTime'));
+        $this->assertFalse((new \ReflectionClass(Step::class))->hasMethod('setThinkTime'));
     }
 
     // --- URL rule (the contract's step URL rule) ---

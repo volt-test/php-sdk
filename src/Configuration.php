@@ -10,6 +10,11 @@ use VoltTest\Load\RampingRate;
 use VoltTest\Load\Rate;
 use VoltTest\Load\Stages;
 
+/**
+ * Holds the settings of a VoltTest. Its methods can change in any version.
+ *
+ * @internal
+ */
 class Configuration
 {
     public const SCHEMA_VERSION = '2.0';

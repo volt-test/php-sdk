@@ -17,13 +17,6 @@ class RampingRateTest extends TestCase
 
     private const ZERO_MESSAGE = 'Load::rampingRate() never goes above a rate of 0, so the run would do nothing; rampTo() a rate above 0';
 
-    protected function setUp(): void
-    {
-        parent::setUp();
-        // Turns a PHP 8.5 float-to-int warning into a failure.
-        ErrorHandler::register();
-    }
-
     protected function tearDown(): void
     {
         ErrorHandler::unregister();

@@ -20,8 +20,8 @@ final class ShutdownStop
     private static bool $registered = false;
 
     /**
-     * Registers the shutdown function, once. A shutdown function that throws skips every one
-     * registered after it, as ErrorHandler's does after a fatal error, so call this before those.
+     * Registers the shutdown function, once. Call it early: an app's shutdown function that throws
+     * or exits skips every one registered after it.
      */
     public static function register(): void
     {

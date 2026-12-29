@@ -12,6 +12,7 @@ use VoltTest\Engine;
 use VoltTest\Exceptions\ConfigException;
 use VoltTest\Exceptions\ErrorHandler;
 use VoltTest\Load\Load;
+use VoltTest\Platform;
 use VoltTest\Result\Progress;
 use VoltTest\Result\Result;
 use VoltTest\ScenarioBuilder;
@@ -154,6 +155,14 @@ class UpgradeGuideTest extends TestCase
         // @phpstan-ignore method.notFound
         $oldName = self::errorOf(static fn (): mixed => self::test()->setVirtualUsers(10));
         $this->assertStringContainsString("`{$oldName}`", self::opening());
+    }
+
+    public function testClassesTheGuideCallsFinalAreFinal(): void
+    {
+        $this->assertStringContainsString('`VoltTest`, `Step` and `Platform` are `final`', self::section('## New names'));
+        foreach ([VoltTest::class, Step::class, Platform::class] as $class) {
+            $this->assertTrue((new \ReflectionClass($class))->isFinal(), $class);
+        }
     }
 
     public function testOldIdleTimeoutArgumentIsIgnored(): void
@@ -677,6 +686,7 @@ class UpgradeGuideTest extends TestCase
             'stop grace' => ['### Start and end of a test', 'up to 30 seconds'],
             'limit on cut-off iterations' => ['### Start and end of a test', '`interrupted_iterations < 1`'],
             'bytes kept of a response' => ['### Headers and large responses', '1 MiB'],
+            'PHP warnings' => ['### PHP warnings no longer stop the script', 'PHP prints the warning and goes on'],
             'times are objects' => [self::SECTION, '`toMilliseconds()`'],
             'a Failed test does not throw' => [self::SECTION, '`passed()` false'],
         ];

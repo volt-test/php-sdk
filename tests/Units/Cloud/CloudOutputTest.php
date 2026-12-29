@@ -353,7 +353,8 @@ class CloudOutputTest extends CloudTestCase
 
     public function testUnexpectedExitCodeAfterAResultThrowsWithThatResult(): void
     {
-        $e = $this->failure(fn () => $this->cloudRun($this->engine(self::fixture('document-completed-passed.json'), 3, "disk full\n"))->wait());
+        // A last line without a newline still counts.
+        $e = $this->failure(fn () => $this->cloudRun($this->engine(self::fixture('document-completed-passed.json'), 3, 'disk full'))->wait());
 
         $this->assertInstanceOf(EngineException::class, $e);
         $this->assertSame('The engine exited with code 3 after it wrote the result of cloud run ' . self::RUN_ID . ' (disk full)', $e->getMessage());

@@ -6,6 +6,7 @@ use PHPUnit\Framework\Attributes\Group;
 use PHPUnit\Framework\TestCase;
 use Symfony\Component\Process\Process;
 use Tests\Support\LocalServer;
+use Tests\Support\PhpHandlers;
 use VoltTest\Engine;
 use VoltTest\Exceptions\EngineException;
 use VoltTest\Exceptions\ErrorHandler;
@@ -26,7 +27,6 @@ class EngineSmokeTest extends TestCase
     protected function setUp(): void
     {
         parent::setUp();
-        ErrorHandler::register();
 
         $this->server = new LocalServer();
         $this->server->start();
@@ -52,6 +52,15 @@ class EngineSmokeTest extends TestCase
         $this->assertIsArray($summary);
         $this->assertGreaterThan(0, $summary['total_requests'], 'The engine ran no requests');
         $this->assertSame(0, $summary['failed_requests']);
+    }
+
+    public function testRunKeepsPhpsErrorHandling(): void
+    {
+        $handlers = PhpHandlers::current();
+
+        $this->test('1s')->run();
+
+        $this->assertSame($handlers, PhpHandlers::current());
     }
 
     public function testRunWithFailingThresholdsReturnsAResult(): void

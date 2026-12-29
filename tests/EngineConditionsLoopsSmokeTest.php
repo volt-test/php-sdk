@@ -31,7 +31,6 @@ class EngineConditionsLoopsSmokeTest extends TestCase
     protected function setUp(): void
     {
         parent::setUp();
-        ErrorHandler::register();
 
         $this->server = new LocalServer();
         $this->server->start();

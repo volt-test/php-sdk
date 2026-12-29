@@ -52,7 +52,6 @@ class EngineScenarioClassSmokeTest extends TestCase
     protected function setUp(): void
     {
         parent::setUp();
-        ErrorHandler::register();
         $this->cwd = (string) getcwd();
         $this->phpEnv = new SavedEnv();
 

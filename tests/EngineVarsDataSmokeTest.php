@@ -25,7 +25,6 @@ class EngineVarsDataSmokeTest extends TestCase
     protected function setUp(): void
     {
         parent::setUp();
-        ErrorHandler::register();
 
         $this->dataFile = sys_get_temp_dir() . '/volt-test-users-' . bin2hex(random_bytes(6)) . '.json';
         $this->server = new LocalServer();

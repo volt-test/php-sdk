@@ -844,7 +844,7 @@ class ScenarioClassFilesTest extends TestCase
     private function withOpenBasedir(array $folders, \Closure $call): string
     {
         $this->assertNotFalse(ini_set('open_basedir', implode(PATH_SEPARATOR, [...$folders, sys_get_temp_dir(), dirname($this->dir)])));
-        // PHPUnit switches warnings off, and the SDK makes exceptions only of those that are on.
+        // PHPUnit switches warnings off. Once on, PHP prints them, and that fails a test in its own process.
         $previous = error_reporting(E_ALL);
 
         try {

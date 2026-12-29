@@ -102,6 +102,8 @@ PHP does not stop these lines. The test runs, but it does something else.
 
 ## New names
 
+`VoltTest`, `Step` and `Platform` are `final`: you can't extend them, or replace them with a mock in your tests.
+
 ### Test
 
 | 1.x | 2.0 |
@@ -290,6 +292,10 @@ When no step has set `${name}` in this iteration, 2.0 sends the text `${name}` a
 - `header()` replaces an earlier header of the same name, also when upper and lower case differ. In 1.x, two spellings of one name could send either value.
 - `header('Host', 'shop.example.com')` is now sent; 1.x ignored it.
 - Checks and extractors read the first 1 MiB of a response, about one million bytes. For a larger one, use `$test->http(maxBodySize: '5MB')`.
+
+### PHP warnings no longer stop the script
+
+The SDK no longer changes PHP's error handling. In 1.x a PHP warning after `new VoltTest()`, such as a missing file in `file_get_contents()`, stopped the script. In 2.0 PHP prints the warning and goes on. So when `order.json` is missing, `->json(file_get_contents('order.json'))` now sends an empty body, unless your PHP file has `strict_types=1`.
 
 ### The engine
 

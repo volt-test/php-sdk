@@ -13,7 +13,7 @@ use VoltTest\Exceptions\InvalidStepException;
 use VoltTest\Exceptions\VoltTestException;
 use VoltTest\Extractors\Extract;
 
-class Step
+final class Step
 {
     /**
      * How many levels deep a json() body can be. Without a limit, a body that contains itself

@@ -892,7 +892,6 @@ class VoltTestBuilderTest extends TestCase
         $this->assertIsString($file);
         $this->tempPaths[] = $file;
         putenv('COMPOSER_VENDOR_DIR=' . $file . '/vendor');
-        ErrorHandler::register();
     }
 
     /**

@@ -127,7 +127,7 @@ class DurationTest extends TestCase
 
     public function testNotANumberFailsWithoutAPhpWarning(): void
     {
-        // The SDK error handler turns warnings into ErrorException; PHP 8.5 warns when NAN becomes a string.
+        // An app's error handler can turn warnings into exceptions; PHP 8.5 warns when NAN becomes a string.
         set_error_handler(static function (int $errno, string $errstr): never {
             throw new \ErrorException($errstr, 0, $errno);
         });
