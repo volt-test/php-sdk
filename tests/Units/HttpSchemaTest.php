@@ -9,13 +9,12 @@ use VoltTest\VoltTest;
 
 /**
  * http(), tls(), cookies(), Step::followRedirects(), Step::timeout(), Step::discardBody(), Step::clearCookies(),
- * Step::host() and header() lists against the contract schema. The schema is a byte-for-byte
- * copy from contract v0.11.0 (unchanged since v0.10.0, whose folder holds it); a contract bump in
- * the SDK must refresh it.
+ * Step::host() and header() lists against the contract schema, a byte copy (see
+ * files/contract/SOURCE.md).
  */
 class HttpSchemaTest extends TestCase
 {
-    private const SCHEMA = __DIR__ . '/files/contract-v0.10.0/schema/test-definition.schema.json';
+    private const SCHEMA = __DIR__ . '/files/contract/schema/test-definition.schema.json';
 
     // HTTP options the SDK has no argument for yet. A key added to the schema fails the test until
     // it is either emitted or listed here.

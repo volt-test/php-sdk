@@ -12,8 +12,9 @@ use VoltTest\ThresholdExpression;
 use VoltTest\VoltTest;
 
 /**
- * The PHP threshold check against the contract parser's own tests (contract/thresholds/parser_test.go
- * at v0.10.0): PHP never refuses what Parse accepts, and refuses with Parse's message.
+ * The PHP threshold check against the contract parser's own tests
+ * (contract/thresholds/parser_test.go, see files/contract/SOURCE.md): PHP never refuses what Parse
+ * accepts, and refuses with Parse's message.
  */
 class ThresholdExpressionTest extends TestCase
 {

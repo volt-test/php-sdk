@@ -12,7 +12,7 @@ use VoltTest\Step;
 
 /**
  * extractHeader(), extractCookie(), extractRegex() and extractHtml(): the extract entries they
- * write and their refusals (contract v0.10.0 definition/validate.go, Extract in types.go).
+ * write and their refusals (the contract's definition/validate.go, Extract in types.go).
  */
 class StepExtractTextTest extends TestCase
 {

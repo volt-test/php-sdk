@@ -13,7 +13,7 @@ use VoltTest\VoltTest;
 
 class StepThresholdsTest extends TestCase
 {
-    // Contract v0.10.0 metrics a step takes, each with a value of the right kind.
+    // Contract metrics a step takes, each with a value of the right kind.
     public const ALLOWED = [
         'avg' => 'avg < 300ms',
         'min' => 'min < 300ms',
@@ -43,7 +43,7 @@ class StepThresholdsTest extends TestCase
         'bytes_received' => 'bytes_received < 2MiB',
     ];
 
-    // Contract v0.10.0 metrics only the test and its scenarios take.
+    // Contract metrics only the test and its scenarios take.
     public const REFUSED = [
         'iteration_duration' => 'iteration_duration < 10s',
         'iteration_duration_avg' => 'iteration_duration_avg < 10s',

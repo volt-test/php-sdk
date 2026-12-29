@@ -132,8 +132,8 @@ class FromJsonBodyFuzzTest extends TestCase
 
     /**
      * Definitions and, for each, the text expected at each body_json path and check value path,
-     * or null with the plain value's json_encode() text (null: no value). Valid for contract
-     * v0.10.0 Parse. Without ancestor duplicates, only a body_json key itself is repeated in an
+     * or null with the plain value's json_encode() text (null: no value). Valid for the
+     * contract's Parse. Without ancestor duplicates, only a body_json key itself is repeated in an
      * object; with them, steps, request, checks, equals and contains may be repeated too.
      *
      * @return list<array{string, list<array{list<string|int>, ?string, ?string}>}>

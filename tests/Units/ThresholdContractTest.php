@@ -8,11 +8,12 @@ use VoltTest\ThresholdExpression;
 
 /**
  * The SDK's metric lists and Threshold factories against the threshold table in the contract
- * README (a byte copy of contract v0.10.0), so a metric added or changed there fails here.
+ * README (a byte copy, see files/contract/SOURCE.md), so a metric added or changed there fails
+ * here.
  */
 class ThresholdContractTest extends TestCase
 {
-    private const README = __DIR__ . '/files/contract-v0.10.0/README.md';
+    private const README = __DIR__ . '/files/contract/README.md';
 
     private const WORDS = ['below', 'atMost', 'above', 'atLeast', 'exactly'];
 

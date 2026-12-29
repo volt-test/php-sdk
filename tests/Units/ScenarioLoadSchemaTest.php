@@ -8,12 +8,12 @@ use VoltTest\Load\Load;
 use VoltTest\VoltTest;
 
 /**
- * ScenarioBuilder::load() and startAt() against the contract schema copy (contract v0.11.0, in the
- * v0.10.0 folder; a contract bump in the SDK must refresh it).
+ * ScenarioBuilder::load() and startAt() against the contract schema, a byte copy (see
+ * files/contract/SOURCE.md).
  */
 class ScenarioLoadSchemaTest extends TestCase
 {
-    private const SCHEMA = __DIR__ . '/files/contract-v0.10.0/schema/test-definition.schema.json';
+    private const SCHEMA = __DIR__ . '/files/contract/schema/test-definition.schema.json';
 
     protected function tearDown(): void
     {

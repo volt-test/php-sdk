@@ -3,6 +3,507 @@
   "$id": "https://raw.githubusercontent.com/volt-test/contract/main/schema/test-definition.schema.json",
   "$defs": {
     "Check": {
+      "allOf": [
+        {
+          "if": {
+            "properties": {
+              "type": {
+                "const": "status"
+              }
+            },
+            "required": [
+              "type"
+            ]
+          },
+          "then": {
+            "properties": {
+              "selector": {
+                "maxLength": 0
+              },
+              "equals": false,
+              "contains": false,
+              "not_contains": {
+                "maxLength": 0
+              },
+              "matches": {
+                "maxLength": 0
+              },
+              "exists": false,
+              "missing": false,
+              "empty": false,
+              "is": {
+                "maxLength": 0
+              },
+              "count": {
+                "maxLength": 0
+              },
+              "size": {
+                "maxLength": 0
+              },
+              "duration": {
+                "maxLength": 0
+              },
+              "expr": {
+                "maxLength": 0
+              },
+              "on_fail": {
+                "default": "fail"
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "type": {
+                "const": "header"
+              }
+            },
+            "required": [
+              "type"
+            ]
+          },
+          "then": {
+            "properties": {
+              "selector": {
+                "minLength": 1,
+                "description": "the header name"
+              },
+              "in": {
+                "maxItems": 0
+              },
+              "not_in": {
+                "maxItems": 0
+              },
+              "between": {
+                "maxItems": 0
+              },
+              "equals": {
+                "type": "string"
+              },
+              "contains": {
+                "type": "string",
+                "minLength": 1
+              },
+              "not_contains": {
+                "maxLength": 0
+              },
+              "missing": false,
+              "empty": false,
+              "is": {
+                "maxLength": 0
+              },
+              "count": {
+                "maxLength": 0
+              },
+              "size": {
+                "maxLength": 0
+              },
+              "duration": {
+                "maxLength": 0
+              },
+              "expr": {
+                "maxLength": 0
+              },
+              "on_fail": {
+                "default": "record"
+              }
+            },
+            "required": [
+              "selector"
+            ]
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "type": {
+                "const": "body"
+              }
+            },
+            "required": [
+              "type"
+            ]
+          },
+          "then": {
+            "properties": {
+              "selector": {
+                "maxLength": 0
+              },
+              "in": {
+                "maxItems": 0
+              },
+              "not_in": {
+                "maxItems": 0
+              },
+              "between": {
+                "maxItems": 0
+              },
+              "equals": {
+                "type": "string"
+              },
+              "contains": {
+                "type": "string",
+                "minLength": 1
+              },
+              "exists": false,
+              "missing": false,
+              "is": {
+                "maxLength": 0
+              },
+              "count": {
+                "maxLength": 0
+              },
+              "duration": {
+                "maxLength": 0
+              },
+              "expr": {
+                "maxLength": 0
+              },
+              "on_fail": {
+                "default": "record"
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "type": {
+                "const": "json"
+              }
+            },
+            "required": [
+              "type"
+            ]
+          },
+          "then": {
+            "properties": {
+              "selector": {
+                "minLength": 1,
+                "description": "a JSON path"
+              },
+              "in": {
+                "maxItems": 0
+              },
+              "not_in": {
+                "maxItems": 0
+              },
+              "between": {
+                "maxItems": 0
+              },
+              "not_contains": {
+                "maxLength": 0
+              },
+              "empty": false,
+              "size": {
+                "maxLength": 0
+              },
+              "duration": {
+                "maxLength": 0
+              },
+              "expr": {
+                "maxLength": 0
+              },
+              "on_fail": {
+                "default": "record"
+              }
+            },
+            "required": [
+              "selector"
+            ]
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "type": {
+                "const": "html"
+              }
+            },
+            "required": [
+              "type"
+            ]
+          },
+          "then": {
+            "properties": {
+              "selector": {
+                "minLength": 1,
+                "description": "a CSS selector"
+              },
+              "in": {
+                "maxItems": 0
+              },
+              "not_in": {
+                "maxItems": 0
+              },
+              "between": {
+                "maxItems": 0
+              },
+              "equals": {
+                "type": "string"
+              },
+              "contains": false,
+              "not_contains": {
+                "maxLength": 0
+              },
+              "matches": {
+                "maxLength": 0
+              },
+              "missing": false,
+              "empty": false,
+              "is": {
+                "maxLength": 0
+              },
+              "count": {
+                "maxLength": 0
+              },
+              "size": {
+                "maxLength": 0
+              },
+              "duration": {
+                "maxLength": 0
+              },
+              "expr": {
+                "maxLength": 0
+              },
+              "on_fail": {
+                "default": "record"
+              }
+            },
+            "required": [
+              "selector"
+            ]
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "type": {
+                "const": "timing"
+              }
+            },
+            "required": [
+              "type"
+            ]
+          },
+          "then": {
+            "properties": {
+              "selector": {
+                "maxLength": 0
+              },
+              "in": {
+                "maxItems": 0
+              },
+              "not_in": {
+                "maxItems": 0
+              },
+              "between": {
+                "maxItems": 0
+              },
+              "equals": false,
+              "contains": false,
+              "not_contains": {
+                "maxLength": 0
+              },
+              "matches": {
+                "maxLength": 0
+              },
+              "exists": false,
+              "missing": false,
+              "empty": false,
+              "is": {
+                "maxLength": 0
+              },
+              "count": {
+                "maxLength": 0
+              },
+              "size": {
+                "maxLength": 0
+              },
+              "expr": {
+                "maxLength": 0
+              },
+              "on_fail": {
+                "default": "record"
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "type": {
+                "const": "url"
+              }
+            },
+            "required": [
+              "type"
+            ]
+          },
+          "then": {
+            "properties": {
+              "selector": {
+                "maxLength": 0
+              },
+              "in": {
+                "maxItems": 0
+              },
+              "not_in": {
+                "maxItems": 0
+              },
+              "between": {
+                "maxItems": 0
+              },
+              "equals": {
+                "type": "string"
+              },
+              "contains": {
+                "type": "string",
+                "minLength": 1
+              },
+              "not_contains": {
+                "maxLength": 0
+              },
+              "exists": false,
+              "missing": false,
+              "empty": false,
+              "is": {
+                "maxLength": 0
+              },
+              "count": {
+                "maxLength": 0
+              },
+              "size": {
+                "maxLength": 0
+              },
+              "duration": {
+                "maxLength": 0
+              },
+              "expr": {
+                "maxLength": 0
+              },
+              "on_fail": {
+                "default": "record"
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "type": {
+                "const": "cookie"
+              }
+            },
+            "required": [
+              "type"
+            ]
+          },
+          "then": {
+            "properties": {
+              "selector": {
+                "minLength": 1,
+                "description": "the cookie name"
+              },
+              "in": {
+                "maxItems": 0
+              },
+              "not_in": {
+                "maxItems": 0
+              },
+              "between": {
+                "maxItems": 0
+              },
+              "equals": false,
+              "contains": false,
+              "not_contains": {
+                "maxLength": 0
+              },
+              "matches": {
+                "maxLength": 0
+              },
+              "missing": false,
+              "empty": false,
+              "is": {
+                "maxLength": 0
+              },
+              "count": {
+                "maxLength": 0
+              },
+              "size": {
+                "maxLength": 0
+              },
+              "duration": {
+                "maxLength": 0
+              },
+              "expr": {
+                "maxLength": 0
+              },
+              "on_fail": {
+                "default": "record"
+              }
+            },
+            "required": [
+              "selector"
+            ]
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "type": {
+                "const": "assert"
+              }
+            },
+            "required": [
+              "type"
+            ]
+          },
+          "then": {
+            "properties": {
+              "selector": {
+                "maxLength": 0
+              },
+              "in": {
+                "maxItems": 0
+              },
+              "not_in": {
+                "maxItems": 0
+              },
+              "between": {
+                "maxItems": 0
+              },
+              "equals": false,
+              "contains": false,
+              "not_contains": {
+                "maxLength": 0
+              },
+              "matches": {
+                "maxLength": 0
+              },
+              "exists": false,
+              "missing": false,
+              "empty": false,
+              "is": {
+                "maxLength": 0
+              },
+              "count": {
+                "maxLength": 0
+              },
+              "size": {
+                "maxLength": 0
+              },
+              "duration": {
+                "maxLength": 0
+              },
+              "on_fail": {
+                "default": "record"
+              }
+            }
+          }
+        }
+      ],
       "properties": {
         "name": {
           "type": "string",

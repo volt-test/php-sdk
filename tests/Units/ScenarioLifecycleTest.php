@@ -17,7 +17,7 @@ use VoltTest\VoltTest;
  */
 class ScenarioLifecycleTest extends TestCase
 {
-    private const FIXTURES = __DIR__ . '/files/contract-v0.10.0';
+    private const FIXTURES = __DIR__ . '/files/contract';
 
     protected function tearDown(): void
     {

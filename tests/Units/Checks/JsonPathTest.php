@@ -9,8 +9,9 @@ use VoltTest\Exceptions\ConfigException;
 
 /**
  * JSON paths must follow contract jsonSelectorOK(selector, extract) (definition/selector.go):
- * false for checks, true for extractors. The vectors are TestJSONSelectorGrammar in contract
- * v0.10.0 definition/selector_test.go, with its check and extract columns.
+ * false for checks, true for extractors. The vectors are TestJSONSelectorGrammar in the
+ * contract's definition/selector_test.go, with its check and extract columns (see
+ * files/contract/SOURCE.md).
  */
 class JsonPathTest extends TestCase
 {

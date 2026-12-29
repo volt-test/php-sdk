@@ -10,13 +10,12 @@ use VoltTest\Steps;
 use VoltTest\VoltTest;
 
 /**
- * skipIf(), onlyIf(), repeat(), forEach(), assert() and step groups against the contract schema. The schema is a
- * byte-for-byte copy from contract v0.11.0 (unchanged since v0.10.0, whose folder holds it); a
- * contract bump in the SDK must refresh it.
+ * skipIf(), onlyIf(), repeat(), forEach(), assert() and step groups against the contract schema, a
+ * byte copy (see files/contract/SOURCE.md).
  */
 class ConditionsLoopsSchemaTest extends TestCase
 {
-    private const SCHEMA = __DIR__ . '/files/contract-v0.10.0/schema/test-definition.schema.json';
+    private const SCHEMA = __DIR__ . '/files/contract/schema/test-definition.schema.json';
 
     protected function tearDown(): void
     {

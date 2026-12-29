@@ -212,10 +212,10 @@ The schema is necessary, not sufficient: every definition `Parse` accepts
 as v2 passes the schema, but `Parse` is stricter. It also checks
 durations, URL forms, unique names, parts of the load model, threshold
 expressions and their scopes (the schema only requires a non-empty string),
-and the check rules the schema cannot express: one operator per check and
-only the operators its type takes, selectors, the value kind per type,
-regular expressions, comparisons, `between` order and unique check
-labels. For the HTTP and TLS options it also checks the rules that span
+and the check rules the schema cannot express: one operator per check,
+blank (white-space) selectors, `assert`'s `name` and `expr`, regular
+expressions, comparisons, `between` order and unique check labels. For
+the HTTP and TLS options it also checks the rules that span
 keys or levels (a step's `max_redirects` against the `follow_redirects`
 in effect for it, `client_cert` and `client_key` together), the PEM
 contents of `client_cert`, `client_key` and `ca_cert`, and blank or
@@ -232,6 +232,18 @@ paths, file names and media types, a name used as both a field and a
 file, base64 values and their total size; for response bodies,
 `max_body_size` and the checks and extractors that `discard_body` and
 `response_type` allow.
+
+The schema does not list the operators and units of a comparison
+(`"< 500ms"`) or the threshold metrics. They are in
+[`schema/comparisons.json`](schema/comparisons.json), and
+[`testdata/comparisons.json`](testdata/comparisons.json) has valid and
+invalid examples with the message for each. Both are generated from the
+`thresholds` package; run
+`go test ./definition -run TestComparisons -update` after changing it.
+[`testdata/threshold_forms.json`](testdata/threshold_forms.json) has
+threshold texts with their parts or messages; regenerate it with
+`go test ./definition -run TestThresholdForms -update` and update the
+sha256 its test pins.
 
 ### Error size
 
@@ -410,6 +422,10 @@ optional `name` and `on_fail`.
 | `cookie` | the cookie name | `exists` | |
 | `assert` | none | `expr` (see [Dynamic steps](#dynamic-steps)) | |
 
+The schema publishes this table in `$defs.Check.allOf`: one `if`/`then`
+branch per type gives the operators it refuses, the selector, string-only
+values and the `on_fail` default.
+
 - `in` and `not_in` are lists of status codes; `between` is `[low, high]`,
   both included, with `low <= high`. Codes run from 100 to 599.
 - `matches` is a regular expression in RE2 syntax and must compile.
@@ -578,10 +594,12 @@ check whose `on_fail` is `fail` or `abort`; such a check decides for its
 own step instead. A status check with `on_fail: "record"` does not change
 which responses count as failed requests.
 
-Without `expected_statuses` (or with `[]`) the engine decides. Its
-current rule is that a status from 200 to 499 is a success and any other
-status, such as a 5xx, is a failed request. This may change when the v2
-default is decided.
+When a `"2.0"` definition leaves `expected_statuses` out (or writes
+`[]`), those steps use the default range: a status from 200 to 399 is a
+success and any other status is a failed request. A 404, 419 or 429 is
+therefore a failed request unless `expected_statuses` lists it. The list
+replaces the default range, so it must also name the 2xx and 3xx codes
+you expect.
 
 ### Identity
 
@@ -1495,6 +1513,13 @@ the same way for every reader:
   the path of the value. v1 templates are never scanned for expressions.
 - `${env.NAME}` is not looked for inside an expression; expressions
   cannot read environment variables.
+- `Parse` refuses, in v2, an `${env.NAME}` reference whose name, the text
+  after `env.` up to its first filter `|`, is not letters, digits and `_`,
+  such as `${env.TOKEN:-x}` or `${env.A B}`: "an `${env.*}` reference has
+  an invalid name; names use letters, digits and _", once at the path of
+  each value that holds one. The name is never repeated, since a
+  shell-style default can be a secret. `${env.A|default:"x"}` is a valid
+  name with a filter.
 
 Dynamic steps joined schema_version "2.0" while it is a preview.
 
@@ -1503,7 +1528,8 @@ Dynamic steps joined schema_version "2.0" while it is a preview.
 A definition that `Parse` accepts can still be refused by VoltTest Cloud.
 `definition.CloudProblems(def, nodes)` lists the refusals for a run on
 `nodes` nodes, `definition.MissingEnvProblems(def, have)` the
-`${env.NAME}` references the run supplies no value for, and
+`${env.NAME}` references the run supplies no value for,
+`definition.EnvNames(def)` the names a run may supply, and
 `ClientFileURLProblems`, `FilePaths`, `MissingFileProblems` and
 `UnuploadedFileProblems` cover multipart files, so every reader refuses
 the same things with the same paths and messages:
@@ -1555,6 +1581,41 @@ The file calls are described at the end of this section.
    over `definition.MaxCloudFileParts` parts, once, at that entry.
 4. **Setup and teardown.** Each `run_once` and each `teardown` scenario,
    at that flag.
+5. **Local and private hosts.** `target.base_url`, then `target.url`,
+   then each absolute step `request.url`, when its host is local or
+   private: "must not name a local or private network address
+   (localhost, loopback, private or link-local, including the cloud
+   metadata address) on VoltTest Cloud, where it would reach the load
+   node or its network; use a public address, or run this test
+   headless". The URL is never repeated.
+
+A host is local or private when it is empty (`http://:8080/`, which
+`net/http` dials on the local machine), `localhost` or a name ending in
+`.localhost` (any case, trailing dots ignored), or an IP address in
+127.0.0.0/8, ::1, 0.0.0.0, ::, 10.0.0.0/8, 172.16.0.0/12,
+192.168.0.0/16, fc00::/7, 169.254.0.0/16 (169.254.169.254 included) or
+fe80::/10. IPv4-mapped IPv6 (`[::ffff:10.0.0.1]`), zoned addresses and
+the legacy IPv4 forms (`127.1`, `2130706433`, `0xa9fea9fe`,
+`0177.0.0.1`) count too. The host is read as `net/url` reads it: after
+the last `@` of the userinfo, before any `/`, `?` or `#`, and
+percent-decoded. A relative step URL takes the host of `base_url`, which
+is reported once. A host that holds a `${...}` reference is not read,
+but a reference in the port or the userinfo does not hide a literal
+host: `http://localhost:${env.PORT}/` is refused.
+
+This is a check of what the definition says, not of where the run
+connects. It does not see values set at run time (vars, extracted
+values, data files, `${env.NAME}`), redirects, DNS names that resolve
+to a local or private address, names the load node's hosts file maps to
+one, or ranges outside the list above, such as 100.64.0.0/10. Nor does
+it map non-ASCII characters to ASCII, which `net/http` does before it
+dials: fullwidth, superscript or mathematical digits, fullwidth or
+ideographic dots and letter forms such as `ℓ` all map, so
+`http://１２７.０.０.１/` reaches 127.0.0.1 but is not refused. A
+`${...}` in the userinfo or the port can also move the host once
+rendered: for `http://example.com:${p}/` with `p` set to `80@127.0.0.1`,
+`net/url` reads everything after the last `@` as the host, so the
+request goes to 127.0.0.1.
 
 No current refusal depends on `nodes`; it is kept for callers. A
 scenario's own `load` and `start_at` are not refused here (see [Scenario
@@ -1566,8 +1627,19 @@ value for: "`${env.API_TOKEN}` has no value; supply it in the run's env".
 `have` holds **names**, never values — a reference's name is the text
 after `env.` up to its first filter `|`, and a name whose entry is
 missing or `false` has no value, so a `nil` `have` reports every
-reference. Each distinct reference is reported as written, filters
-included, at each path where it appears: `target.base_url`, each
+reference. A reference with a default needs no value and is not
+reported: a filter written exactly `default:"<text without a double
+quote>"`, anywhere in its chain, the filters split on `|` outside double
+quotes, as the engine reads them. A malformed default (`default:x`,
+`default:"x` cut by the reference's `}`) is not a default, and a
+reference to the same name without a default is still reported, so
+`${env.A|default:"x"}-${env.A}` needs a value for `A`. Each distinct name
+is reported as `${env.NAME}`, without its filters (a filter argument such
+as a `default` value is never repeated), at each path where it appears.
+`Parse` refuses a name that is not letters, digits and `_`; a
+hand-built definition holding one is reported as "an `${env.*}` reference
+has an invalid name; names use letters, digits and _", default or not,
+without the name. Paths are visited in this order: `target.base_url`, each
 test-level `cookies` value and then each `vars` value (each by sorted
 name), then for each scenario its `cookies` and `vars` values, and for
 each of its steps the request `url`, `body`, every string value in
@@ -1581,6 +1653,15 @@ cannot read environment variables (see [Templates](#templates)). Keys in
 `body_json`, names in `fields`, cookie and variable names, and the
 `skip_if`, `only_if`, `checks` and `extract` of a step, which are
 literal, are not scanned.
+
+`definition.EnvNames(def)` lists every distinct `${env.NAME}` name of a
+v2 definition, from the same values in the same order, by first
+appearance, as `EnvName{Name, Optional}`. `Optional` is true only when
+every reference to the name, anywhere in the definition, has a default,
+so a run can leave it out; the other names are the ones
+`MissingEnvProblems` reports when the run has no value for them. It
+returns nil for v1 and for a definition with no reference, and never
+holds a default or a value.
 
 A multipart file given by `path` is **not** refused. The file is uploaded
 to VoltTest before the run, and the dispatching backend **sets every**
@@ -1624,6 +1705,232 @@ to about 128 bytes. Both return nil for a v1 definition. The list is not
 capped; `ValidationError.Error` shows the first 100. Thresholds are not
 part of it: whether a metric is measured depends on the engine release
 that runs the test.
+
+## Upgrading a v1 definition
+
+`definition.UpgradeV1` turns a v1 definition into a `"2.0"` definition
+that runs the way VoltTest Cloud ran the v1 one. Where a 2.0 default
+differs from v1, the v1 behaviour is written explicitly when 2.0 can
+express it; otherwise a note says what changes. Every key left out is
+noted (past 1000 of them, one `omitted_keys` note stands for the rest),
+so nothing is dropped silently.
+
+```go
+up, err := definition.UpgradeV1(data, definition.UpgradeOptions{
+	Name:         "Checkout (2.0)",        // replaces name when not blank
+	Thresholds:   []string{"p95 < 500ms"}, // appended as written
+	RegionConfig: regions,                 // replaces region_config when non-nil
+})
+// up.Definition: the "2.0" text, 2-space indented with expected_statuses
+// on one line, without HTML escaping or a trailing newline. up.Notes: what
+// changed. up.Problems: what Parse (and JSONSelectorProblems) refuse in
+// the text, plus what 2.0 cannot carry; empty means the text parses.
+```
+
+`UpgradeV1` returns `ErrNotV1` for a definition that declares another
+`schema_version`, `Parse`'s error when `Parse` refuses the input, and a
+`*ValidationError` (paths only) when a field the cloud engine reads
+(`scenarios[].steps[].request.headers`,
+`scenarios[].data_config.data_download_url`) has the wrong JSON type.
+Everything else comes back as notes or problems. The same input and
+options give the same bytes.
+
+The rules:
+
+- **Version and name.** `schema_version` becomes `"2.0"`; `name` and
+  `description` are kept.
+- **Constant load.** `virtual_users` is kept. `duration` and `ramp_up` are
+  kept when they are positive Go durations; v1 read anything else as 0, so
+  they are left out (without `duration` each virtual user runs once, as in
+  v1). With a `duration`, `stop_grace: "0s"` is added: v1 stopped every
+  virtual user when the duration ended.
+- **Staged load.** `stages` are kept, with `initial_virtual_users: 0`,
+  `ramp_down_grace: "0s"` and `stop_grace: "0s"` added. `virtual_users`,
+  `duration` and `ramp_up` next to `stages` changed nothing in v1 and are
+  left out. Stages whose targets are all 0 are not rewritten.
+- **Think time.** A scenario's or step's `think_time` is kept when it is a
+  positive Go duration and left out otherwise: v1 read `"1s-3s"` as 0,
+  while 2.0 reads it as a range.
+- **HTTP.** A positive `http_timeout` and `http_debug` are kept. An `http`
+  object is added with `follow_redirects: false` (v1 never followed a
+  redirect) and `connect_timeout` and `tls_handshake_timeout` set to the
+  request timeout (`http_timeout`, else `"30s"`), which alone bounded them
+  in v1.
+- **Success statuses.** `expected_statuses` lists every code from 200 to
+  499, which v1 counted as successful; without it 2.0 counts 200-399.
+- **Target.** `target.url` is kept; `target.idle_timeout`, which VoltTest
+  Cloud ignored in v1, is left out. A definition without `target.url` is
+  upgraded with a note: VoltTest Cloud refused it in v1, so it never ran,
+  while 2.0 runs it against the absolute URLs of its steps.
+- **v1-only keys.** `weights`, `report_type`, `cloud`, `api_key`,
+  `cloud_timeout`, `existing_test_id` and `skip_lookup` are left out. The
+  API key is never read into the output or a note.
+- **Scenarios.** `name`, `description` and `weight` are kept.
+  `auto_handle_cookies` is written: `true` stays, absent or `false`
+  becomes `false` (v1's default).
+- **Data.** A `data_config` without a source (`data_source`,
+  `data_content` or `data_download_url`) loaded nothing in v1 and is left
+  out, like the empty one SDK 1.x sends on every scenario. Otherwise
+  `data_source`, `data_content`, `data_format`, `has_header` and `mode`
+  are kept and `data_download_url` is left out (the backend sets it when
+  a run starts). An empty `mode` becomes `"sequential"`, with a note: v1
+  then read the first row on every iteration, which 2.0 cannot express. An
+  empty `data_format` stays empty, since v1 refused it, and `Parse`
+  reports it.
+- **Requests.** `method`, `url` and `body` are kept. `header` and
+  `headers` are merged into `headers` the way the backend merges them for
+  a v1 run: `headers` wins a clash, and of keys that differ only in case
+  the `headers` one is kept. A `Host` header is left out (v1 sent the
+  URL's host), and so is a request `timeout`, which v1 ignored.
+- **Validators.** Each `validate` entry becomes a check named after it.
+  `status_code` becomes `{"type": "status", "in": [N]}`. `json` becomes a
+  `json` check with `equals` (the expected value exactly as written, so a
+  19-digit number keeps its digits) or `is: "null"`, and `header` a
+  `header` check with `equals`; both get `on_fail: "fail"`, since a failed
+  v1 validator failed the request. A name used twice in a step gets a
+  ` (2)` suffix. An unknown validator type, a `status_code` without a
+  number, a `header` without a string and a `json` expecting an object or
+  array are problems at the validator, and no check is written.
+- **Extractors.** Each extractor gets `required: true` and
+  `on_fail: "fail"`: a v1 miss failed the request. A `json` selector with
+  `[*]` is kept with a note: v1 read `[*]` as part of a key name, so the
+  extractor always missed, while 2.0 reads it as a wildcard. So is one
+  that starts with `$[`: v1 read `$[N]` as a key name and could not read
+  an array document, while 2.0 indexes the document.
+- **Thresholds and regions.** `UpgradeOptions.Thresholds` become the
+  test's thresholds; v1 thresholds, which v1 ignored, are left out.
+  `UpgradeOptions.RegionConfig` replaces `region_config` when it is
+  non-nil.
+- **Problems.** What `Parse` and `JSONSelectorProblems` refuse in the
+  text, such as a relative URL, is reported, not fixed.
+
+Notes have a `path` (in the v1 text for converted and dropped values, or
+where an absent one would be; in the 2.0 text for added ones; `""` for
+the whole definition), a `kind` (`converted`, `dropped` or
+`added`), a stable `code` and a `message` that never carries a value from
+the definition. They come in document order, then by code.
+
+| Code | Kind | Meaning |
+|---|---|---|
+| `unknown_key` | dropped | a key v1 ignored |
+| `no_effect` | dropped | a value that changed nothing in a v1 cloud run, a v2-only key included |
+| `wrong_type` | dropped | a loose value of the wrong JSON type, which v1 read as absent |
+| `duration_unread` | converted | a duration or think_time v1 read as 0, left out |
+| `stop_grace` | added | `stop_grace: "0s"` |
+| `initial_virtual_users` | added | `initial_virtual_users: 0` |
+| `ramp_down_grace` | added | `ramp_down_grace: "0s"` |
+| `v1_http` | added | the `http` object |
+| `expected_statuses` | added | `expected_statuses` 200-499 |
+| `cookies_off` | added | `auto_handle_cookies: false` where it was absent |
+| `cookie_jar` | converted | kept cookies follow domain, path, expiry and Secure rules in 2.0; v1 sent every kept cookie |
+| `data_defaults` | added | `mode: "sequential"` where it was empty |
+| `data_format_json` | converted | v1 cloud runs refused json data; 2.0 reads it |
+| `header_merged` | converted | `header` and `headers` merged |
+| `header_clash` | dropped | a header that differs from a kept one only in case |
+| `header_first_value` | converted | only a header's first value kept |
+| `host_header` | dropped | a `Host` header, which v1 never sent |
+| `validate_to_check` | converted | a validator became a check; v1 stopped at a step's first failed validator, 2.0 evaluates every check |
+| `json_null_expected` | converted | an expected null became `is: "null"` |
+| `json_equals_strict` | converted | v1 also matched `"42"` against 42, `"true"` against true and numbers only to float64 precision |
+| `name_deduped` | converted | a check renamed with a ` (N)` suffix |
+| `status_code_integer` | converted | an expected status with a fraction, cut as v1 cut it |
+| `status_outside_success` | converted | v1 failed a response outside 200-499 even when its validator passed; the 2.0 check passes it |
+| `extract_required` | converted | an extractor made required |
+| `extract_json_values` | converted | v1 wrote json values through float64 and took null as text; 2.0 writes the JSON value and misses on null |
+| `body_cap` | converted | 2.0 keeps 1 MiB of a body for checks and extractors; v1 read whole bodies |
+| `template_refs` | converted | v1 replaced an unset `${name}` with nothing and had no built-ins |
+| `target_url_missing` | converted | no `target.url`: v1 cloud runs refused the test, 2.0 runs it with the steps' absolute URLs |
+| `json_wildcard` | converted | a `json` extractor selector with `[*]`, which v1 read as part of a key and always missed; 2.0 reads it as a wildcard |
+| `json_root_index` | converted | a `json` extractor selector starting with `$[`, which v1 read as a key and always missed; 2.0 indexes a document that is an array |
+| `omitted_keys` | dropped | more than 1000 keys left out; the notes name the first 1000 |
+
+Some 2.0 differences change only what a run reports, not a request or
+whether it succeeds, so nothing is written for them: request phase
+timings, iteration counts and durations, transport error names and the
+HTTP version counts, when a virtual user counts as active, that a request
+cut by the end of the run is not counted, and that a request that cannot
+be built is untimed.
+
+This v1 definition:
+
+```json
+{
+  "name": "Checkout",
+  "virtual_users": 10,
+  "duration": "1m",
+  "target": {"url": "https://shop.example.com", "idle_timeout": "30s"},
+  "scenarios": [
+    {
+      "name": "Buy",
+      "steps": [
+        {
+          "name": "Login",
+          "request": {
+            "method": "POST",
+            "url": "https://shop.example.com/api/login",
+            "body": "{\"email\":\"user@example.com\"}",
+            "header": {"Content-Type": "application/json"}
+          },
+          "validate": [{"name": "logged in", "type": "status_code", "expected": 200}],
+          "extract": [{"variable_name": "token", "selector": "data.token", "type": "json"}]
+        }
+      ]
+    }
+  ]
+}
+```
+
+upgrades to (the text writes `expected_statuses` on one line, as here):
+
+```json
+{
+  "schema_version": "2.0",
+  "name": "Checkout",
+  "virtual_users": 10,
+  "duration": "1m",
+  "stop_grace": "0s",
+  "target": {"url": "https://shop.example.com"},
+  "scenarios": [
+    {
+      "name": "Buy",
+      "auto_handle_cookies": false,
+      "steps": [
+        {
+          "name": "Login",
+          "request": {
+            "method": "POST",
+            "url": "https://shop.example.com/api/login",
+            "body": "{\"email\":\"user@example.com\"}",
+            "headers": {"Content-Type": "application/json"}
+          },
+          "extract": [
+            {"variable_name": "token", "selector": "data.token", "type": "json", "required": true, "on_fail": "fail"}
+          ],
+          "checks": [{"name": "logged in", "type": "status", "in": [200]}]
+        }
+      ]
+    }
+  ],
+  "expected_statuses": [200, 201, 202, 203, 204, 205, 206, 207, 208, 209, 210, 211, 212, 213, 214, 215, 216, 217, 218, 219, 220, 221, 222, 223, 224, 225, 226, 227, 228, 229, 230, 231, 232, 233, 234, 235, 236, 237, 238, 239, 240, 241, 242, 243, 244, 245, 246, 247, 248, 249, 250, 251, 252, 253, 254, 255, 256, 257, 258, 259, 260, 261, 262, 263, 264, 265, 266, 267, 268, 269, 270, 271, 272, 273, 274, 275, 276, 277, 278, 279, 280, 281, 282, 283, 284, 285, 286, 287, 288, 289, 290, 291, 292, 293, 294, 295, 296, 297, 298, 299, 300, 301, 302, 303, 304, 305, 306, 307, 308, 309, 310, 311, 312, 313, 314, 315, 316, 317, 318, 319, 320, 321, 322, 323, 324, 325, 326, 327, 328, 329, 330, 331, 332, 333, 334, 335, 336, 337, 338, 339, 340, 341, 342, 343, 344, 345, 346, 347, 348, 349, 350, 351, 352, 353, 354, 355, 356, 357, 358, 359, 360, 361, 362, 363, 364, 365, 366, 367, 368, 369, 370, 371, 372, 373, 374, 375, 376, 377, 378, 379, 380, 381, 382, 383, 384, 385, 386, 387, 388, 389, 390, 391, 392, 393, 394, 395, 396, 397, 398, 399, 400, 401, 402, 403, 404, 405, 406, 407, 408, 409, 410, 411, 412, 413, 414, 415, 416, 417, 418, 419, 420, 421, 422, 423, 424, 425, 426, 427, 428, 429, 430, 431, 432, 433, 434, 435, 436, 437, 438, 439, 440, 441, 442, 443, 444, 445, 446, 447, 448, 449, 450, 451, 452, 453, 454, 455, 456, 457, 458, 459, 460, 461, 462, 463, 464, 465, 466, 467, 468, 469, 470, 471, 472, 473, 474, 475, 476, 477, 478, 479, 480, 481, 482, 483, 484, 485, 486, 487, 488, 489, 490, 491, 492, 493, 494, 495, 496, 497, 498, 499],
+  "http": {"follow_redirects": false, "connect_timeout": "30s", "tls_handshake_timeout": "30s"}
+}
+```
+
+with these notes (shown without their messages):
+
+```json
+[
+  {"path": "stop_grace", "kind": "added", "code": "stop_grace"},
+  {"path": "http", "kind": "added", "code": "v1_http"},
+  {"path": "expected_statuses", "kind": "added", "code": "expected_statuses"},
+  {"path": "target.idle_timeout", "kind": "dropped", "code": "no_effect"},
+  {"path": "scenarios[0].auto_handle_cookies", "kind": "added", "code": "cookies_off"},
+  {"path": "scenarios[0].steps[0].extract[0]", "kind": "converted", "code": "extract_json_values"},
+  {"path": "scenarios[0].steps[0].extract[0]", "kind": "converted", "code": "extract_required"},
+  {"path": "scenarios[0].steps[0].validate[0]", "kind": "converted", "code": "validate_to_check"},
+  {"path": "", "kind": "converted", "code": "body_cap"}
+]
+```
 
 ## Engine output
 

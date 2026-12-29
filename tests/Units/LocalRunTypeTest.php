@@ -13,8 +13,8 @@ use VoltTest\VoltTest;
  */
 class LocalRunTypeTest extends TestCase
 {
-    // samples/ from volt-test/contract v0.10.0, unchanged.
-    private const SAMPLE = __DIR__ . '/files/contract-v0.10.0/samples/passed/result.json';
+    // samples/ from the contract, unchanged; see files/contract/SOURCE.md.
+    private const SAMPLE = __DIR__ . '/files/contract/samples/passed/result.json';
 
     protected function tearDown(): void
     {

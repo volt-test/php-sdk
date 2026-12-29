@@ -9,17 +9,17 @@ use VoltTest\OnFail;
 use VoltTest\Step;
 
 /**
- * The SDK's check types and operators against contract v0.10.0. The files are byte-for-byte
- * copies from that tag: schema/test-definition.schema.json, and checks.json and dynamic_steps.json,
- * which has the assert check, from testdata/v2/valid. A contract bump in the SDK must refresh them.
+ * The SDK's check types and operators against the contract. The files are byte copies (see
+ * files/contract/SOURCE.md): the definition schema, checks.json, and dynamic_steps.json, which has
+ * the assert check.
  */
 class CheckSchemaTest extends TestCase
 {
-    private const SCHEMA = __DIR__ . '/files/contract-v0.10.0/schema/test-definition.schema.json';
+    private const SCHEMA = __DIR__ . '/files/contract/schema/test-definition.schema.json';
 
     private const FIXTURES = [
-        __DIR__ . '/files/contract-v0.10.0/checks.json',
-        __DIR__ . '/files/contract-v0.10.0/dynamic_steps.json',
+        __DIR__ . '/files/contract/checks.json',
+        __DIR__ . '/files/contract/dynamic_steps.json',
     ];
 
     private const CHECK = ['$defs', 'Check', 'properties'];

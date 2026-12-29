@@ -20,6 +20,8 @@ class FromJsonScenarioLoadTest extends TestCase
 
     private const SETUP = '{"name":"Setup","run_once":true,' . self::STEPS . '}';
 
+    private const CLEANUP = '{"name":"Cleanup","teardown":true,' . self::STEPS . '}';
+
     protected function tearDown(): void
     {
         ErrorHandler::unregister();
@@ -30,7 +32,7 @@ class FromJsonScenarioLoadTest extends TestCase
 
     public function testAnOwnLoadOnlyDefinitionIsReadAndWrittenWithoutFlatLoadKeys(): void
     {
-        $json = $this->definition('', self::SETUP . ',' . self::POOL);
+        $json = $this->definition('', self::SETUP . ',' . self::POOL . ',' . self::CLEANUP);
 
         $definition = VoltTest::fromJson($json)->toArray();
 
@@ -288,6 +290,11 @@ class FromJsonScenarioLoadTest extends TestCase
             'case-variant key' => ['{"Type":"rate","rate":1,"duration":"1m","preallocated_virtual_users":1}', "fromJson() does not support the scenarios[0].load key 'Type'; " . $takes],
             'the first unsupported key in document order' => ['{"zz_first":1,"type":"zz-sentinel","zz_second":1}', "fromJson() does not support the scenarios[0].load key 'zz_first'; " . $takes],
             'constant with rate' => ['{' . $constant . ',"rate":424242}', 'scenarios[0].load.rate does not apply to type constant'],
+            'constant with time_unit' => ['{' . $constant . ',"time_unit":"1m"}', 'scenarios[0].load.time_unit does not apply to type constant'],
+            'constant with stages' => ['{' . $constant . ',"stages":[{"duration":"1m","target":1}]}', 'scenarios[0].load.stages does not apply to type constant'],
+            'constant with preallocated_virtual_users' => ['{' . $constant . ',"preallocated_virtual_users":424242}', 'scenarios[0].load.preallocated_virtual_users does not apply to type constant'],
+            'constant with max_virtual_users' => ['{' . $constant . ',"max_virtual_users":424242}', 'scenarios[0].load.max_virtual_users does not apply to type constant'],
+            'constant with ramp_down_grace' => ['{' . $constant . ',"ramp_down_grace":"0s"}', 'scenarios[0].load.ramp_down_grace does not apply to type constant'],
             'stages with duration' => ['{' . $stages . ',"duration":"1m"}', 'scenarios[0].load.duration does not apply to type stages'],
             'rate with virtual_users' => ['{' . $rate . ',"virtual_users":424242}', 'scenarios[0].load.virtual_users does not apply to type rate'],
             'ramping_rate with initial_virtual_users 0' => ['{' . $ramping . ',"initial_virtual_users":0}', 'scenarios[0].load.initial_virtual_users does not apply to type ramping_rate'],

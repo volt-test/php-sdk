@@ -8,12 +8,11 @@ use VoltTest\Step;
 
 /**
  * runOnce(), teardown() and oncePerVu() against the contract schema: each adds exactly one key,
- * which the schema declares as a boolean. The schema is a byte-for-byte copy from contract v0.11.0
- * (unchanged since v0.10.0, whose folder holds it); a contract bump in the SDK must refresh it.
+ * which the schema declares as a boolean. The schema is a byte copy (see files/contract/SOURCE.md).
  */
 class LifecycleSchemaTest extends TestCase
 {
-    private const SCHEMA = __DIR__ . '/files/contract-v0.10.0/schema/test-definition.schema.json';
+    private const SCHEMA = __DIR__ . '/files/contract/schema/test-definition.schema.json';
 
     public function testRunOnceAddsTheSchemasRunOnceKey(): void
     {

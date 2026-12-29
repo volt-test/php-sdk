@@ -16,8 +16,8 @@ use VoltTest\Result\Summary;
  */
 class ResultMetricsTest extends TestCase
 {
-    // samples/ from volt-test/contract v0.10.0, unchanged; see SOURCE.md there.
-    private const SAMPLES = __DIR__ . '/../files/contract-v0.10.0/samples';
+    // samples/ from the contract, unchanged; see files/contract/SOURCE.md.
+    private const SAMPLES = __DIR__ . '/../files/contract/samples';
 
     protected function setUp(): void
     {
@@ -40,7 +40,7 @@ class ResultMetricsTest extends TestCase
 
         $this->assertSame(['aborted', 'passed', 'stopped', 'threshold-failed'], $names);
         $this->assertSame(array_keys(self::samples()), ['passed', 'threshold-failed', 'aborted', 'stopped']);
-        $this->assertFileExists(self::SAMPLES . '/SOURCE.md');
+        $this->assertFileExists(self::SAMPLES . '/../SOURCE.md');
     }
 
     public function testThresholdFailedSummary(): void

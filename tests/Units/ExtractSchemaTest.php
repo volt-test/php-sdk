@@ -12,18 +12,18 @@ use VoltTest\Pick;
 use VoltTest\Step;
 
 /**
- * The SDK's extractors against contract v0.10.0. Both files are byte-for-byte copies from that
- * tag: schema/test-definition.schema.json and testdata/v2/valid/checks.json. A contract bump in
- * the SDK must refresh them.
+ * The SDK's extractors against the contract. Both files are byte copies (see
+ * files/contract/SOURCE.md): the definition schema and checks.json.
  *
- * The SDK has no JSON Schema library, so validate() below reads $defs.Extract itself. It knows
- * only the keywords that node uses and fails on any other one.
+ * ContractSchemaTest checks whole definitions with a JSON Schema library. validate() below reads
+ * $defs.Extract alone, so an error says where and what, such as "extract.selector: does not match
+ * \S", and it fails on a keyword it doesn't know, so a rule added to the schema is not skipped.
  */
 class ExtractSchemaTest extends TestCase
 {
-    private const SCHEMA = __DIR__ . '/files/contract-v0.10.0/schema/test-definition.schema.json';
+    private const SCHEMA = __DIR__ . '/files/contract/schema/test-definition.schema.json';
 
-    private const FIXTURE = __DIR__ . '/files/contract-v0.10.0/checks.json';
+    private const FIXTURE = __DIR__ . '/files/contract/checks.json';
 
     private const EXTRACT = ['$defs', 'Extract'];
 

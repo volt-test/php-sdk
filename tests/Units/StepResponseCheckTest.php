@@ -610,6 +610,10 @@ class StepResponseCheckTest extends TestCase
                 static fn (Step $s) => $s->checkBodySize(below: '1.0005kb'),
                 'checkBodySize() below: must be a whole number of bytes, got "1.0005kb"',
             ],
+            'mb fraction of a byte' => [
+                static fn (Step $s) => $s->checkBodySize(below: '1.0000001mb'),
+                'checkBodySize() below: must be a whole number of bytes, got "1.0000001mb"',
+            ],
             // Durations.
             'hours' => [static fn (Step $s) => $s->checkResponseTime(below: '1h'), $time . '"1h"; write hours as minutes, such as "60m"'],
             'go form' => [static fn (Step $s) => $s->checkResponseTime(below: '1m30s'), $time . '"1m30s"; write one number and one unit, such as "90s"'],

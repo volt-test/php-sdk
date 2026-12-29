@@ -1,0 +1,41 @@
+{
+  "schema_version": "2.0",
+  "name": "Public hosts that look local or private, allowed on VoltTest Cloud",
+  "virtual_users": 1,
+  "duration": "30s",
+  "target": {
+    "url": "https://notlocalhost.test",
+    "base_url": "https://localhost.example.com"
+  },
+  "scenarios": [
+    {
+      "name": "Names",
+      "steps": [
+        {"name": "Relative", "request": {"method": "GET", "url": "/a"}},
+        {"name": "Fragment", "request": {"method": "GET", "url": "http://example.com#@localhost/"}},
+        {"name": "Userinfo", "request": {"method": "GET", "url": "http://localhost:80@example.com/"}},
+        {"name": "Dotted", "request": {"method": "GET", "url": "https://169.254.169.254.example.com/"}}
+      ]
+    },
+    {
+      "name": "Neighbours",
+      "steps": [
+        {"name": "Below 10", "request": {"method": "GET", "url": "http://9.255.255.255/"}},
+        {"name": "Above 10", "request": {"method": "GET", "url": "http://11.0.0.0/"}},
+        {"name": "Below 127", "request": {"method": "GET", "url": "http://126.255.255.255/"}},
+        {"name": "Above 127", "request": {"method": "GET", "url": "http://128.0.0.0/"}},
+        {"name": "Below 169.254", "request": {"method": "GET", "url": "http://169.253.255.255/"}},
+        {"name": "Above 169.254", "request": {"method": "GET", "url": "http://169.255.0.0/"}},
+        {"name": "Below 172.16", "request": {"method": "GET", "url": "http://172.15.255.255/"}},
+        {"name": "Above 172.31", "request": {"method": "GET", "url": "http://172.32.0.0/"}},
+        {"name": "Below 192.168", "request": {"method": "GET", "url": "http://192.167.255.255/"}},
+        {"name": "Above 192.168", "request": {"method": "GET", "url": "http://192.169.0.0/"}},
+        {"name": "Above ::1", "request": {"method": "GET", "url": "http://[::2]/"}},
+        {"name": "Documentation", "request": {"method": "GET", "url": "http://[2001:db8::1]/"}},
+        {"name": "Below fc00::/7", "request": {"method": "GET", "url": "http://[fbff:ffff:ffff:ffff:ffff:ffff:ffff:ffff]/"}},
+        {"name": "Above fc00::/7", "request": {"method": "GET", "url": "http://[fe00::]/"}},
+        {"name": "Below fe80::/10", "request": {"method": "GET", "url": "http://[fe7f:ffff:ffff:ffff:ffff:ffff:ffff:ffff]/"}}
+      ]
+    }
+  ]
+}

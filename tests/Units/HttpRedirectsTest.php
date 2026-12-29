@@ -172,7 +172,8 @@ class HttpRedirectsTest extends TestCase
 
     public function testStepFollowRedirectsWithMaxEmitsBoth(): void
     {
-        $this->assertSame(['follow_redirects' => true, 'max_redirects' => 3], self::added(self::step()->followRedirects(true, max: 3)));
+        // 1 is the smallest max.
+        $this->assertSame(['follow_redirects' => true, 'max_redirects' => 1], self::added(self::step()->followRedirects(true, max: 1)));
     }
 
     public function testStepRedirectKeysComeAfterThresholdsAndBeforeOncePerVu(): void
