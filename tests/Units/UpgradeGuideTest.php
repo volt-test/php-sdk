@@ -677,6 +677,7 @@ class UpgradeGuideTest extends TestCase
             'stop grace' => ['### Start and end of a test', 'up to 30 seconds'],
             'limit on cut-off iterations' => ['### Start and end of a test', '`interrupted_iterations < 1`'],
             'bytes kept of a response' => ['### Headers and large responses', '1 MiB'],
+            'PHP warnings' => ['### PHP warnings no longer stop the script', 'PHP prints the warning and goes on'],
             'times are objects' => [self::SECTION, '`toMilliseconds()`'],
             'a Failed test does not throw' => [self::SECTION, '`passed()` false'],
         ];

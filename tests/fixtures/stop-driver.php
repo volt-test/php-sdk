@@ -23,8 +23,9 @@
 //   cloud:             "dispatch" or "wait": calls that instead of run(), on the fake engine, with
 //   kill_after:        and forward_after: that call's stop rule, in seconds; the other call's rule
 //                      kills after 60 s, so a mix-up shows
-//   through_volttest:  makes that call through VoltTest::cloud() and its own stop rules instead;
-//                      for "wait", dispatch() first reads receipt.json from an engine without fake
+//   through_volttest:  makes that call through VoltTest::cloud() and its own stop rules instead,
+//                      in an app whose shutdown function throws after a fatal error; for "wait",
+//                      dispatch() first reads receipt.json from an engine without fake
 //   exit_on:           a signal number whose handler calls exit(7), as a job timeout does
 //   fatal_on:          a signal number whose handler runs out of memory: a fatal error
 // Each signal the SDK sends is reported as [signal, unix time].
@@ -212,6 +213,11 @@ try {
         $env = ['VOLTTEST_API_KEY' => 'vt_driver'];
         if (($config['through_volttest'] ?? false) === true) {
             $test = VoltTest::create('Stop driver');
+            register_shutdown_function(static function (): void {
+                if ((error_get_last()['type'] ?? 0) === E_ERROR) {
+                    throw new \RuntimeException('app shutdown');
+                }
+            });
             $test->scenario('S')->step('a')->get('http://127.0.0.1:9/');
             // The engine run() and cloud() start is the fake one.
             (fn () => $this->processManager = $manager)->call($test);

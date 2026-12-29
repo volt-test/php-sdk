@@ -2,6 +2,11 @@
 
 namespace VoltTest\Exceptions;
 
+/**
+ * Turns PHP warnings into exceptions. The SDK doesn't use it.
+ *
+ * @internal
+ */
 class ErrorHandler
 {
     private static bool $registered = false;

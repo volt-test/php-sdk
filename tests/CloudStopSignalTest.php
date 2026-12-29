@@ -196,8 +196,8 @@ class CloudStopSignalTest extends TestCase
 
     /**
      * exit() and a fatal error skip finally blocks. After exit() the Process destructor would kill
-     * the engine at once; after a fatal error nothing would stop it. Through VoltTest::cloud(),
-     * whose ErrorHandler throws in its own shutdown function after a fatal error.
+     * the engine at once; after a fatal error nothing would stop it. The app has a shutdown function
+     * of its own, which throws after a fatal error and so skips every one registered after it.
      */
     #[DataProvider('shutdowns')]
     public function testShutdownStillLetsTheEngineEnd(string $call, string $how, int $exitCode): void

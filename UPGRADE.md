@@ -291,6 +291,10 @@ When no step has set `${name}` in this iteration, 2.0 sends the text `${name}` a
 - `header('Host', 'shop.example.com')` is now sent; 1.x ignored it.
 - Checks and extractors read the first 1 MiB of a response, about one million bytes. For a larger one, use `$test->http(maxBodySize: '5MB')`.
 
+### PHP warnings no longer stop the script
+
+The SDK no longer changes PHP's error handling. In 1.x a PHP warning after `new VoltTest()`, such as a missing file in `file_get_contents()`, stopped the script. In 2.0 PHP prints the warning and goes on. So when `order.json` is missing, `->json(file_get_contents('order.json'))` now sends an empty body, unless your PHP file has `strict_types=1`.
+
 ### The engine
 
 The engine is the program that sends the requests. 1.x installed it in `new VoltTest()`. 2.0 looks for it at the first `run()`, in this order:

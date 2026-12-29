@@ -11,7 +11,6 @@ use VoltTest\Cloud\ShutdownStop;
 use VoltTest\Exceptions\ConfigException;
 use VoltTest\Exceptions\EngineException;
 use VoltTest\Exceptions\EngineInstallException;
-use VoltTest\Exceptions\ErrorHandler;
 use VoltTest\Exceptions\RunStoppedException;
 use VoltTest\Exceptions\UnsupportedByEngineException;
 use VoltTest\Exceptions\VoltTestException;
@@ -67,9 +66,8 @@ class VoltTest
 
     private function __construct(string $name, string $description, bool $addErrorLimit = true)
     {
-        // First: ErrorHandler's shutdown function throws after a fatal error, which skips later ones.
+        // Here, not in cloud(): an app's shutdown function that throws or exits skips every later one.
         ShutdownStop::register();
-        ErrorHandler::register();
         $this->config = new Configuration($name, $description, $addErrorLimit);
     }
 

@@ -173,6 +173,7 @@ final class Engine
 
     private static function isExecutableFile(string $path, bool $windows): bool
     {
-        return is_file($path) && ($windows || is_executable($path));
+        // Silenced: both warn about a folder that open_basedir hides.
+        return @is_file($path) && ($windows || @is_executable($path));
     }
 }

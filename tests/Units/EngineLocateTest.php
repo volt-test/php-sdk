@@ -4,6 +4,7 @@ namespace Tests\Units;
 
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\Attributes\Group;
+use PHPUnit\Framework\Attributes\RunInSeparateProcess;
 use PHPUnit\Framework\TestCase;
 use Tests\Support\EngineLookupEnvironment;
 use Tests\Support\TestableProcessManager;
@@ -278,6 +279,19 @@ class EngineLocateTest extends TestCase
         $this->setPath($this->dir('first'), $this->dir('second'));
 
         $this->assertSame([$second, 'PATH'], Engine::locate()->resolve());
+    }
+
+    // Alone: open_basedir can't be widened again.
+    #[RunInSeparateProcess]
+    public function testAPathFolderThatPhpMayNotReadIsSkipped(): void
+    {
+        $engine = $this->fakeEngine($this->dir('path'));
+        $temp = dirname($this->tempRoot);
+        $this->setPath(dirname($temp), $this->dir('path'));
+        $this->assertNotFalse(ini_set('open_basedir', implode(PATH_SEPARATOR, [dirname(__DIR__, 2), sys_get_temp_dir(), $temp])));
+
+        // A PHP warning about the first folder would fail the suite.
+        $this->assertSame([$engine, 'PATH'], Engine::locate()->resolve());
     }
 
     #[Group('engine-smoke')]

@@ -33,7 +33,6 @@ class EngineNewVisitorSmokeTest extends TestCase
     protected function setUp(): void
     {
         parent::setUp();
-        ErrorHandler::register();
 
         $this->server = new RawServer();
         $this->server->start();

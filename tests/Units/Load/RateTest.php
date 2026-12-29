@@ -12,13 +12,6 @@ use VoltTest\Load\Rate;
 
 class RateTest extends TestCase
 {
-    protected function setUp(): void
-    {
-        parent::setUp();
-        // Turns a PHP 8.5 float-to-int warning into a failure.
-        ErrorHandler::register();
-    }
-
     protected function tearDown(): void
     {
         ErrorHandler::unregister();
