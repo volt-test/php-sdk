@@ -1,0 +1,336 @@
+{
+    "wrong status": {
+        "engine": [
+            "Running run_once scenario \"Login\"",
+            "run_once scenario \"Login\" failed: step \"Sign in\": GET http://bob:PW9a@127.0.0.1:18801/500?token=TOK9: http_500; the load did not start",
+            "Engine error: test failed (engine status FAILED)",
+            "  run_once scenario \"Login\" failed: step \"Sign in\": GET http://bob:PW9a@127.0.0.1:18801/500?token=TOK9: http_500"
+        ],
+        "shown": [
+            "Running run_once scenario \"Login\"",
+            "run_once scenario \"Login\" failed: step \"Sign in\": GET http://127.0.0.1:18801/500?...: http_500; the load did not start",
+            "Engine error: test failed (engine status FAILED)",
+            "run_once scenario \"Login\" failed: step \"Sign in\": GET http://127.0.0.1:18801/500?...: http_500"
+        ]
+    },
+    "a path behind the target": {
+        "engine": [
+            "Running run_once scenario \"Login\"",
+            "run_once scenario \"Login\" failed: step \"Sign in\": GET http://bob:PW9a@127.0.0.1:18801/500?token=TOK9: http_500; the load did not start",
+            "Engine error: test failed (engine status FAILED)",
+            "  run_once scenario \"Login\" failed: step \"Sign in\": GET http://bob:PW9a@127.0.0.1:18801/500?token=TOK9: http_500"
+        ],
+        "shown": [
+            "Running run_once scenario \"Login\"",
+            "run_once scenario \"Login\" failed: step \"Sign in\": GET http://127.0.0.1:18801/500?...: http_500; the load did not start",
+            "Engine error: test failed (engine status FAILED)",
+            "run_once scenario \"Login\" failed: step \"Sign in\": GET http://127.0.0.1:18801/500?...: http_500"
+        ]
+    },
+    "a failed check": {
+        "engine": [
+            "Running run_once scenario \"Login\"",
+            "run_once scenario \"Login\" failed: step \"Sign in\": GET http://bob:PW9a@127.0.0.1:18801/500?token=TOK9: http_500: check failed: status in [200,201]; the load did not start",
+            "Engine error: test failed (engine status FAILED)",
+            "  run_once scenario \"Login\" failed: step \"Sign in\": GET http://bob:PW9a@127.0.0.1:18801/500?token=TOK9: http_500: check failed: status in [200,201]"
+        ],
+        "shown": [
+            "Running run_once scenario \"Login\"",
+            "run_once scenario \"Login\" failed: step \"Sign in\": GET http://127.0.0.1:18801/500?...: http_500: check failed: status in [200,201]; the load did not start",
+            "Engine error: test failed (engine status FAILED)",
+            "run_once scenario \"Login\" failed: step \"Sign in\": GET http://127.0.0.1:18801/500?...: http_500: check failed: status in [200,201]"
+        ]
+    },
+    "a failed check with an address in its name": {
+        "engine": [
+            "Running run_once scenario \"Login\"",
+            "run_once scenario \"Login\" failed: step \"Sign in\": GET http://bob:PW9a@127.0.0.1:18801/id?token=TOK9: http_200: check failed: url equals \"http://bob:PW9a@127.0.0.1:18801/?token=TOK9\"; the load did not start",
+            "Engine error: test failed (engine status FAILED)",
+            "  run_once scenario \"Login\" failed: step \"Sign in\": GET http://bob:PW9a@127.0.0.1:18801/id?token=TOK9: http_200: check failed: url equals \"http://bob:PW9a@127.0.0.1:18801/?token=TOK9\""
+        ],
+        "shown": [
+            "Running run_once scenario \"Login\"",
+            "run_once scenario \"Login\" failed: step \"Sign in\": GET http://127.0.0.1:18801/id?...: http_200: check failed: url equals \"http://127.0.0.1:18801/?...\"; the load did not start",
+            "Engine error: test failed (engine status FAILED)",
+            "run_once scenario \"Login\" failed: step \"Sign in\": GET http://127.0.0.1:18801/id?...: http_200: check failed: url equals \"http://127.0.0.1:18801/?...\""
+        ]
+    },
+    "a failed check whose name is cut in the password": {
+        "engine": [
+            "Running run_once scenario \"Login\"",
+            "run_once scenario \"Login\" failed: step \"Sign in\": GET http://bob:PW9a@127.0.0.1:18801/id?token=TOK9: http_200: check failed: url equals \"http://bob:PW9PW9PW9PW9PW9PW9PW9PW9PW9PW9PW9PW9PW9PW9PW9PW9PW9PW9PW9PW9PW9PW9PW9PW9PW9PW9PW9PW9PW9PW9PW9PW9PW9PW9PW9; the load did not start",
+            "Engine error: test failed (engine status FAILED)",
+            "  run_once scenario \"Login\" failed: step \"Sign in\": GET http://bob:PW9a@127.0.0.1:18801/id?token=TOK9: http_200: check failed: url equals \"http://bob:PW9PW9PW9PW9PW9PW9PW9PW9PW9PW9PW9PW9PW9PW9PW9PW9PW9PW9PW9PW9PW9PW9PW9PW9PW9PW9PW9PW9PW9PW9PW9PW9PW9PW9PW9"
+        ],
+        "shown": [
+            "Running run_once scenario \"Login\"",
+            "run_once scenario \"Login\" failed: step \"Sign in\": GET http://127.0.0.1:18801/id?...: http_200: check failed: url equals \"http://...",
+            "Engine error: test failed (engine status FAILED)",
+            "run_once scenario \"Login\" failed: step \"Sign in\": GET http://127.0.0.1:18801/id?...: http_200: check failed: url equals \"http://..."
+        ]
+    },
+    "an address in an environment variable": {
+        "engine": [
+            "Running run_once scenario \"Login\"",
+            "run_once scenario \"Login\" failed: step \"Sign in\": GET ${env.BASE}/500?token=TOK9: http_500; the load did not start",
+            "Engine error: test failed (engine status FAILED)",
+            "  run_once scenario \"Login\" failed: step \"Sign in\": GET ${env.BASE}/500?token=TOK9: http_500"
+        ],
+        "shown": [
+            "Running run_once scenario \"Login\"",
+            "run_once scenario \"Login\" failed: step \"Sign in\": GET ${env.BASE}/500?...: http_500; the load did not start",
+            "Engine error: test failed (engine status FAILED)",
+            "run_once scenario \"Login\" failed: step \"Sign in\": GET ${env.BASE}/500?...: http_500"
+        ]
+    },
+    "a password in an environment variable": {
+        "engine": [
+            "Running run_once scenario \"Login\"",
+            "run_once scenario \"Login\" failed: step \"Sign in\": GET http://bob:${env.PASS}@127.0.0.1:18801/${env.PAGE}?token=${env.TOK}&k=TOK9: http_500; the load did not start",
+            "Engine error: test failed (engine status FAILED)",
+            "  run_once scenario \"Login\" failed: step \"Sign in\": GET http://bob:${env.PASS}@127.0.0.1:18801/${env.PAGE}?token=${env.TOK}&k=TOK9: http_500"
+        ],
+        "shown": [
+            "Running run_once scenario \"Login\"",
+            "run_once scenario \"Login\" failed: step \"Sign in\": GET http://127.0.0.1:18801/${env.PAGE}?...: http_500; the load did not start",
+            "Engine error: test failed (engine status FAILED)",
+            "run_once scenario \"Login\" failed: step \"Sign in\": GET http://127.0.0.1:18801/${env.PAGE}?...: http_500"
+        ]
+    },
+    "no such host": {
+        "engine": [
+            "Running run_once scenario \"Login\"",
+            "run_once scenario \"Login\" failed: step \"Sign in\": GET http://bob:PW9a@no-such-host.invalid/pay?token=TOK9: DNS lookup failed (host not found); the load did not start",
+            "Engine error: test failed (engine status FAILED)",
+            "  run_once scenario \"Login\" failed: step \"Sign in\": GET http://bob:PW9a@no-such-host.invalid/pay?token=TOK9: DNS lookup failed (host not found)"
+        ],
+        "shown": [
+            "Running run_once scenario \"Login\"",
+            "run_once scenario \"Login\" failed: step \"Sign in\": GET http://no-such-host.invalid/pay?...: DNS lookup failed (host not found); the load did not start",
+            "Engine error: test failed (engine status FAILED)",
+            "run_once scenario \"Login\" failed: step \"Sign in\": GET http://no-such-host.invalid/pay?...: DNS lookup failed (host not found)"
+        ]
+    },
+    "no answer": {
+        "engine": [
+            "Running run_once scenario \"Login\"",
+            "run_once scenario \"Login\" failed: step \"Sign in\": GET http://bob:PW9a@127.0.0.1:18801/never?token=TOK9: response_timeout (no response within 300ms, http_timeout); the load did not start",
+            "Engine error: test failed (engine status FAILED)",
+            "  run_once scenario \"Login\" failed: step \"Sign in\": GET http://bob:PW9a@127.0.0.1:18801/never?token=TOK9: response_timeout (no response within 300ms, http_timeout)"
+        ],
+        "shown": [
+            "Running run_once scenario \"Login\"",
+            "run_once scenario \"Login\" failed: step \"Sign in\": GET http://127.0.0.1:18801/never?...: response_timeout (no response within 300ms, http_timeout); the load did not start",
+            "Engine error: test failed (engine status FAILED)",
+            "run_once scenario \"Login\" failed: step \"Sign in\": GET http://127.0.0.1:18801/never?...: response_timeout (no response within 300ms, http_timeout)"
+        ]
+    },
+    "no TLS": {
+        "engine": [
+            "Running run_once scenario \"Login\"",
+            "run_once scenario \"Login\" failed: step \"Sign in\": GET https://bob:PW9a@127.0.0.1:18801/id?token=TOK9: TLS handshake failed: server did not answer with TLS; the load did not start",
+            "Engine error: test failed (engine status FAILED)",
+            "  run_once scenario \"Login\" failed: step \"Sign in\": GET https://bob:PW9a@127.0.0.1:18801/id?token=TOK9: TLS handshake failed: server did not answer with TLS"
+        ],
+        "shown": [
+            "Running run_once scenario \"Login\"",
+            "run_once scenario \"Login\" failed: step \"Sign in\": GET https://127.0.0.1:18801/id?...: server did not answer with TLS; the load did not start",
+            "Engine error: test failed (engine status FAILED)",
+            "run_once scenario \"Login\" failed: step \"Sign in\": GET https://127.0.0.1:18801/id?...: server did not answer with TLS"
+        ]
+    },
+    "a wrong port": {
+        "engine": [
+            "Running run_once scenario \"Login\"",
+            "run_once scenario \"Login\" failed: step \"Sign in\": GET http://bob:PW9a@127.0.0.1:99999/x?token=TOK9: dial tcp: address 99999: invalid port; the load did not start",
+            "Engine error: test failed (engine status FAILED)",
+            "  run_once scenario \"Login\" failed: step \"Sign in\": GET http://bob:PW9a@127.0.0.1:99999/x?token=TOK9: dial tcp: address 99999: invalid port"
+        ],
+        "shown": [
+            "Running run_once scenario \"Login\"",
+            "run_once scenario \"Login\" failed: step \"Sign in\": GET http://127.0.0.1:99999/x?...: invalid port; the load did not start",
+            "Engine error: test failed (engine status FAILED)",
+            "run_once scenario \"Login\" failed: step \"Sign in\": GET http://127.0.0.1:99999/x?...: invalid port"
+        ]
+    },
+    "a condition that fails": {
+        "engine": [
+            "Running run_once scenario \"Login\"",
+            "run_once scenario \"Login\" failed: step \"Sign in\": failed to prepare request: GET http://bob:PW9a@127.0.0.1:18801/id?token=TOK9: expression_error in only_if: invalid operation (mismatched types); the load did not start",
+            "Engine error: test failed (engine status FAILED)",
+            "  run_once scenario \"Login\" failed: step \"Sign in\": failed to prepare request: GET http://bob:PW9a@127.0.0.1:18801/id?token=TOK9: expression_error in only_if: invalid operation (mismatched types)"
+        ],
+        "shown": [
+            "Running run_once scenario \"Login\"",
+            "run_once scenario \"Login\" failed: step \"Sign in\": failed to prepare request: GET http://127.0.0.1:18801/id?...: expression_error in only_if: invalid operation (mismatched types); the load did not start",
+            "Engine error: test failed (engine status FAILED)",
+            "run_once scenario \"Login\" failed: step \"Sign in\": failed to prepare request: GET http://127.0.0.1:18801/id?...: expression_error in only_if: invalid operation (mismatched types)"
+        ]
+    },
+    "a password with a slash": {
+        "engine": [
+            "Running run_once scenario \"Login\"",
+            "run_once scenario \"Login\" failed: step \"Sign in\": failed to prepare request: failed to create request: GET http://bob:PW9a/PW9b@127.0.0.1:18801/x?token=TOK9: invalid port after host; the load did not start",
+            "Engine error: test failed (engine status FAILED)",
+            "  run_once scenario \"Login\" failed: step \"Sign in\": failed to prepare request: failed to create request: GET http://bob:PW9a/PW9b@127.0.0.1:18801/x?token=TOK9: invalid port after host"
+        ],
+        "shown": [
+            "Running run_once scenario \"Login\"",
+            "run_once scenario \"Login\" failed: step \"Sign in\": failed to prepare request: failed to create request: GET http://...: invalid port after host; the load did not start",
+            "Engine error: test failed (engine status FAILED)",
+            "run_once scenario \"Login\" failed: step \"Sign in\": failed to prepare request: failed to create request: GET http://...: invalid port after host"
+        ]
+    },
+    "a password with a question mark": {
+        "engine": [
+            "Running run_once scenario \"Login\"",
+            "run_once scenario \"Login\" failed: step \"Sign in\": failed to prepare request: failed to create request: GET http://bob:PW9a?PW9b@127.0.0.1:18801/x?token=TOK9: invalid port after host; the load did not start",
+            "Engine error: test failed (engine status FAILED)",
+            "  run_once scenario \"Login\" failed: step \"Sign in\": failed to prepare request: failed to create request: GET http://bob:PW9a?PW9b@127.0.0.1:18801/x?token=TOK9: invalid port after host"
+        ],
+        "shown": [
+            "Running run_once scenario \"Login\"",
+            "run_once scenario \"Login\" failed: step \"Sign in\": failed to prepare request: failed to create request: GET http://...: invalid port after host; the load did not start",
+            "Engine error: test failed (engine status FAILED)",
+            "run_once scenario \"Login\" failed: step \"Sign in\": failed to prepare request: failed to create request: GET http://...: invalid port after host"
+        ]
+    },
+    "a password with a space": {
+        "engine": [
+            "Running run_once scenario \"Login\"",
+            "run_once scenario \"Login\" failed: step \"Sign in\": failed to prepare request: failed to create request: GET http://bob:PW9a PW9b@127.0.0.1:18801/x?token=TOK9: net/url: invalid userinfo; the load did not start",
+            "Engine error: test failed (engine status FAILED)",
+            "  run_once scenario \"Login\" failed: step \"Sign in\": failed to prepare request: failed to create request: GET http://bob:PW9a PW9b@127.0.0.1:18801/x?token=TOK9: net/url: invalid userinfo"
+        ],
+        "shown": [
+            "Running run_once scenario \"Login\"",
+            "run_once scenario \"Login\" failed: step \"Sign in\": failed to prepare request: failed to create request: GET http://127.0.0.1:18801/x?...: invalid userinfo; the load did not start",
+            "Engine error: test failed (engine status FAILED)",
+            "run_once scenario \"Login\" failed: step \"Sign in\": failed to prepare request: failed to create request: GET http://127.0.0.1:18801/x?...: invalid userinfo"
+        ]
+    },
+    "names that look like a request": {
+        "engine": [
+            "Running run_once scenario \"Log \\\"in\\\" GET /x\"",
+            "run_once scenario \"Log \\\"in\\\" GET /x\" failed: step \"GET http://n.test/a: b\": GET http://bob:PW9a@127.0.0.1:18801/500?token=TOK9: http_500; the load did not start",
+            "Engine error: test failed (engine status FAILED)",
+            "  run_once scenario \"Log \\\"in\\\" GET /x\" failed: step \"GET http://n.test/a: b\": GET http://bob:PW9a@127.0.0.1:18801/500?token=TOK9: http_500"
+        ],
+        "shown": [
+            "Running run_once scenario \"Log \\\"in\\\" GET /x\"",
+            "run_once scenario \"Log \\\"in\\\" GET /x\" failed: step \"GET http://n.test/a: b\": GET http://127.0.0.1:18801/500?...: http_500; the load did not start",
+            "Engine error: test failed (engine status FAILED)",
+            "run_once scenario \"Log \\\"in\\\" GET /x\" failed: step \"GET http://n.test/a: b\": GET http://127.0.0.1:18801/500?...: http_500"
+        ]
+    },
+    "a teardown scenario": {
+        "engine": [
+            "Load duration reached: 1 virtual user finishing its iteration, for up to 30s (stop_grace)",
+            "Running teardown scenario \"Login\"",
+            "teardown scenario \"Login\" failed: step \"Sign in\": GET http://bob:PW9a@127.0.0.1:18801/500?token=TOK9: http_500"
+        ],
+        "shown": [
+            "Load duration reached: 1 virtual user finishing its iteration, for up to 30s (stop_grace)",
+            "Running teardown scenario \"Login\"",
+            "teardown scenario \"Login\" failed: step \"Sign in\": GET http://127.0.0.1:18801/500?...: http_500"
+        ]
+    },
+    "line breaks in the password": {
+        "engine": [
+            "Running run_once scenario \"Login\"",
+            "run_once scenario \"Login\" failed: step \"Sign in\": failed to prepare request: failed to create request: GET http://bob:PW9a",
+            "PW9b",
+            "PW9c@127.0.0.1:18801/500?token=TOK9: net/url: invalid control character in URL; the load did not start",
+            "Engine error: test failed (engine status FAILED)",
+            "  run_once scenario \"Login\" failed: step \"Sign in\": failed to prepare request: failed to create request: GET http://bob:PW9a",
+            "PW9b",
+            "PW9c@127.0.0.1:18801/500?token=TOK9: net/url: invalid control character in URL"
+        ],
+        "shown": [
+            "Running run_once scenario \"Login\"",
+            "run_once scenario \"Login\" failed: step \"Sign in\": failed to prepare request: failed to create request: GET http://127.0.0.1:18801/500?...: invalid control character in URL; the load did not start",
+            "Engine error: test failed (engine status FAILED)",
+            "run_once scenario \"Login\" failed: step \"Sign in\": failed to prepare request: failed to create request: GET http://127.0.0.1:18801/500?...: invalid control character in URL"
+        ]
+    },
+    "a line break behind a colon and a space": {
+        "engine": [
+            "Running run_once scenario \"Login\"",
+            "run_once scenario \"Login\" failed: step \"Sign in\": failed to prepare request: failed to create request: GET http://bob:PW9: a",
+            "PW9b@127.0.0.1:18801/500?token=TOK9: net/url: invalid control character in URL; the load did not start",
+            "Engine error: test failed (engine status FAILED)",
+            "  run_once scenario \"Login\" failed: step \"Sign in\": failed to prepare request: failed to create request: GET http://bob:PW9: a",
+            "PW9b@127.0.0.1:18801/500?token=TOK9: net/url: invalid control character in URL"
+        ],
+        "shown": [
+            "Running run_once scenario \"Login\"",
+            "run_once scenario \"Login\" failed: step \"Sign in\": failed to prepare request: failed to create request: GET http://127.0.0.1:18801/500?...: invalid control character in URL; the load did not start",
+            "Engine error: test failed (engine status FAILED)",
+            "run_once scenario \"Login\" failed: step \"Sign in\": failed to prepare request: failed to create request: GET http://127.0.0.1:18801/500?...: invalid control character in URL"
+        ]
+    },
+    "a line break in the query": {
+        "engine": [
+            "Running run_once scenario \"Login\"",
+            "run_once scenario \"Login\" failed: step \"Sign in\": failed to prepare request: failed to create request: GET http://bob:PW9a@127.0.0.1:18801/500?token=TOK9",
+            "TOK9b: net/url: invalid control character in URL; the load did not start",
+            "Engine error: test failed (engine status FAILED)",
+            "  run_once scenario \"Login\" failed: step \"Sign in\": failed to prepare request: failed to create request: GET http://bob:PW9a@127.0.0.1:18801/500?token=TOK9",
+            "TOK9b: net/url: invalid control character in URL"
+        ],
+        "shown": [
+            "Running run_once scenario \"Login\"",
+            "run_once scenario \"Login\" failed: step \"Sign in\": failed to prepare request: failed to create request: GET http://127.0.0.1:18801/500?...: invalid control character in URL; the load did not start",
+            "Engine error: test failed (engine status FAILED)",
+            "run_once scenario \"Login\" failed: step \"Sign in\": failed to prepare request: failed to create request: GET http://127.0.0.1:18801/500?...: invalid control character in URL"
+        ]
+    },
+    "a line break and a condition that fails": {
+        "engine": [
+            "Running run_once scenario \"Login\"",
+            "run_once scenario \"Login\" failed: step \"Sign in\": failed to prepare request: GET http://bob:PW9a",
+            "PW9b@127.0.0.1:18801/500?token=TOK9: expression_error in only_if: invalid operation (mismatched types); the load did not start",
+            "Engine error: test failed (engine status FAILED)",
+            "  run_once scenario \"Login\" failed: step \"Sign in\": failed to prepare request: GET http://bob:PW9a",
+            "PW9b@127.0.0.1:18801/500?token=TOK9: expression_error in only_if: invalid operation (mismatched types)"
+        ],
+        "shown": [
+            "Running run_once scenario \"Login\"",
+            "run_once scenario \"Login\" failed: step \"Sign in\": failed to prepare request: GET http://127.0.0.1:18801/500?...: expression_error in only_if: invalid operation (mismatched types); the load did not start",
+            "Engine error: test failed (engine status FAILED)",
+            "run_once scenario \"Login\" failed: step \"Sign in\": failed to prepare request: GET http://127.0.0.1:18801/500?...: expression_error in only_if: invalid operation (mismatched types)"
+        ]
+    },
+    "a line break, a colon and a condition that fails": {
+        "engine": [
+            "Running run_once scenario \"Login\"",
+            "run_once scenario \"Login\" failed: step \"Sign in\": failed to prepare request: GET http://bob:PW9: a",
+            "PW9b@127.0.0.1:18801/500?token=TOK9: expression_error in only_if: invalid operation (mismatched types); the load did not start",
+            "Engine error: test failed (engine status FAILED)",
+            "  run_once scenario \"Login\" failed: step \"Sign in\": failed to prepare request: GET http://bob:PW9: a",
+            "PW9b@127.0.0.1:18801/500?token=TOK9: expression_error in only_if: invalid operation (mismatched types)"
+        ],
+        "shown": [
+            "Running run_once scenario \"Login\"",
+            "run_once scenario \"Login\" failed: step \"Sign in\": failed to prepare request: GET http://127.0.0.1:18801/500?...: expression_error in only_if: invalid operation (mismatched types); the load did not start",
+            "Engine error: test failed (engine status FAILED)",
+            "run_once scenario \"Login\" failed: step \"Sign in\": failed to prepare request: GET http://127.0.0.1:18801/500?...: expression_error in only_if: invalid operation (mismatched types)"
+        ]
+    },
+    "two checks with one long name": {
+        "engine": [
+            "Error: test definition: scenarios[0].steps[0].checks[1]: the label \"url equals \\\"http://bob:PW9PW9PW9PW9PW9PW9PW9PW9PW9PW9PW9PW9PW9PW9PW9PW9PW9PW9PW9PW9PW9PW9PW9PW9PW9PW9PW9PW9PW9PW9PW9PW9PW9PW9PW9\" is already used by checks[0]; set a name that is unique in the step"
+        ],
+        "shown": [
+            "Error: test definition: scenarios[0].steps[0].checks[1]: the label \"url equals \\\"http://...\" is already used by checks[0]; set a name that is unique in the step"
+        ]
+    },
+    "a definition error": {
+        "engine": [
+            "Error: test definition: scenarios[0].steps[0].request.url: must be an absolute http(s) URL, start with ${...}, or be a path starting with \"/\""
+        ],
+        "shown": [
+            "Error: test definition: scenarios[0].steps[0].request.url: must be an absolute http(s) URL, start with ${...}, or be a path starting with \"/\""
+        ]
+    }
+}

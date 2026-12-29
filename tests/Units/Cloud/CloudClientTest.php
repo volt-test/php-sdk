@@ -576,6 +576,17 @@ class CloudClientTest extends CloudTestCase
         }
     }
 
+    public function testTheKeyIsTakenOutOfAnAddress(): void
+    {
+        // A "?" or a "#" in the key ends the part of the address that is shown.
+        foreach ([[self::KEY, '/p?...'], ['vt_SENTINEL?KEY12345', '...'], ['vt_SENTINEL#KEY12345', '...']] as [$key, $end]) {
+            $message = $this->dispatchError("GET http://bob:PW9@h/{$key}/p?k={$key}: refused\n", $key);
+
+            $this->assertStringContainsString("GET http://h/[REDACTED]{$end}: refused", $message);
+            $this->assertNoPieceOfTheKey($message, $key);
+        }
+    }
+
     public function testNoPieceOfTheKeyStaysAtTheEndOfAShortenedLine(): void
     {
         foreach ([[6, self::KEY], [19, self::KEY], [6, self::KEY_WITH_TILDES]] as [$left, $key]) {

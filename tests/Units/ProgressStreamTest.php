@@ -81,6 +81,172 @@ class ProgressStreamTest extends TestCase
     }
 
     /**
+     * files/engine-log.json: what the public 2.0.0-preview.3 engine wrote to its log for one failing
+     * request in a runOnce() or teardown() scenario, and what is left of it. Each address has the
+     * user bob, the password PW9... and the token TOK9..., except the one of "no such host".
+     *
+     * @return iterable<string, array{list<string>, list<string>}>
+     */
+    public static function engineLogs(): iterable
+    {
+        $logs = json_decode((string) file_get_contents(__DIR__ . '/files/engine-log.json'), true);
+        self::assertIsArray($logs);
+        foreach ($logs as $name => $log) {
+            self::assertIsArray($log);
+            yield (string) $name => [self::lines($log['engine'] ?? null), self::lines($log['shown'] ?? null)];
+        }
+    }
+
+    /**
+     * @param list<string> $engine
+     * @param list<string> $shown
+     */
+    #[DataProvider('engineLogs')]
+    public function testErrorTextShowsNoSecretOfAnAddress(array $engine, array $shown): void
+    {
+        foreach (['log events' => self::log(...$engine), 'plain lines' => implode("\n", $engine) . "\n"] as $as => $written) {
+            $stream = new ProgressStream();
+            $stream->write($written);
+
+            $this->assertSame(implode("\n", $shown), $stream->errorText(), $as);
+            $this->assertDoesNotMatchRegularExpression('/bob|PW9|TOK9/', $stream->errorText());
+        }
+    }
+
+    /**
+     * @return array<string, array{string, string}>
+     */
+    public static function moreRequests(): array
+    {
+        return [
+            'a method from a definition' => ['step "S": get /pay?t=TOK9: http_500', 'step "S": get /pay?...: http_500'],
+            'an address in the name of the step' => [
+                'step "http://bob:PW9@h/x": GET http://h/y: http_500',
+                'step "http://h/x": GET http://h/y: http_500',
+            ],
+            'the same without a reason' => ['step "http://bob:PW9@h/x": GET http://h/y', 'step "http://h/x": GET http://...'],
+            'a path without a reason' => ['step "S": GET /pay?t=TOK9', 'step "S": GET /pay?...'],
+            'more than one place for the reason' => ['step "S": GET http://bob:PW9: a@h/x: http_500', 'step "S": GET http://h/x: http_500'],
+        ];
+    }
+
+    #[DataProvider('moreRequests')]
+    public function testRequestShowsNoSecret(string $engine, string $shown): void
+    {
+        $stream = new ProgressStream();
+
+        $stream->write(self::log('teardown scenario "L" failed: ' . $engine));
+
+        $this->assertSame('teardown scenario "L" failed: ' . $shown, $stream->errorText());
+    }
+
+    public function testAddressIsCleanedBeforeALineIsCut(): void
+    {
+        $stream = new ProgressStream();
+
+        $stream->write(self::log('run_once scenario "L" failed: step "S": GET http://bob:' . str_repeat('PW9', 3000) . '@h/x: http_500'));
+
+        $this->assertSame('run_once scenario "L" failed: step "S": GET http://h/x: http_500', $stream->errorText());
+    }
+
+    /**
+     * @return iterable<string, array{string}>
+     */
+    public static function linesOfTheEngine(): iterable
+    {
+        foreach ([
+            'Engine error: test failed (engine status FAILED)', 'Error: test definition: name: is required', 'Error writing the result: disk full',
+            'run_once scenarios done; starting the load', 'teardown scenario "L" failed: no iteration', 'Running teardown scenario "L"',
+            'Run failed: x', 'Run aborted: x', 'Load duration reached: 1 virtual user', 'repeat until at step 2: x', 'foreach at step 2: x',
+            'Received signal: interrupt', 'The test did not stop within 5s', 'WARNING: x', 'panic: x', 'fatal error: out of memory', 'runtime: out of memory',
+            'goroutine 1 [running]:', 'SIGQUIT: quit',
+        ] as $line) {
+            yield strtok($line, ':') . '' => [$line];
+        }
+    }
+
+    #[DataProvider('linesOfTheEngine')]
+    public function testLineOfTheEngineIsNotAPartOfTheAddressBeforeIt(string $line): void
+    {
+        $stream = new ProgressStream();
+
+        $stream->write(self::log('run_once scenario "L" failed: step "S": GET http://bob:PW9a', $line));
+
+        // The address was cut, so nothing shows whether "PW9a" is a password or a port.
+        $this->assertSame('run_once scenario "L" failed: step "S": GET http://...' . "\n" . $line, $stream->errorText());
+    }
+
+    public function testRestOfAnAddressThatLooksLikeALineOfTheEngineIsHidden(): void
+    {
+        foreach (['Error: ', 'Running ', 'Received '] as $start) {
+            $stream = new ProgressStream();
+
+            $stream->write(self::log(
+                'run_once scenario "L" failed: step "S": GET http://bob:PW1',
+                $start . 'PW2@h/500?token=TOK9: net/url: invalid control character in URL; the load did not start',
+                'Engine error: x'
+            ));
+
+            $this->assertSame(
+                'run_once scenario "L" failed: step "S": GET http://h/500?...: invalid control character in URL; the load did not start' . "\nEngine error: x",
+                $stream->errorText()
+            );
+        }
+    }
+
+    public function testRestOfAnAddressWithoutItsStartIsHidden(): void
+    {
+        $stream = new ProgressStream();
+
+        $stream->write(self::log('PW9b@h/x: net/url: invalid control character in URL', 'x', 'PW9b@h/x: expression_error in only_if: y: z'));
+
+        $this->assertSame("...: net/url: invalid control character in URL\nx\n...: expression_error in only_if: y: z", $stream->errorText());
+    }
+
+    public function testAddressWithoutAnEndStaysHidden(): void
+    {
+        $stream = new ProgressStream();
+
+        $stream->write(self::log('GET http://bob:PW9a', ...array_fill(0, 100, str_repeat('PW9', 1000)), ...['PW9@h/x: http_500']));
+
+        $this->assertSame('GET http://...', $stream->errorText());
+    }
+
+    public function testTextWithoutAnAddressStays(): void
+    {
+        $stream = new ProgressStream();
+        $stream->write("\n  EOF while reading a/b?c#d@e: x\nusage: volt-test \"x\"\n");
+        $this->assertSame("EOF while reading a/b?c#d@e: x\nusage: volt-test \"x\"", $stream->errorText());
+
+        $lines = [str_repeat('x', 4100), 'last'];
+        $stream = new ProgressStream();
+        $stream->write(implode("\n", $lines) . "\n");
+        $this->assertSame('...' . str_repeat('x', 3992) . "...\nlast", $stream->errorText());
+
+        $stream = new ProgressStream();
+        $stream->write(self::log(...array_map(static fn (int $i): string => "line {$i}", range(1, 25))));
+        $this->assertSame(implode("\n", array_map(static fn (int $i): string => "line {$i}", range(6, 25))), $stream->errorText());
+    }
+
+    private static function log(string ...$messages): string
+    {
+        return implode('', array_map(
+            static fn (string $message): string => json_encode(['event' => 'log', 'message' => $message], JSON_THROW_ON_ERROR) . "\n",
+            $messages
+        ));
+    }
+
+    /**
+     * @return list<string>
+     */
+    private static function lines(mixed $lines): array
+    {
+        self::assertIsArray($lines);
+
+        return array_map(static fn (mixed $line): string => is_string($line) ? $line : self::fail('Not a line of text'), array_values($lines));
+    }
+
+    /**
      * A window event shaped like the engine's; one with no requests has no percentiles.
      */
     private static function window(string $start, string $end, string $phase, int $users, int $requests): string

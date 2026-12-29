@@ -95,7 +95,7 @@ final class Step
      *                                           was already called (a GET request has no body)
      * @throws ConfigException when called with more than the URL
      */
-    public function get(string $url): self
+    public function get(#[\SensitiveParameter] string $url): self
     {
         return $this->verb('GET', $url, func_num_args());
     }
@@ -110,7 +110,7 @@ final class Step
      * @throws InvalidRequestValidationException when the URL is not accepted
      * @throws ConfigException when called with more than the URL
      */
-    public function post(string $url): self
+    public function post(#[\SensitiveParameter] string $url): self
     {
         return $this->verb('POST', $url, func_num_args());
     }
@@ -125,7 +125,7 @@ final class Step
      * @throws InvalidRequestValidationException when the URL is not accepted
      * @throws ConfigException when called with more than the URL
      */
-    public function put(string $url): self
+    public function put(#[\SensitiveParameter] string $url): self
     {
         return $this->verb('PUT', $url, func_num_args());
     }
@@ -140,7 +140,7 @@ final class Step
      * @throws InvalidRequestValidationException when the URL is not accepted
      * @throws ConfigException when called with more than the URL
      */
-    public function patch(string $url): self
+    public function patch(#[\SensitiveParameter] string $url): self
     {
         return $this->verb('PATCH', $url, func_num_args());
     }
@@ -155,7 +155,7 @@ final class Step
      * @throws InvalidRequestValidationException when the URL is not accepted
      * @throws ConfigException when called with more than the URL
      */
-    public function delete(string $url): self
+    public function delete(#[\SensitiveParameter] string $url): self
     {
         return $this->verb('DELETE', $url, func_num_args());
     }
@@ -171,7 +171,7 @@ final class Step
      *                                           was already called
      * @throws ConfigException when called with more than the URL
      */
-    public function head(string $url): self
+    public function head(#[\SensitiveParameter] string $url): self
     {
         return $this->verb('HEAD', $url, func_num_args());
     }
@@ -187,7 +187,7 @@ final class Step
      *                                           was already called
      * @throws ConfigException when called with more than the URL
      */
-    public function options(string $url): self
+    public function options(#[\SensitiveParameter] string $url): self
     {
         return $this->verb('OPTIONS', $url, func_num_args());
     }
@@ -1893,7 +1893,7 @@ final class Step
      * @throws InvalidRequestValidationException when the URL is not accepted, or the method can't have the body already set
      * @throws ConfigException when the verb got more than the URL
      */
-    private function verb(string $method, string $url, int $argumentCount): self
+    private function verb(string $method, #[\SensitiveParameter] string $url, int $argumentCount): self
     {
         // PHP drops extra positional arguments silently, so 1.x calls such as post($url, $body) would lose the body.
         if ($argumentCount > 1) {

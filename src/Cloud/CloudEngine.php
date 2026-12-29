@@ -59,7 +59,7 @@ final readonly class CloudEngine
             $definition,
             $env,
             $this->dispatchStop,
-            static fn (EngineExit $exit): CloudReceipt => (new CloudOutput(CloudMode::Dispatch, $exit))->receipt()
+            static fn (#[\SensitiveParameter] EngineExit $exit): CloudReceipt => (new CloudOutput(CloudMode::Dispatch, $exit))->receipt()
         );
     }
 
@@ -92,7 +92,7 @@ final readonly class CloudEngine
             $env,
             $this->waitStop,
             // In here, so before call() gives the signal handlers back: one of the app's can end PHP.
-            static fn (EngineExit $exit): Result => ProcessManager::handOver(
+            static fn (#[\SensitiveParameter] EngineExit $exit): Result => ProcessManager::handOver(
                 static fn (): Result => (new CloudOutput(CloudMode::Wait, $exit, $run))->result($classes),
                 $onResult
             )
@@ -113,7 +113,7 @@ final readonly class CloudEngine
             null,
             array_intersect_key($env, [self::API_KEY_ENV => true]),
             null,
-            static fn (EngineExit $exit): string => (new CloudOutput(CloudMode::Status, $exit, $run))->status()
+            static fn (#[\SensitiveParameter] EngineExit $exit): string => (new CloudOutput(CloudMode::Status, $exit, $run))->status()
         );
     }
 
@@ -227,8 +227,8 @@ final readonly class CloudEngine
     }
 
     /**
-     * $text without the piece of the API key that is left where ProgressStream shortened it: before
-     * the "..." that ends a line, after the one that starts the text, or between the two.
+     * $text without the piece of the API key that is left where ProgressStream shortened it: before a
+     * "...", which can be in an address, after the one that starts the text, or between the two.
      *
      * @param array<string, string> $env
      */
@@ -237,7 +237,7 @@ final readonly class CloudEngine
         $key = $env[self::API_KEY_ENV] ?? '';
         for ($length = strlen($key) - 1; $length >= self::SHORTEST_KEY_PIECE; $length--) {
             $text = (string) preg_replace([
-                '~' . preg_quote(substr($key, 0, $length), '~') . '(?=\.{3}$)~m',
+                '~' . preg_quote(substr($key, 0, $length), '~') . '(?=\.{3})~',
                 '~\A\.{3}\K' . preg_quote(substr($key, -$length), '~') . '~',
             ], '[REDACTED]', $text);
         }

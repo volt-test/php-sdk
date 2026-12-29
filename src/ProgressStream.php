@@ -19,6 +19,17 @@ final class ProgressStream
 
     private const MESSAGE_LIMIT = 4000;
 
+    // Longer than any address; the engine cuts its own lines at 64 KiB too.
+    private const REQUEST_LIMIT = 65536;
+
+    // How the lines start that can follow a failed request in the engine's text. Any other line there
+    // is the rest of an address with a line break in it.
+    private const OWN_LINE = '~^(?:Engine error: |Error[: ]|run_once |teardown |Running |Run (?:failed|aborted): '
+        . '|Load duration reached: |repeat until at |foreach at |Received |The test did not stop within |WARNING: |panic: |fatal error: |runtime: |goroutine |SIG[A-Z]+: )~';
+
+    // The two reasons the engine gives for a request whose address can have a line break in it.
+    private const END_OF_ADDRESS = '~^.*(: (?:net/url: invalid control character in URL|expression_error in ).*)$~s';
+
     // RFC 3339; the fraction has any number of digits, because Go drops trailing zeros.
     private const TIME = '/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d+)?(Z|[+-]\d{2}:\d{2})$/i';
 
@@ -28,6 +39,9 @@ final class ProgressStream
 
     /** @var list<string> */
     private array $ring = [];
+
+    // The last line, as the engine wrote it, while it is a request whose address may go on in the next one.
+    private ?string $request = null;
 
     /** @var list<Progress> */
     private array $queue = [];
@@ -116,9 +130,11 @@ final class ProgressStream
 
     /**
      * The last lines of engine text (log messages and non-JSON lines), at most 4000 bytes, or ''.
+     * The addresses in it have no user name, password, query or fragment.
      */
     public function errorText(): string
     {
+        $this->endRequest();
         $text = implode("\n", $this->ring);
         if (strlen($text) <= self::MESSAGE_LIMIT) {
             return $text;
@@ -292,6 +308,39 @@ final class ProgressStream
         if ($text === '') {
             return;
         }
+        $isRequest = Address::engineRequest($text) !== null;
+        // The last line of an address can look like one of the engine's own too, but it has the reason behind it.
+        $isRest = $this->request !== null && preg_match(self::END_OF_ADDRESS, $text) === 1;
+        if (! $isRequest && ($isRest || preg_match(self::OWN_LINE, $text) !== 1)) {
+            if ($this->request !== null) {
+                // Without its end the address is hidden, so a text that never ends can't show one.
+                $this->request .= strlen($this->request) < self::REQUEST_LIMIT ? ' ' . $text : '';
+
+                return;
+            }
+            // Its first line is not here, so nothing shows how much of this one is the address.
+            $text = (string) preg_replace(self::END_OF_ADDRESS, '...$1', $text);
+        }
+        $this->endRequest();
+        if ($isRequest) {
+            $this->request = $text;
+        } else {
+            $this->keep($text);
+        }
+    }
+
+    private function endRequest(): void
+    {
+        if ($this->request !== null) {
+            $this->keep($this->request);
+            $this->request = null;
+        }
+    }
+
+    private function keep(string $text): void
+    {
+        // Before the cut: a part of an address no longer shows that there is a password in it.
+        $text = Address::inEngineLine($text);
         if (strlen($text) > self::LINE_LIMIT) {
             $text = substr($text, 0, self::LINE_LIMIT) . '...';
         }

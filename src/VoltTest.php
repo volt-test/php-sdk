@@ -125,6 +125,7 @@ final class VoltTest
      */
     public static function forScenario(
         string $class,
+        #[\SensitiveParameter]
         string $target,
         ?Load $load,
         array $http,
@@ -336,7 +337,7 @@ final class VoltTest
      *
      * @throws ConfigException naming target.base_url when the value is not accepted
      */
-    public function target(string $baseUrl): self
+    public function target(#[\SensitiveParameter] string $baseUrl): self
     {
         $this->config->setBaseUrl($baseUrl);
 
