@@ -46,6 +46,20 @@ class ProgressStreamTest extends TestCase
         $this->assertNull($progress[2]->p95);
     }
 
+    public function testLineCutBetweenTwoWritesIsOneWindow(): void
+    {
+        $stream = new ProgressStream();
+        $line = self::window('2026-12-20T08:12:12Z', '2026-12-20T08:12:13Z', 'load', 2, 88);
+        $half = intdiv(strlen($line), 2);
+
+        $stream->write(substr($line, 0, $half));
+        $this->assertSame([], $stream->takeProgress());
+
+        $stream->write(substr($line, $half));
+        $this->assertSame([88], array_map(fn ($p) => $p->requests, $stream->takeProgress()));
+        $this->assertSame('', $stream->errorText());
+    }
+
     #[DataProvider('eventsThatAreNotStrings')]
     public function testEventThatIsNotAStringIsIgnored(string $value): void
     {
