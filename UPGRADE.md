@@ -8,7 +8,7 @@ Call to private VoltTest\VoltTest::__construct() from global scope
 
 Other old names give an error such as `Call to undefined method VoltTest\VoltTest::setVirtualUsers()`. To upgrade a test:
 
-1. Run `composer require volt-test/php-sdk:^2.0`. A `^1.2` in your `composer.json` never updates to 2.0.
+1. Run `composer require volt-test/php-sdk:^2.0`. A `^1.2` in your `composer.json` never updates to 2.0. `volt-test/laravel-performance-testing` 1.x needs SDK 1.x, so Composer can't install it together with SDK 2.0: stay on SDK 1.x until that package has its own 2.0.
 2. Put `->http(followRedirects: false)` on the test. 2.0 follows redirects and 1.x did not. With this line your old status checks keep their meaning.
 3. Replace the old names with the tables in [New names](#new-names), [TestResult is now Result](#testresult-is-now-result) and, for cloud tests, [Cloud runs](#cloud-runs).
 4. End the script with `exit($result->passed() ? 0 : 1);`. `run()` prints Passed or Failed, but without this line the script ends with 0 also when the result is Failed.
@@ -162,6 +162,7 @@ PHP does not stop these lines. The test runs, but it does something else.
 - **JSON bodies:** `json()` sends your old string exactly as written. It also takes an array, but that can send something else: in `json(['id' => '${id}'])` a number from a CSV file becomes the text `"7"`, and `json([])` sends `[]`, not `{}`.
 - **Form bodies:** `body($body, contentType: 'application/x-www-form-urlencoded')` sends your old string. `form(['q' => 'desk lamp'])` takes plain values and URL-encodes them. All three methods set the `Content-Type`, so you can remove that `header()` line.
 - **JSON paths:** `'data.token'` and `'$.data.token'` are the same, and `'[0].id'` reads the first element of a list. A path with two indexes in a row, such as `'rows[0][1]'`, is refused.
+- **Fixed text:** a `${...}` in a JSON path, a CSS selector or an attribute is refused, because the engine would look for that text as written.
 - **Exceptions:** a wrong JSON path throws `ConfigException`, a `VoltTestException`, and a wrong regular expression makes `run()` throw `EngineException`. `InvalidJsonPathException` and `InvalidRegexException` are gone.
 
 ## TestResult is now Result
@@ -199,7 +200,7 @@ PHP does not stop these lines. The test runs, but it does something else.
 - a cron job, because cron mails what is printed
 - a worker that runs for a long time and writes its own messages
 
-The text is for people, and its words can change in any version, so don't read it in code as you may have done with `getRawOutput()`: use `$result`. An address is printed without its user name and password, and without what follows `?` or `#`. When it isn't clear where a password ends, only `https://...` is printed. In a user name or password, write `/`, `?` and `#` as `%2F`, `%3F` and `%23`: an address with a raw one doesn't work anyway. A secret in the path, such as `/reset/abc123`, does show, and so can the value that a check without a `name:` expects. Write a secret as `${env.NAME}` and pass it with `run(env: [...])`: then only `${env.NAME}` is printed.
+The text is for people, and its words can change in any version, so don't read it in code as you may have done with `getRawOutput()`: use `$result`. An address is printed without its user name and password, and without what follows `?` or `#`. The message of an exception shows it the same way. When it isn't clear where a password ends, only `https://...` is printed. In a user name or password, write `/`, `?` and `#` as `%2F`, `%3F` and `%23`: an address with a raw one doesn't work anyway. A secret in the path, such as `/reset/abc123`, does show, and so can the value that a check without a `name:` expects. Write a secret as `${env.NAME}` and pass it with `run(env: [...])`: then only `${env.NAME}` is printed.
 
 For live progress, pass a function. It gets a `Progress` about once a second:
 

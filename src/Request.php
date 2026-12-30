@@ -56,7 +56,7 @@ final class Request
      * @throws InvalidRequestValidationException when the method or URL is not accepted, or a body
      *                                           is already set and the method can't have one
      */
-    public function setMethod(string $method, string $url): self
+    public function setMethod(string $method, #[\SensitiveParameter] string $url): self
     {
         $method = strtoupper($method);
         if (! in_array($method, self::METHODS, true)) {
@@ -64,7 +64,12 @@ final class Request
         }
         $problem = self::urlProblem($url);
         if ($problem !== null) {
-            throw new InvalidRequestValidationException($this->prefix() . sprintf("the URL %s, got '%s'", $problem, $url));
+            throw new InvalidRequestValidationException($this->prefix() . sprintf(
+                "the URL %s, got '%s'%s",
+                $problem,
+                Address::shown($url),
+                Address::advice($url)
+            ));
         }
         if ($this->bodyType !== null && in_array($method, self::METHODS_WITHOUT_BODY, true)) {
             throw new InvalidRequestValidationException($this->prefix() . sprintf(
@@ -282,7 +287,7 @@ final class Request
     /**
      * Mirrors the contract's step URL rule, without the base_url part, which VoltTest checks.
      */
-    private static function urlProblem(string $url): ?string
+    private static function urlProblem(#[\SensitiveParameter] string $url): ?string
     {
         if ($url === '') {
             return "must not be empty; pass an absolute URL such as 'https://api.example.com/login', or a path such as '/login' with target()";

@@ -268,6 +268,27 @@ class EngineSmokeTest extends TestCase
         )), 'every load request carries the value the run_once scenario extracted');
     }
 
+    public function testFailedRunOnceShowsNoSecretOfItsAddress(): void
+    {
+        $base = str_replace('http://', 'http://bob:PW9@', $this->server->url());
+        $shown = $this->server->url();
+        $env = ['PASS' => 'PW9env', 'BASE' => str_replace('PW9', 'PW9env', $base)];
+        foreach ([
+            $base . '/status/500?token=TOK9' => $shown . '/status/500?...: http_500',
+            str_replace('PW9', '${env.PASS}', $base) . '/status/500?token=TOK9' => $shown . '/status/500?...: http_500',
+            '${env.BASE}/status/500?token=TOK9' => '${env.BASE}/status/500?...: http_500',
+            str_replace('PW9', "PW9a\nPW9b", $base) . '/x?token=TOK9' => $shown . '/x?...: invalid control character in URL',
+        ] as $address => $text) {
+            $test = $this->test('1s');
+            $test->scenario('Login')->runOnce()->step('Sign in')->get($address);
+
+            $error = $this->engineError(static fn () => $test->run(env: $env));
+
+            $this->assertStringContainsString('GET ' . $text, $error->getMessage());
+            $this->assertDoesNotMatchRegularExpression('/bob|PW9|TOK9/', (string) $error);
+        }
+    }
+
     public function testTeardownReadsAValueTheRunOnceScenarioExtracted(): void
     {
         $token = 'sale-' . bin2hex(random_bytes(8));
@@ -775,6 +796,28 @@ class EngineSmokeTest extends TestCase
             $this->requestPaths(),
             static fn (string $p): bool => in_array($p, ['/redirect', '/ok'], true) || str_starts_with($p, '/hops/')
         ));
+    }
+
+    /**
+     * What $run throws, with the whole arguments in its trace, whatever php.ini says.
+     *
+     * @param \Closure(): mixed $run
+     */
+    private function engineError(\Closure $run): EngineException
+    {
+        $ignore = ini_set('zend.exception_ignore_args', '0');
+        $length = ini_set('zend.exception_string_param_max_len', '1000000');
+
+        try {
+            $run();
+        } catch (EngineException $e) {
+            return $e;
+        } finally {
+            ini_set('zend.exception_ignore_args', (string) $ignore);
+            ini_set('zend.exception_string_param_max_len', (string) $length);
+        }
+
+        $this->fail('run() did not throw');
     }
 
     private static function removeTree(string $path): void

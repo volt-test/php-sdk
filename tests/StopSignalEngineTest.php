@@ -6,11 +6,15 @@ use PHPUnit\Framework\Attributes\Group;
 use PHPUnit\Framework\TestCase;
 use Tests\Support\LocalServer;
 use Tests\Support\StopDriver;
+use VoltTest\Engine;
+use VoltTest\Exceptions\EngineException;
+use VoltTest\Load\Load;
+use VoltTest\VoltTest;
 
 /**
- * The stop rule with the engine Composer installed in vendor/bin, against a local `php -S`
- * server: each run ends with the engine's own document. The server runs in this process, out of
- * the driver's process group, so a group signal doesn't reach it.
+ * Signals and the engine Composer installed in vendor/bin, against a local `php -S` server. With
+ * the stop rule each run ends with the engine's own document; a killed engine writes none. The
+ * server runs in this process, out of the driver's process group, so a group signal doesn't reach it.
  */
 #[Group('posix-signals')]
 class StopSignalEngineTest extends TestCase
@@ -119,6 +123,39 @@ class StopSignalEngineTest extends TestCase
         $this->assertSame(1, $report['exit_code']);
         $this->assertSame([], $this->driver->sends(), 'The SDK signalled or killed the engine');
         $this->assertTrue(StopDriver::waitGone($enginePid, 2), 'The engine still runs');
+    }
+
+    public function testKilledEngineShowsNoRequestOfTheDebugLog(): void
+    {
+        $test = VoltTest::create('Killed')->engine(Engine::at(self::binary()))->http(debug: true);
+        $test->load(Load::constant(virtualUsers: 2, duration: '20s'));
+        $test->scenario('Pay')->step('Pay')->post(str_replace('http://', 'http://bob:PW9@', $this->server->url()) . '/pay?token=TOK9')
+            ->bearer('KEY9')->form(['pin' => 'PIN9'])->thinkTime('10ms');
+        $killed = false;
+        $kill = static function () use (&$killed): void {
+            if (! $killed) {
+                exec('pgrep -P ' . getmypid() . ' volt-test', $engines);
+                self::assertCount(1, $engines);
+                $killed = posix_kill((int) $engines[0], SIGKILL);
+            }
+        };
+        // The printed trace has the whole arguments then, whatever php.ini says.
+        $ignore = ini_set('zend.exception_ignore_args', '0');
+        $length = ini_set('zend.exception_string_param_max_len', '1000000');
+
+        try {
+            $test->run($kill);
+            $this->fail('run() did not throw');
+        } catch (EngineException $e) {
+            $this->assertStringStartsWith(
+                "The engine was ended by signal 9 (exit code 137) without a complete result. The engine's log is left out, because with http(debug: true)",
+                $e->getMessage()
+            );
+            $this->assertDoesNotMatchRegularExpression('/bob|PW9|TOK9|KEY9|PIN9/', (string) $e);
+        } finally {
+            ini_set('zend.exception_ignore_args', (string) $ignore);
+            ini_set('zend.exception_string_param_max_len', (string) $length);
+        }
     }
 
     /**

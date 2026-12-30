@@ -2,6 +2,7 @@
 
 namespace VoltTest\Cloud;
 
+use VoltTest\Address;
 use VoltTest\Exceptions\AuthenticationException;
 use VoltTest\Exceptions\CloudConnectionException;
 use VoltTest\Exceptions\CloudException;
@@ -151,12 +152,12 @@ final readonly class CloudOutput
         return $line;
     }
 
-    private function error(\stdClass $error): VoltTestException
+    private function error(#[\SensitiveParameter] \stdClass $error): VoltTestException
     {
         $type = self::text($error, 'type') ?? '';
         $code = self::text($error, 'code') ?? '';
         $runId = self::text($error, 'run_id');
-        $reason = rtrim(self::text($error, 'message') ?? 'the engine gave no reason', '. ');
+        $reason = Address::inEngineLine(rtrim(self::text($error, 'message') ?? 'the engine gave no reason', '. '));
 
         return match ($type) {
             'config' => new ConfigException('The engine refused the cloud test: ' . $reason),
@@ -202,7 +203,7 @@ final readonly class CloudOutput
     /**
      * @param class-string<CloudException> $class
      */
-    private function cloudError(string $class, \stdClass $error, string $message): CloudException
+    private function cloudError(string $class, #[\SensitiveParameter] \stdClass $error, string $message): CloudException
     {
         return new $class(
             $message,

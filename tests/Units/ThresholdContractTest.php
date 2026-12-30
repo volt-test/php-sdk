@@ -17,6 +17,9 @@ class ThresholdContractTest extends TestCase
 
     private const WORDS = ['below', 'atMost', 'above', 'atLeast', 'exactly'];
 
+    // More of these is better, so a value without a word means at least.
+    private const AT_LEAST_FIRST = ['checkRate', 'requests', 'iterations', 'rps'];
+
     // The value type each kind's factory takes, as reflection prints it.
     private const KIND_TYPES = [
         'duration' => 'VoltTest\\Duration|string|null',
@@ -90,7 +93,8 @@ class ThresholdContractTest extends TestCase
                 $params[$param->getName()] = (string) $param->getType();
             }
 
-            $this->assertSame(array_fill_keys(self::WORDS, self::KIND_TYPES[$kind]), $params, $method->getName() . '()');
+            $words = in_array($method->getName(), self::AT_LEAST_FIRST, true) ? ['atLeast', 'below', 'atMost', 'above', 'exactly'] : self::WORDS;
+            $this->assertSame(array_fill_keys($words, self::KIND_TYPES[$kind]), $params, $method->getName() . '()');
             // PHP 8.5 prints self as the class name.
             $this->assertContains((string) $method->getReturnType(), ['self', Threshold::class]);
         }

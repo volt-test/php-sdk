@@ -88,7 +88,7 @@ class VoltTestRequestTest extends TestCase
         });
 
         $this->expectException(ConfigException::class);
-        $this->expectExceptionMessage("scenario 'Search 2', step 'Results': the URL '/search?q=a b' is a path");
+        $this->expectExceptionMessage("scenario 'Search 2', step 'Results': the URL '/search?...' is a path");
 
         $test->toJson();
     }

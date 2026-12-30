@@ -23,7 +23,7 @@ final class FileCheck
      *                         for cloud(), when its folder is not in or below the current directory, or
      *                         is below it and that is the root folder
      */
-    public static function runPath(string $scenario, string $step, string $field, string $path, ?string $folder, bool $forCloud): string
+    public static function runPath(string $scenario, string $step, string $field, #[\SensitiveParameter] string $path, ?string $folder, bool $forCloud): string
     {
         if ($folder === null || Paths::isAbsolute($path)) {
             self::check($scenario, $step, $field, $path);
@@ -75,9 +75,10 @@ final class FileCheck
      * when that is null, from PHP's current directory, as the engine, which runs there, reads it.
      * The path is not a template: ${...} in it is part of the file name.
      *
-     * @throws ConfigException naming the scenario, step and form field, with the path as written
+     * @throws ConfigException naming the scenario, step and form field, with the path as written, or
+     *                         without its secrets when it is an address
      */
-    public static function check(string $scenario, string $step, string $field, string $path, ?string $folder = null): void
+    public static function check(string $scenario, string $step, string $field, #[\SensitiveParameter] string $path, ?string $folder = null): void
     {
         $file = Paths::in($folder, $path);
         $problem = match (true) {
@@ -96,7 +97,7 @@ final class FileCheck
             $step,
             $field,
             $problem,
-            $path,
+            Address::inText($path),
             match (true) {
                 Paths::isAbsolute($path) => '',
                 $folder === null => '; a relative path is read from the current directory',

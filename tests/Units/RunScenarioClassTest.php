@@ -77,6 +77,29 @@ class RunScenarioClassTest extends TestCase
         parent::tearDown();
     }
 
+    /**
+     * @return array<string, array{\Closure(): mixed, string}>
+     */
+    public static function runsWithAPassword(): array
+    {
+        $load = Load::constant(virtualUsers: 1, duration: '1s');
+
+        return [
+            'a target that is refused' => [static fn () => BuyerScenario::run('b:PW9@h', $load), "got 'h'"],
+            'a wrong option' => [static fn () => BuyerScenario::run('http://b:PW9@h', $load, http: ['maxRedirects' => -1]), 'maxRedirects'],
+            'no engine' => [static fn () => BuyerScenario::run('http://b:PW9@h', $load), 'which is not an executable file'],
+        ];
+    }
+
+    /**
+     * @param \Closure(): mixed $run
+     */
+    #[DataProvider('runsWithAPassword')]
+    public function testPasswordInTheTargetIsNotInTheTrace(\Closure $run, string $message): void
+    {
+        $this->assertStringContainsString($message, $this->assertThrowsWithoutShowing('PW9', $run)->getMessage());
+    }
+
     // --- the test it builds ---
 
     /**

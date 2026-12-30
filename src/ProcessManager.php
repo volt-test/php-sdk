@@ -168,7 +168,7 @@ class ProcessManager
                 throw new ConfigException(sprintf('Could not start the engine at %s: %s', $this->binaryPath, $e->getMessage()));
             }
 
-            $stream = new ProgressStream();
+            $stream = new ProgressStream(debug: ($config['http_debug'] ?? false) === true);
             // Seconds on the monotonic clock: when the started event was read, when we sent SIGTERM.
             $startedAt = null;
             $forwardAt = null;
@@ -479,6 +479,9 @@ class ProcessManager
         $exitCode = $process->getExitCode() ?? -1;
         $result = Result::fromEngineOutput($process->getOutput(), $classes);
         $errorText = $stream->errorText();
+        $leftOut = $errorText === '' && $stream->leftOut()
+            ? " The engine's log is left out, because with http(debug: true) it holds requests and responses. To see the rest of it, turn debug off and run again."
+            : '';
 
         if ($result !== null && ($exitCode === 0 || $exitCode === self::EXIT_NOT_PASSED)) {
             if ($signalled) {
@@ -505,7 +508,7 @@ class ProcessManager
         if ($exitCode === self::EXIT_ERROR) {
             throw new EngineException(
                 'The engine could not run the test: '
-                . ($errorText !== '' ? $errorText : 'it exited with code 2 and wrote no error'),
+                . ($errorText !== '' ? $errorText : ($leftOut !== '' ? 'it exited with code 2.' . $leftOut : 'it exited with code 2 and wrote no error')),
                 $exitCode,
                 $result
             );
@@ -517,7 +520,7 @@ class ProcessManager
             : sprintf('The engine exited with code %d', $exitCode);
 
         throw new EngineException(
-            $what . ' without a complete result' . ($errorText !== '' ? ': ' . $errorText : '.'),
+            $what . ' without a complete result' . ($errorText !== '' ? ': ' . $errorText : '.' . $leftOut),
             $exitCode,
             $result
         );

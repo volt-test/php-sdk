@@ -2,6 +2,7 @@
 
 namespace VoltTest\Result;
 
+use VoltTest\Address;
 use VoltTest\Duration;
 
 /**
@@ -32,13 +33,6 @@ final class ResultText
 
     // Wide enough for the longest label. Labels are ASCII, so str_pad() is right.
     private const LABEL_WIDTH = 15;
-
-    // How the reason in an error text starts. The last one is any reason without ": " in it.
-    private const REASONS = [
-        'http_\d+: check failed: ',
-        '(?:net/http: |dial tcp |expression_error |TLS certificate )',
-        '',
-    ];
 
     /**
      * The verdict and what is behind it, one line each, with a newline at the end.
@@ -170,41 +164,15 @@ final class ResultText
      */
     private static function error(string $message): string
     {
-        // Nothing marks the end of the address, and it can have ": " in it too. So each pattern takes
-        // the last place that fits: it is better to lose a part of the reason than to print a secret.
-        foreach (self::REASONS as $start) {
-            if (preg_match('~^((?:\[.*?\] )?(?:[a-z ]+: )*[A-Z]+ )(.*)(: ' . $start . '.*)$~s', $message, $parts) !== 1) {
-                continue;
-            }
-            [, $request, $address, $reason] = $parts;
-            $room = self::LINE_LIMIT - self::COUNT_ROOM - strlen($request . $reason);
-
-            return $request . self::cut(self::withoutSecrets($address), max(self::SHORTEST_ADDRESS, min(self::NAME_LIMIT, $room))) . $reason;
+        $parts = Address::split($message);
+        if ($parts === null) {
+            // Such as "[Pay] failed to process response: ...", which names no address.
+            return str_contains($message, '://') ? Address::withoutSecrets($message) : $message;
         }
+        [$request, $address, $reason] = $parts;
+        $room = self::LINE_LIMIT - self::COUNT_ROOM - strlen($request . $reason);
 
-        // Such as "[Pay] failed to process response: ...", which names no address.
-        return str_contains($message, '://') ? self::withoutSecrets($message) : $message;
-    }
-
-    /**
-     * $address without its user name, password, query and fragment, such as "https://shop.test/pay?...",
-     * or only "https://..." when a password may hold "/", "?" or "#": nobody can tell where it ends.
-     */
-    private static function withoutSecrets(string $address): string
-    {
-        // Behind the first "://"; the rest of the address covers any later one. No part of a pattern
-        // goes back over what it has read, so a long address stays fast.
-        $start = '~^(?>.*?://)\K';
-
-        return (string) preg_replace([
-            // An "@" before the first "/", "?" or "#", and one more behind it.
-            $start . '[^/?#@]*@[^/?#]*[/?#][^@]*@.*~s',
-            $start . '(?:[^/?#@]*+@)++~s',
-            // An "@" behind a ":", with a "?" or "#" between them only when no port follows the ":".
-            // The port can be ${env.PORT}. Without an "@" there is no password.
-            $start . '(?:[^?#:]*:[^?#@]*@|[^/?#:\[]*:(?!(?:\d++|\$\{[^}]*+})*+(?:/|$))[^@]*+@).*~s',
-            '~([?#]).*~s',
-        ], ['...', '', '...', '$1...'], $address);
+        return $request . self::cut(Address::withoutSecrets($address), max(self::SHORTEST_ADDRESS, min(self::NAME_LIMIT, $room))) . $reason;
     }
 
     private static function requests(Result $result, bool $fromCloud): string

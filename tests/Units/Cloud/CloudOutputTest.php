@@ -3,6 +3,7 @@
 namespace Tests\Units\Cloud;
 
 use PHPUnit\Framework\Attributes\DataProvider;
+use Tests\Support\ChecksTraces;
 use VoltTest\Exceptions\AuthenticationException;
 use VoltTest\Exceptions\CloudConnectionException;
 use VoltTest\Exceptions\CloudException;
@@ -20,6 +21,8 @@ use VoltTest\Exceptions\VoltTestException;
  */
 class CloudOutputTest extends CloudTestCase
 {
+    use ChecksTraces;
+
     /**
      * file => [the exception, engine exit code, error code, has run id, has test id, parts of the message].
      */
@@ -181,6 +184,31 @@ class CloudOutputTest extends CloudTestCase
             'null' => ['{"error":null}' . "\n"],
             'wrong types' => ['{"error":{"type":true,"code":1,"message":[],"run_id":5}}' . "\n"],
         ];
+    }
+
+    public function testExceptionShowsNoSecretOfAnAddress(): void
+    {
+        $address = 'http://bob:PW9@host/p?token=TOK9';
+        $request = 'run_once scenario "L" failed: step "S": GET ' . $address . ': http_500';
+        $error = static fn (string $type): string => json_encode(['error' => ['type' => $type, 'message' => "Post \"{$address}\": refused. "]]) . "\n";
+        // Not the SDK's frames, so their arguments are kept out of the printed trace.
+        $dispatch = fn (#[\SensitiveParameter] string $stdout, #[\SensitiveParameter] string $stderr = '') => $this->test($this->engine($stdout, 2, $stderr))->cloud(self::KEY)->dispatch();
+        $wait = fn (#[\SensitiveParameter] string $stdout, #[\SensitiveParameter] string $stderr = '') => $this->cloudRun($this->engine($stdout, 2, $stderr))->wait();
+        $status = fn (#[\SensitiveParameter] string $stdout, #[\SensitiveParameter] string $stderr = '') => $this->cloudRun($this->engine($stdout, 2, $stderr))->status();
+
+        foreach (['config', 'stopped', 'authentication', 'plan_limit', 'connection', 'timeout', 'conflict', 'client_error', 'other'] as $type) {
+            $this->assertStringContainsString('Post "http://host/p?...": refused', $this->printed(static fn () => $dispatch($error($type))), $type);
+        }
+        $this->assertStringContainsString('": refused. Check the key', $this->printed(static fn () => $dispatch($error('authentication'))));
+        foreach ([$dispatch, $wait, $status] as $call) {
+            foreach ([$request, (string) json_encode(['event' => 'log', 'message' => $request])] as $stderr) {
+                $this->assertStringContainsString('step "S": GET http://host/p?...: http_500', $this->printed(static fn () => $call('', $stderr . "\n")));
+            }
+            $document = (string) json_encode(['passed' => 'no', 'errors' => [['message' => $request, 'count' => 1]]]);
+            foreach ([$error('config'), $error('other'), substr($error('config'), 0, -9), $request . "\n", $document . "\n"] as $stdout) {
+                $this->printed(static fn () => $call($stdout));
+            }
+        }
     }
 
     public function testIdsComeFromTheFieldsNotTheMessage(): void
@@ -436,6 +464,26 @@ class CloudOutputTest extends CloudTestCase
     private static function errorLine(array $error): string
     {
         return json_encode(['error' => $error], JSON_THROW_ON_ERROR) . "\n";
+    }
+
+    /**
+     * What PHP prints for the exception of $call, with the whole arguments. getTrace(), which an
+     * error tracker sends, has the objects too.
+     *
+     * @param \Closure(): mixed $call
+     */
+    private function printed(\Closure $call): string
+    {
+        $length = ini_set('zend.exception_string_param_max_len', '1000000');
+
+        try {
+            $printed = (string) $this->assertThrowsWithoutShowing('PW9', $call);
+        } finally {
+            ini_set('zend.exception_string_param_max_len', (string) $length);
+        }
+        $this->assertDoesNotMatchRegularExpression('/bob|PW9|TOK9/', $printed);
+
+        return $printed;
     }
 
     private function failure(\Closure $call): VoltTestException

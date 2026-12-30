@@ -95,7 +95,7 @@ final class Step
      *                                           was already called (a GET request has no body)
      * @throws ConfigException when called with more than the URL
      */
-    public function get(string $url): self
+    public function get(#[\SensitiveParameter] string $url): self
     {
         return $this->verb('GET', $url, func_num_args());
     }
@@ -110,7 +110,7 @@ final class Step
      * @throws InvalidRequestValidationException when the URL is not accepted
      * @throws ConfigException when called with more than the URL
      */
-    public function post(string $url): self
+    public function post(#[\SensitiveParameter] string $url): self
     {
         return $this->verb('POST', $url, func_num_args());
     }
@@ -125,7 +125,7 @@ final class Step
      * @throws InvalidRequestValidationException when the URL is not accepted
      * @throws ConfigException when called with more than the URL
      */
-    public function put(string $url): self
+    public function put(#[\SensitiveParameter] string $url): self
     {
         return $this->verb('PUT', $url, func_num_args());
     }
@@ -140,7 +140,7 @@ final class Step
      * @throws InvalidRequestValidationException when the URL is not accepted
      * @throws ConfigException when called with more than the URL
      */
-    public function patch(string $url): self
+    public function patch(#[\SensitiveParameter] string $url): self
     {
         return $this->verb('PATCH', $url, func_num_args());
     }
@@ -155,7 +155,7 @@ final class Step
      * @throws InvalidRequestValidationException when the URL is not accepted
      * @throws ConfigException when called with more than the URL
      */
-    public function delete(string $url): self
+    public function delete(#[\SensitiveParameter] string $url): self
     {
         return $this->verb('DELETE', $url, func_num_args());
     }
@@ -171,7 +171,7 @@ final class Step
      *                                           was already called
      * @throws ConfigException when called with more than the URL
      */
-    public function head(string $url): self
+    public function head(#[\SensitiveParameter] string $url): self
     {
         return $this->verb('HEAD', $url, func_num_args());
     }
@@ -187,7 +187,7 @@ final class Step
      *                                           was already called
      * @throws ConfigException when called with more than the URL
      */
-    public function options(string $url): self
+    public function options(#[\SensitiveParameter] string $url): self
     {
         return $this->verb('OPTIONS', $url, func_num_args());
     }
@@ -201,7 +201,8 @@ final class Step
      * body, and json('{}') for an empty object body. A string value that is exactly one reference,
      * such as '${qty}', is sent with the type of its value. A value from a data file, CSV or JSON, is
      * always text, so ['qty' => '${qty}'] sends "2": to send a number, write the body as a string, as
-     * in the second example, or use '${expr: int(qty)}'.
+     * in the second example, or use '${expr: int(qty)}'. A key can't hold ${...}; in a body written
+     * as a string it can.
      *
      * Example: $step->post('/cart')->json(['sku' => 'A-1', 'qty' => 2, 'price' => 19.9, 'gift' => false])
      * Example: $step->post('/cart')->json('{"sku":"A-1","qty":${qty}}')
@@ -210,7 +211,8 @@ final class Step
      *                                             null, arrays or \stdClass objects.
      *
      * @throws ConfigException when a value is NAN, INF, another kind of object, or not valid UTF-8,
-     *                         or the body nests more than 64 levels or contains itself
+     *                         a key has a ${...}, or the body nests more than 64 levels or contains
+     *                         itself
      * @throws InvalidRequestValidationException on a GET, HEAD or OPTIONS step
      */
     public function json(array|string $body): self
@@ -235,20 +237,26 @@ final class Step
     /**
      * Sends a form body (application/x-www-form-urlencoded unless header() sets a Content-Type).
      * Values are written as given, ints as strings, and URL-encoded during the run, after any
-     * ${...} reference is replaced: a ${name} with no value is sent as %24%7Bname%7D. A later body
-     * method replaces it.
+     * ${...} reference is replaced: a ${name} with no value is sent as %24%7Bname%7D. A field name
+     * can't hold ${...}. A later body method replaces it.
      *
      * Example: $step->post('/cart')->form(['product_id' => '42', 'qty' => 2, 'email' => '${email}'])
      *
      * @param array<array-key, mixed> $fields Field names to string or int values.
      *
-     * @throws ConfigException when a value is not a string or an int
+     * @throws ConfigException when a value is not a string or an int, or a name has a ${...}
      * @throws InvalidRequestValidationException on a GET, HEAD or OPTIONS step
      */
     public function form(array $fields): self
     {
         $written = [];
         foreach ($fields as $name => $value) {
+            $this->checkFixed(
+                'form',
+                'field name',
+                (string) $name,
+                "write the form as text, such as body('cart%5B\${id}%5D%5Bqty%5D=3', contentType: 'application/x-www-form-urlencoded')"
+            );
             if (! is_string($value) && ! is_int($value)) {
                 throw new ConfigException($this->prefix() . sprintf(
                     "form() field '%s' must be a string or an int, got %s",
@@ -281,11 +289,11 @@ final class Step
 
     /**
      * Sends a multipart/form-data body, as a browser sends an upload form: each field is one part,
-     * then each file, in field name order. Field values may hold ${...} references; names are sent
-     * as written. A file is a File, or a path string, which means File::path($string). The engine
-     * sets the Content-Type with the part boundary, so toArray(), run() and cloud() throw when
-     * header() sets one. run() and cloud() throw when a file given by path does not exist. A later
-     * body method replaces it.
+     * then each file, in field name order. Field values may hold ${...} references; names can't. A
+     * file is a File, or a path string, which means File::path($string). The engine sets the
+     * Content-Type with the part boundary, so toArray(), run() and cloud() throw when header() sets
+     * one. run() and cloud() throw when a file given by path does not exist. A later body method
+     * replaces it.
      *
      * Example: $step->post('/profile')->multipart(
      *     fields: ['name' => '${name}'],
@@ -296,8 +304,8 @@ final class Step
      * @param array<array-key, mixed> $files Form field names to a File or a path string.
      *
      * @throws ConfigException when both are empty, a field value is not a string or an int, a file
-     *                         is not a File or a non-blank path, a name has a line break or NUL, or
-     *                         a name is both a field and a file
+     *                         is not a File or a non-blank path, a name has a line break, NUL or
+     *                         ${...}, or a name is both a field and a file
      * @throws InvalidRequestValidationException on a GET, HEAD or OPTIONS step
      */
     public function multipart(array $fields = [], array $files = []): static
@@ -474,9 +482,10 @@ final class Step
      *                     with [N] or [*]. No filters, bracket keys or negative indexes.
      *
      * @throws ConfigException naming the step when $variable is blank or not valid UTF-8, $path is
-     *                         not a supported path, onFail: is given without required: true, or
-     *                         the "extract <variable>" label of a required extractor is already
-     *                         used by a check or another required extractor in the step
+     *                         not a supported path or has a ${...}, onFail: is given without
+     *                         required: true, or the "extract <variable>" label of a required
+     *                         extractor is already used by a check or another required extractor in
+     *                         the step
      */
     public function extractJson(string $variable, string $path, ?Pick $pick = null, bool $required = false, ?OnFail $onFail = null): self
     {
@@ -575,9 +584,10 @@ final class Step
      * @param string|null $attribute Leave it out to read the text.
      *
      * @throws ConfigException naming the step when $variable or $selector is blank or not valid
-     *                         UTF-8, $attribute is given blank or not valid UTF-8, onFail: is
-     *                         given without required: true, or the "extract <variable>" label is
-     *                         already used by a check or another required extractor in the step
+     *                         UTF-8, $attribute is given blank or not valid UTF-8, $selector or
+     *                         $attribute has a ${...}, onFail: is given without required: true, or
+     *                         the "extract <variable>" label is already used by a check or another
+     *                         required extractor in the step
      */
     public function extractHtml(string $variable, string $selector, ?string $attribute = null, ?Pick $pick = null, bool $required = false, ?OnFail $onFail = null): self
     {
@@ -588,6 +598,7 @@ final class Step
             if (Blank::is($attribute)) {
                 throw new ConfigException($this->prefix() . 'extractHtml() attribute is blank; leave attribute out to read the text');
             }
+            $this->checkFixed('extractHtml', 'attribute', $attribute, 'use a fixed attribute name');
         }
 
         return $this->addExtract('extractHtml', new Extract($variable, $selector, $attribute, 'html', $required, $onFail, $pick));
@@ -679,7 +690,7 @@ final class Step
      *                         is not valid UTF-8, name: is blank, or the label is already used by
      *                         another check in the step
      */
-    public function checkHeader(string $header, string $value, ?string $name = null, OnFail $onFail = OnFail::Record): self
+    public function checkHeader(string $header, #[\SensitiveParameter] string $value, ?string $name = null, OnFail $onFail = OnFail::Record): self
     {
         $header = $this->headerName('checkHeader', $header);
         $this->checkUtf8('checkHeader', 'value', $value);
@@ -700,7 +711,7 @@ final class Step
      *                         empty, a string is not valid UTF-8, name: is blank, or the label is
      *                         already used by another check in the step
      */
-    public function checkHeaderContains(string $header, string $text, ?string $name = null, OnFail $onFail = OnFail::Record): self
+    public function checkHeaderContains(string $header, #[\SensitiveParameter] string $text, ?string $name = null, OnFail $onFail = OnFail::Record): self
     {
         $header = $this->headerName('checkHeaderContains', $header);
         $this->checkNotEmpty('checkHeaderContains', 'text', $text);
@@ -741,7 +752,7 @@ final class Step
      *                         $pattern is empty, a string is not valid UTF-8, name: is blank, or
      *                         the label is already used by another check in the step
      */
-    public function checkHeaderMatches(string $header, string $pattern, ?string $name = null, OnFail $onFail = OnFail::Record): self
+    public function checkHeaderMatches(string $header, #[\SensitiveParameter] string $pattern, ?string $name = null, OnFail $onFail = OnFail::Record): self
     {
         $header = $this->headerName('checkHeaderMatches', $header);
         $this->checkNotEmpty('checkHeaderMatches', 'pattern', $pattern);
@@ -762,7 +773,7 @@ final class Step
      * @throws ConfigException naming the step when $body or name: is not valid UTF-8, name: is
      *                         blank, or the label is already used by another check in the step
      */
-    public function checkBodyEquals(string $body, ?string $name = null, OnFail $onFail = OnFail::Record): self
+    public function checkBodyEquals(#[\SensitiveParameter] string $body, ?string $name = null, OnFail $onFail = OnFail::Record): self
     {
         $this->checkUtf8('checkBodyEquals', 'body', $body);
 
@@ -782,7 +793,7 @@ final class Step
      *                         name: is blank, or the label is already used by another check in
      *                         the step
      */
-    public function checkBodyContains(string $text, ?string $name = null, OnFail $onFail = OnFail::Record): self
+    public function checkBodyContains(#[\SensitiveParameter] string $text, ?string $name = null, OnFail $onFail = OnFail::Record): self
     {
         $this->checkNotEmpty('checkBodyContains', 'text', $text);
 
@@ -802,7 +813,7 @@ final class Step
      *                         name: is blank, or the label is already used by another check in
      *                         the step
      */
-    public function checkBodyNotContains(string $text, ?string $name = null, OnFail $onFail = OnFail::Record): self
+    public function checkBodyNotContains(#[\SensitiveParameter] string $text, ?string $name = null, OnFail $onFail = OnFail::Record): self
     {
         $this->checkNotEmpty('checkBodyNotContains', 'text', $text);
 
@@ -822,7 +833,7 @@ final class Step
      *                         UTF-8, name: is blank, or the label is already used by another
      *                         check in the step
      */
-    public function checkBodyMatches(string $pattern, ?string $name = null, OnFail $onFail = OnFail::Record): self
+    public function checkBodyMatches(#[\SensitiveParameter] string $pattern, ?string $name = null, OnFail $onFail = OnFail::Record): self
     {
         $this->checkNotEmpty('checkBodyMatches', 'pattern', $pattern);
 
@@ -907,13 +918,14 @@ final class Step
      *                                                     can't hold exactly. To check for null,
      *                                                     use checkJsonType(type: 'null').
      *
-     * @throws ConfigException naming the step when $path is not a supported path, $value is null,
-     *                         not finite or a whole float of 2^53 or more, a string is not valid
-     *                         UTF-8, name: is blank, or the label is already used by another check
-     *                         in the step
+     * @throws ConfigException naming the step when $path is not a supported path or has a ${...},
+     *                         $value is null, not finite or a whole float of 2^53 or more, a string
+     *                         is not valid UTF-8, name: is blank, or the label is already used by
+     *                         another check in the step
      */
     public function checkJson(
         string $path,
+        #[\SensitiveParameter]
         string|int|float|bool|JsonNumber|null $value,
         ?string $name = null,
         OnFail $onFail = OnFail::Record,
@@ -932,9 +944,9 @@ final class Step
      *
      * Example: $step->checkJsonExists(path: 'data.token')
      *
-     * @throws ConfigException naming the step when $path is not a supported path, a string is not
-     *                         valid UTF-8, name: is blank, or the label is already used by another
-     *                         check in the step
+     * @throws ConfigException naming the step when $path is not a supported path or has a ${...}, a
+     *                         string is not valid UTF-8, name: is blank, or the label is already
+     *                         used by another check in the step
      */
     public function checkJsonExists(string $path, ?string $name = null, OnFail $onFail = OnFail::Record): self
     {
@@ -952,9 +964,9 @@ final class Step
      *
      * Example: $step->checkJsonMissing(path: 'error')
      *
-     * @throws ConfigException naming the step when $path is not a supported path, a string is not
-     *                         valid UTF-8, name: is blank, or the label is already used by another
-     *                         check in the step
+     * @throws ConfigException naming the step when $path is not a supported path or has a ${...}, a
+     *                         string is not valid UTF-8, name: is blank, or the label is already
+     *                         used by another check in the step
      */
     public function checkJsonMissing(string $path, ?string $name = null, OnFail $onFail = OnFail::Record): self
     {
@@ -973,9 +985,9 @@ final class Step
      *
      * @param string $type One of 'array', 'object', 'string', 'number', 'bool' or 'null'.
      *
-     * @throws ConfigException naming the step when $path is not a supported path, $type is not one
-     *                         of the six, a string is not valid UTF-8, name: is blank, or the label
-     *                         is already used by another check in the step
+     * @throws ConfigException naming the step when $path is not a supported path or has a ${...},
+     *                         $type is not one of the six, a string is not valid UTF-8, name: is
+     *                         blank, or the label is already used by another check in the step
      */
     public function checkJsonType(string $path, string $type, ?string $name = null, OnFail $onFail = OnFail::Record): self
     {
@@ -994,7 +1006,8 @@ final class Step
 
     /**
      * Checks the length of the list at $path in the JSON response body. Give exactly one of
-     * below:, atMost:, above:, atLeast: or exactly:, as a named argument. A value that is not a
+     * exactly:, below:, atMost:, above: or atLeast:, as a named argument. A plain number means
+     * exactly: checkJsonCount('data.items', 20) passes for a list of 20. A value that is not a
      * list fails. A failed check is counted in the check rate unless onFail: says otherwise.
      *
      * Leave name: out to use the derived label, such as "json $.data.items count > 0".
@@ -1002,24 +1015,24 @@ final class Step
      * Example: $step->checkJsonCount(path: 'data.items', above: 0)
      * Example: $step->checkJsonCount(path: 'data.items', exactly: 20, name: 'full page')
      *
+     * @param int|null $exactly Passes when the length is this.
      * @param int|null $below Passes when the length is less than this.
      * @param int|null $atMost Passes when the length is this or less.
      * @param int|null $above Passes when the length is more than this.
      * @param int|null $atLeast Passes when the length is this or more.
-     * @param int|null $exactly Passes when the length is this.
      *
-     * @throws ConfigException naming the step when $path is not a supported path, not exactly one
-     *                         of the five is given, the value is negative or below: 0, name: is
-     *                         blank or not valid UTF-8, or the label is already used by another
-     *                         check in the step
+     * @throws ConfigException naming the step when $path is not a supported path or has a ${...},
+     *                         not exactly one of the five is given, the value is negative or below:
+     *                         0, name: is blank or not valid UTF-8, or the label is already used by
+     *                         another check in the step
      */
     public function checkJsonCount(
         string $path,
+        ?int $exactly = null,
         ?int $below = null,
         ?int $atMost = null,
         ?int $above = null,
         ?int $atLeast = null,
-        ?int $exactly = null,
         ?string $name = null,
         OnFail $onFail = OnFail::Record,
     ): self {
@@ -1044,11 +1057,11 @@ final class Step
      *
      * Example: $step->checkJsonMatches(path: 'data.email', pattern: '@example\.com$')
      *
-     * @throws ConfigException naming the step when $path is not a supported path, $pattern is
-     *                         empty, a string is not valid UTF-8, name: is blank, or the label is
-     *                         already used by another check in the step
+     * @throws ConfigException naming the step when $path is not a supported path or has a ${...},
+     *                         $pattern is empty, a string is not valid UTF-8, name: is blank, or the
+     *                         label is already used by another check in the step
      */
-    public function checkJsonMatches(string $path, string $pattern, ?string $name = null, OnFail $onFail = OnFail::Record): self
+    public function checkJsonMatches(string $path, #[\SensitiveParameter] string $pattern, ?string $name = null, OnFail $onFail = OnFail::Record): self
     {
         $selector = $this->jsonPath('checkJsonMatches', $path);
         $this->checkNotEmpty('checkJsonMatches', 'pattern', $pattern);
@@ -1070,13 +1083,14 @@ final class Step
      * @param string|int|float|bool|JsonNumber|null $value A string ('' included), int, finite
      *                                                     float, true/false, or a JsonNumber.
      *
-     * @throws ConfigException naming the step when $path is not a supported path, $value is null,
-     *                         not finite or a whole float of 2^53 or more, a string is not valid
-     *                         UTF-8, name: is blank, or the label is already used by another check
-     *                         in the step
+     * @throws ConfigException naming the step when $path is not a supported path or has a ${...},
+     *                         $value is null, not finite or a whole float of 2^53 or more, a string
+     *                         is not valid UTF-8, name: is blank, or the label is already used by
+     *                         another check in the step
      */
     public function checkJsonContains(
         string $path,
+        #[\SensitiveParameter]
         string|int|float|bool|JsonNumber|null $value,
         ?string $name = null,
         OnFail $onFail = OnFail::Record,
@@ -1096,8 +1110,9 @@ final class Step
      *
      * Example: $step->checkHtmlExists(selector: 'form#checkout')
      *
-     * @throws ConfigException naming the step when $selector is blank or not valid UTF-8, name: is
-     *                         blank, or the label is already used by another check in the step
+     * @throws ConfigException naming the step when $selector is blank, has a ${...} or is not valid
+     *                         UTF-8, name: is blank, or the label is already used by another check
+     *                         in the step
      */
     public function checkHtmlExists(string $selector, ?string $name = null, OnFail $onFail = OnFail::Record): self
     {
@@ -1117,11 +1132,11 @@ final class Step
      *
      * Example: $step->checkHtmlText(selector: 'h1', text: 'Order placed')
      *
-     * @throws ConfigException naming the step when $selector is blank, a string is not valid
-     *                         UTF-8, name: is blank, or the label is already used by another check
-     *                         in the step
+     * @throws ConfigException naming the step when $selector is blank or has a ${...}, a string is
+     *                         not valid UTF-8, name: is blank, or the label is already used by
+     *                         another check in the step
      */
-    public function checkHtmlText(string $selector, string $text, ?string $name = null, OnFail $onFail = OnFail::Record): self
+    public function checkHtmlText(string $selector, #[\SensitiveParameter] string $text, ?string $name = null, OnFail $onFail = OnFail::Record): self
     {
         $selector = $this->cssSelector('checkHtmlText', $selector);
         $this->checkUtf8('checkHtmlText', 'text', $text);
@@ -1186,19 +1201,13 @@ final class Step
      *                         is not valid UTF-8, name: is blank, or the label is already used by
      *                         another check in the step
      */
-    public function checkFinalUrl(string $url, ?string $name = null, OnFail $onFail = OnFail::Record): self
+    public function checkFinalUrl(#[\SensitiveParameter] string $url, ?string $name = null, OnFail $onFail = OnFail::Record): self
     {
         $this->checkUtf8('checkFinalUrl', 'url', $url);
         // The engine compares with Go's url.URL.String(), so a value Go can't parse, or one
         // without a lower-case scheme and a host, would fail on every request.
         if (! FinalUrl::isValid($url)) {
-            $hint = FinalUrl::hint($url);
-
-            throw new ConfigException($this->prefix() . sprintf(
-                'checkFinalUrl() takes an absolute http(s) URL, got %s%s',
-                Check::quoteShort($url),
-                $hint === '' ? '' : '; ' . $hint
-            ));
+            throw new ConfigException($this->prefix() . 'checkFinalUrl() takes an absolute http(s) URL, got ' . FinalUrl::refused($url));
         }
 
         return $this->addCheck('checkFinalUrl', new Check('url', null, 'equals', $url, $name, $onFail));
@@ -1217,7 +1226,7 @@ final class Step
      *                         name: is blank, or the label is already used by another check in
      *                         the step
      */
-    public function checkFinalUrlContains(string $text, ?string $name = null, OnFail $onFail = OnFail::Record): self
+    public function checkFinalUrlContains(#[\SensitiveParameter] string $text, ?string $name = null, OnFail $onFail = OnFail::Record): self
     {
         $this->checkNotEmpty('checkFinalUrlContains', 'text', $text);
 
@@ -1238,7 +1247,7 @@ final class Step
      *                         UTF-8, name: is blank, or the label is already used by another
      *                         check in the step
      */
-    public function checkFinalUrlMatches(string $pattern, ?string $name = null, OnFail $onFail = OnFail::Record): self
+    public function checkFinalUrlMatches(#[\SensitiveParameter] string $pattern, ?string $name = null, OnFail $onFail = OnFail::Record): self
     {
         $this->checkNotEmpty('checkFinalUrlMatches', 'pattern', $pattern);
 
@@ -1813,7 +1822,8 @@ final class Step
     }
 
     /**
-     * The step name and its URL when the URL is a path that needs VoltTest::target(), else null.
+     * The step name and its URL, without its secrets, when the URL is a path that needs
+     * VoltTest::target(), else null.
      *
      * @internal
      *
@@ -1823,7 +1833,7 @@ final class Step
     {
         $url = $this->request->relativeUrl();
 
-        return $url === null ? null : [$this->name, $url];
+        return $url === null ? null : [$this->name, Address::shown($url)];
     }
 
     /**
@@ -1875,13 +1885,15 @@ final class Step
     }
 
     /**
-     * @throws ConfigException naming the step when a multipart field or file name has a CR, LF or NUL
+     * @throws ConfigException naming the step when a multipart field or file name has a CR, LF, NUL
+     *                         or ${...}
      */
     private function checkPartName(string $kind, string $name): void
     {
         if (strpbrk($name, "\r\n\0") !== false) {
             throw new ConfigException($this->prefix() . sprintf('multipart() %s name must not contain a line break (CR or LF) or NUL', $kind));
         }
+        $this->checkFixed('multipart', $kind === 'file' ? 'field name of a file' : 'field name', $name, 'use a fixed name');
     }
 
     private static function article(string $type): string
@@ -1893,7 +1905,7 @@ final class Step
      * @throws InvalidRequestValidationException when the URL is not accepted, or the method can't have the body already set
      * @throws ConfigException when the verb got more than the URL
      */
-    private function verb(string $method, string $url, int $argumentCount): self
+    private function verb(string $method, #[\SensitiveParameter] string $url, int $argumentCount): self
     {
         // PHP drops extra positional arguments silently, so 1.x calls such as post($url, $body) would lose the body.
         if ($argumentCount > 1) {
@@ -1911,7 +1923,8 @@ final class Step
      * @param int $depth Arrays and objects around $value, counting $value itself.
      *
      * @throws ConfigException naming the value's path when it is NAN, INF or an object other than
-     *                         \stdClass, or when the body nests more than MAX_JSON_DEPTH levels
+     *                         \stdClass, or a key in it has a ${...}, or when the body nests more
+     *                         than MAX_JSON_DEPTH levels
      */
     private function checkJsonValue(mixed $value, string $path, int $depth = 1): void
     {
@@ -1933,6 +1946,7 @@ final class Step
                 ));
             }
             foreach ((array) $value as $key => $child) {
+                $this->checkFixed('json', 'key in ' . $path, (string) $key, 'write the body as a JSON string, such as json(\'{"items":{"${id}":2}}\')');
                 $this->checkJsonValue($child, $path . '[' . var_export($key, true) . ']', $depth + 1);
             }
         }
@@ -1945,7 +1959,7 @@ final class Step
      *
      * @throws ConfigException naming the step and $method
      */
-    private function addCheck(string $method, Check $check): self
+    private function addCheck(string $method, #[\SensitiveParameter] Check $check): self
     {
         $name = $check->name();
         if ($name !== null) {
@@ -1962,7 +1976,7 @@ final class Step
                 throw new ConfigException($this->prefix() . sprintf(
                     '%s(): the label %s is already used by checks[%d]; set a name: that is unique in the step',
                     $method,
-                    Check::quoteShort($label),
+                    Check::quoteShort(Address::inText($label)),
                     $k
                 ));
             }
@@ -2036,10 +2050,29 @@ final class Step
     /**
      * @throws ConfigException naming the step and $method when $value is not valid UTF-8
      */
-    private function checkUtf8(string $method, string $argument, string $value): void
+    private function checkUtf8(string $method, string $argument, #[\SensitiveParameter] string $value): void
     {
         if (preg_match('//u', $value) !== 1) {
             throw new ConfigException($this->prefix() . sprintf('%s() %s must be valid UTF-8', $method, $argument));
+        }
+    }
+
+    /**
+     * Refuses a ${...} where the engine uses $text as written: the test would send or look for that
+     * text and give a wrong result without an error.
+     *
+     * @throws ConfigException naming the step and $method, with $instead behind it
+     */
+    private function checkFixed(string $method, string $what, string $text, string $instead): void
+    {
+        if (str_contains($text, '${')) {
+            throw new ConfigException($this->prefix() . sprintf(
+                "%s() %s can't hold \${...}, because it is used as written, got %s; %s",
+                $method,
+                $what,
+                Check::quoteShort($text),
+                $instead
+            ));
         }
     }
 
@@ -2062,7 +2095,7 @@ final class Step
      *
      * @throws ConfigException naming the step and $method when $value is empty or not valid UTF-8
      */
-    private function checkNotEmpty(string $method, string $argument, string $value): void
+    private function checkNotEmpty(string $method, string $argument, #[\SensitiveParameter] string $value): void
     {
         $this->checkUtf8($method, $argument, $value);
         if ($value === '') {
@@ -2071,10 +2104,14 @@ final class Step
     }
 
     /**
-     * @throws ConfigException naming the step and $method when $path is not a supported path
+     * @throws ConfigException naming the step and $method when $path has a ${...} or is not a supported
+     *                         path
      */
     private function jsonPath(string $method, string $path, bool $extract = false): string
     {
+        $this->checkUtf8($method, 'path', $path);
+        $this->checkFixed($method, 'path', $path, 'use a fixed path');
+
         try {
             return JsonPath::normalize($method, $path, $extract);
         } catch (ConfigException $e) {
@@ -2089,7 +2126,7 @@ final class Step
      * @throws ConfigException naming the step and $method when $value is null, not finite, a
      *                         whole float a float can't hold exactly, or invalid UTF-8
      */
-    private function jsonScalar(string $method, string $path, string|int|float|bool|JsonNumber|null $value): string|int|float|bool|JsonNumber
+    private function jsonScalar(string $method, string $path, #[\SensitiveParameter] string|int|float|bool|JsonNumber|null $value): string|int|float|bool|JsonNumber
     {
         if ($value === null) {
             if ($method === 'checkJson') {
@@ -2130,11 +2167,15 @@ final class Step
     /**
      * CSS is not checked here; the engine compiles the selector before the first request.
      *
-     * @throws ConfigException naming the step and $method when $selector is blank or not valid UTF-8
+     * @throws ConfigException naming the step and $method when $selector is blank, has a ${...} or
+     *                         is not valid UTF-8
      */
     private function cssSelector(string $method, string $selector): string
     {
         $this->checkUtf8($method, 'selector', $selector);
+        $this->checkFixed($method, 'selector', $selector, $method === 'extractHtml'
+            ? 'use a fixed selector'
+            : 'use a fixed selector, or look for the text with $step->assert("body contains (\'cart[\' + id + \'][qty]\')", name: \'...\')');
         if (Blank::is($selector)) {
             throw new ConfigException($this->prefix() . sprintf('%s() selector is blank; pass a CSS selector such as "h1"', $method));
         }

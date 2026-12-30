@@ -62,6 +62,7 @@ abstract class Scenario
      * @throws VoltTestException as VoltTest::run() describes
      */
     final public static function run(
+        #[\SensitiveParameter]
         string $target,
         ?Load $load = null,
         array $http = [],

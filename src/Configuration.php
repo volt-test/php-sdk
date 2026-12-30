@@ -145,7 +145,7 @@ class Configuration
      * @throws ConfigException when the value is not an absolute http(s) URL or a ${variable},
      *                         or has a query string or fragment
      */
-    public function setBaseUrl(string $baseUrl): self
+    public function setBaseUrl(#[\SensitiveParameter] string $baseUrl): self
     {
         $this->restoreBaseUrl($baseUrl);
         $this->targetUrl = str_starts_with($baseUrl, '${') ? null : $baseUrl;
@@ -161,18 +161,20 @@ class Configuration
      * @throws ConfigException when the value is not an absolute http(s) URL or a ${variable},
      *                         or has a query string or fragment
      */
-    public function restoreBaseUrl(string $baseUrl): self
+    public function restoreBaseUrl(#[\SensitiveParameter] string $baseUrl): self
     {
         if (! str_starts_with($baseUrl, '${') && ! self::isAbsoluteHttpUrl($baseUrl)) {
             throw new ConfigException(sprintf(
-                "target.base_url must be an absolute http(s) URL such as 'https://api.example.com' or start with \${...}, got '%s'",
-                $baseUrl
+                "target.base_url must be an absolute http(s) URL such as 'https://api.example.com' or start with \${...}, got '%s'%s",
+                Address::shown($baseUrl),
+                Address::advice($baseUrl)
             ));
         }
         if (strpbrk($baseUrl, '?#') !== false) {
             throw new ConfigException(sprintf(
-                "target.base_url must not contain a query string or fragment, got '%s'",
-                $baseUrl
+                "target.base_url must not contain a query string or fragment, got '%s'%s",
+                Address::shown($baseUrl),
+                Address::advice($baseUrl)
             ));
         }
         $this->baseUrl = $baseUrl;
@@ -195,7 +197,7 @@ class Configuration
      *
      * @internal
      */
-    public function restoreTargetUrl(string $url): self
+    public function restoreTargetUrl(#[\SensitiveParameter] string $url): self
     {
         $this->targetUrl = $url;
 
@@ -516,7 +518,7 @@ class Configuration
         return false;
     }
 
-    private static function isAbsoluteHttpUrl(string $url): bool
+    private static function isAbsoluteHttpUrl(#[\SensitiveParameter] string $url): bool
     {
         $parts = parse_url($url);
         if ($parts === false || ! isset($parts['scheme'], $parts['host']) || $parts['host'] === '') {
