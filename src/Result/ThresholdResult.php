@@ -81,7 +81,8 @@ final readonly class ThresholdResult implements Failure
      * rounded in the same way and printed in seconds, e.g. 1.82s.
      *
      * Lines look like "Checkout/Pay: p95 < 500ms (actual 612.4ms)", "error_rate < 1% (actual 0.4%), passed"
-     * and "Buyer/Pay: p95 < 500ms (no data: nothing was measured)".
+     * and "Buyer/Pay: p95 < 500ms (no data: nothing was measured)". The text can change in any 2.x version.
+     * In code, read the properties, such as `$expr`, `$actual` and `$passed`.
      *
      * Example: foreach ($result->thresholds as $threshold) { echo $threshold->describe(), "\n"; }
      */

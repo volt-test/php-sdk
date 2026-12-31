@@ -5,7 +5,7 @@ namespace VoltTest\Result;
 /**
  * Failed requests that share one error text. The text can contain the request URL with its
  * query string, so take care before printing it in a shared log; describe() lines never
- * include it.
+ * include it. The text can change in any 2.x version.
  *
  * Example: foreach ($result->errors as $error) { printf("%dx %s\n", $error->count, $error->message); }
  */

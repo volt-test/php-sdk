@@ -10,7 +10,8 @@ namespace VoltTest\Result;
 final readonly class CheckResult implements Failure
 {
     /**
-     * @param string $name The check's name, e.g. "status in [200]".
+     * @param string $name The check's name. A check without a `name:` gets one, such as "status in [200]",
+     *                     which can change in any 2.x version.
      * @param string $scenario The scenario of the step the check is on.
      * @param string $step The step the check is on; for a step group's repeat_max, the group's name.
      * @param string|null $type The kind of check, e.g. "status" or "json"; null when the engine
@@ -75,7 +76,8 @@ final readonly class CheckResult implements Failure
      * failed once never prints 100%.
      *
      * Lines look like `Browse/Slow page: check "status in [200]" failed 3 of 197 (98.47% passed)` and
-     * `Browse/Slow page: check "status in [200]" passed 196 of 196`.
+     * `Browse/Slow page: check "status in [200]" passed 196 of 196`. The text can change in any 2.x version.
+     * In code, read the properties, such as `$step`, `$passes` and `$fails`.
      *
      * Example: foreach ($result->checks as $check) { echo $check->describe(), "\n"; }
      */
