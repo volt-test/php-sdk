@@ -8,6 +8,8 @@ use Tests\Support\RawServer;
 use VoltTest\Engine;
 use VoltTest\Exceptions\ErrorHandler;
 use VoltTest\Load\Load;
+use VoltTest\Result\ErrorDetail;
+use VoltTest\Result\Failure;
 use VoltTest\ScenarioBuilder;
 use VoltTest\Step;
 use VoltTest\VoltTest;
@@ -196,7 +198,11 @@ class EngineNewVisitorSmokeTest extends TestCase
      */
     private function visitsByVu(VoltTest $test, int $vus = 2): array
     {
-        $this->assertTrue($test->run()->passed());
+        $result = $test->run();
+        $this->assertTrue($result->passed(), 'The run did not pass: ' . implode('; ', [
+            ...array_map(static fn (Failure $failure): string => $failure->describe(), $result->failures()),
+            ...array_map(static fn (ErrorDetail $error): string => "{$error->count}x {$error->message}", $result->errors),
+        ]));
         $byVu = [];
         foreach ($this->server->requests() as $request) {
             $target = explode(' ', $request['request'])[1] ?? '';
