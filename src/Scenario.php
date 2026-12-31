@@ -10,8 +10,8 @@ use VoltTest\Result\Result;
 
 /**
  * A scenario as a class: extend it, add the steps in steps(), and pass the class to
- * VoltTest::scenarios(). It writes the same definition as the inline form, VoltTest::scenario(). To
- * run one class alone, call run() on it.
+ * VoltTest::scenarios(). It writes the same definition as a scenario made with VoltTest::scenario().
+ * To run one class alone, call run() on it.
  *
  * Example: final class BuyerScenario extends Scenario { public function steps(Steps $s): void { $s->step('Home')->get('/'); } }
  * Example: BuyerScenario::run(target: 'https://shop.example.com', load: Load::constant(virtualUsers: 10, duration: '1m'))
@@ -19,9 +19,9 @@ use VoltTest\Result\Result;
 abstract class Scenario
 {
     /**
-     * Sets the scenario's name, weight, think time, data file and the other settings of the inline
-     * form. Runs before steps(). The default sets nothing. A relative path of a data file is read from
-     * the folder of the class file.
+     * Sets the scenario's name, weight, think time, data file and its other settings. Runs before
+     * steps(). The default sets nothing. A relative path of a data file is read from the folder of the
+     * class file.
      *
      * Example: $c->thinkTime('1s-3s')->weight(70);
      * Example: $c->data(Csv::file('users.csv'))

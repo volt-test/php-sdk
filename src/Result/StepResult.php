@@ -6,7 +6,8 @@ use VoltTest\Duration;
 
 /**
  * One step's requests over the run. A value the engine left out is 0 or null; a step that never
- * sent a request has null percentiles and timing.
+ * sent a request has null percentiles and timing. `avg` and `min` are then `0s`, so check `requests`
+ * first.
  *
  * Example: $step = $result->scenario('Checkout')->step('Pay'); printf("%s: p99 %s\n", $step->name, $step->p99);
  */
@@ -17,7 +18,8 @@ final readonly class StepResult
      * @param int $requests Requests sent.
      * @param int $successfulRequests Requests the engine counted as successful.
      * @param int $failedRequests Requests the engine counted as failed.
-     * @param float $rps Requests per second over the run.
+     * @param float $rps The step's requests per second. A limit on `rps` counts in another way, see
+     *                   `Threshold::rps()`.
      * @param float $errorRate Failed requests in percent (0 to 100).
      * @param Duration|null $avg Mean response time, in whole milliseconds truncated by the engine.
      * @param Duration|null $min Fastest response time, in whole milliseconds truncated by the engine.

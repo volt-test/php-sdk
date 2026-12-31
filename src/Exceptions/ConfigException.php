@@ -3,7 +3,8 @@
 namespace VoltTest\Exceptions;
 
 /**
- * Thrown when a test definition is invalid; the message names the definition key at fault.
+ * Thrown when a setting of the test or of cloud() is wrong, or when a file or the engine that the test
+ * needs is missing. The message says which one.
  */
 class ConfigException extends VoltTestException
 {

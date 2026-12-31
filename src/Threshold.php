@@ -7,10 +7,10 @@ use VoltTest\Exceptions\ConfigException;
 use VoltTest\Exceptions\VoltTestException;
 
 /**
- * A pass/fail rule for thresholds(), on the test, a scenario or a step. It writes the same
- * definition as its string: Threshold::p95(below: '500ms') is "p95 < 500ms".
+ * A pass/fail limit (threshold) for thresholds(), on the test, a scenario or a step. It writes the
+ * same definition as its string: Threshold::p95(below: '500ms') is "p95 < 500ms".
  *
- * Each metric factory takes exactly one of five named words: below: (<), atMost: (<=),
+ * Each method for a metric takes exactly one of five named words: below: (<), atMost: (<=),
  * above: (>), atLeast: (>=) or exactly: (==). A value without a word means below:, but atLeast: for
  * checkRate(), requests(), iterations() and rps(). Durations are a Duration or a string such as
  * '500ms' or '1.5s' (us, ms, s or m); rates a percentage string such as '1%'; counts a whole
@@ -34,8 +34,9 @@ final readonly class Threshold
     }
 
     /**
-     * A rule from a threshold string such as 'p95 < 500ms', kept exactly as written. A metric name
-     * the SDK doesn't know is passed to the engine, which decides on it.
+     * A limit from a string such as 'p95 < 500ms', kept exactly as written. A metric that doesn't exist
+     * is only found when the test runs: `run()` then throws an EngineException, and `dispatch()` a
+     * ConfigException.
      *
      * Example: Threshold::make('error_rate < 1%')->abortOnFail(delay: '30s')
      *

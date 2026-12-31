@@ -90,6 +90,8 @@ final class Step
      *
      * @param string $url An absolute http(s) URL, a URL starting with ${...}, or a path starting
      *                    with '/' that is appended to the base URL set with VoltTest::target().
+     *                    After the `?`, write `${name|urlencode}` when a value can have a space or
+     *                    a `&`.
      *
      * @throws InvalidRequestValidationException when the URL is not accepted, or a body method
      *                                           was already called (a GET request has no body)
@@ -1146,10 +1148,11 @@ final class Step
     }
 
     /**
-     * Checks the total time of this step's request, the same measurement as the duration
-     * thresholds. Give exactly one of below:, atMost:, above:, atLeast: or exactly:, as a named
-     * argument: a Duration, or a string with a number and one unit (us, ms, s or m) such as
-     * '500ms' or '1.5s'. A failed check is counted in the check rate unless onFail: says otherwise.
+     * Checks the time of this step's request, from just before the request is sent until the whole
+     * answer has arrived, redirects included. Limits (thresholds) such as p95 use the same time.
+     * Give exactly one of below:, atMost:, above:, atLeast: or exactly:, as a named argument: a
+     * Duration, or a string with a number and one unit (us, ms, s or m) such as '500ms' or '1.5s'.
+     * A failed check is counted in the check rate unless onFail: says otherwise.
      *
      * Leave name: out to use the derived label, such as "timing duration < 500ms".
      *
@@ -1330,13 +1333,13 @@ final class Step
     }
 
     /**
-     * Sets pass/fail rules for this step alone. An empty list clears them; a later call replaces
-     * them. Iteration metrics (iterations, iteration_duration...) belong on the test or a scenario.
+     * Sets pass/fail limits (thresholds) for this step alone. An empty list clears them; a later call
+     * replaces them. Iteration metrics (iterations, iteration_duration...) belong on the test or a scenario.
      *
      * Example: $step->thresholds(['p95 < 300ms', 'check_rate > 99.5%'])
      * Example: $step->thresholds([Threshold::p95(below: '500ms'), Threshold::errorRate(below: '1%')->abortOnFail()])
      *
-     * @param array<array-key, mixed> $thresholds A list of threshold strings and Threshold rules.
+     * @param array<array-key, mixed> $thresholds A list of limits, each a string or a `Threshold`.
      *
      * @throws ConfigException naming thresholds[i] when an entry is not a non-blank string or a
      *                         Threshold, is not a valid expression for a known metric (with the engine's
@@ -1356,8 +1359,9 @@ final class Step
 
     /**
      * Sets whether this step follows redirects, overriding http(followRedirects:, maxRedirects:)
-     * for it. With false, checks and extractors see the 3xx response and its Location header. A
-     * later call replaces both values.
+     * for it. Without this call, redirects are followed, unless `http(followRedirects: false)` is set.
+     * With false, checks and extractors see the 3xx response and its Location header. A later call
+     * replaces both values.
      *
      * Example: $step->get('/old-link')->followRedirects(false)->checkStatus(301)
      * Example: $step->get('/login')->followRedirects(true, max: 3)
@@ -1572,6 +1576,7 @@ final class Step
     /**
      * Sets the most time for the whole request, redirects and the body included, overriding
      * http(timeout:) for this step. A request that takes longer fails. A later call replaces it.
+     * Without it, `http(timeout:)` applies, 30 seconds by default.
      *
      * Example: $step->get('/search?q=shoes')->timeout('2s')
      *

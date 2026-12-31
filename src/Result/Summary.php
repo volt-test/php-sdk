@@ -6,7 +6,7 @@ use VoltTest\Duration;
 
 /**
  * The whole run's requests and iterations, every scenario and step together. A value the
- * engine left out is 0 or null.
+ * engine left out is 0 or null. With no requests, `avg` and `min` are `0s`, so check `requests` first.
  *
  * Example: printf("%d requests, p95 %s, %.2f%% errors\n", $result->summary->requests, $result->summary->p95, $result->summary->errorRate);
  */
@@ -16,7 +16,8 @@ final readonly class Summary
      * @param int $requests Requests sent.
      * @param int $successfulRequests Requests the engine counted as successful.
      * @param int $failedRequests Requests the engine counted as failed.
-     * @param float $rps Requests per second over the run.
+     * @param float $rps All requests divided by the whole time the test ran. A limit on `rps` counts in
+     *                   another way, see `Threshold::rps()`.
      * @param float $errorRate Failed requests in percent (0 to 100).
      * @param Duration|null $avg Mean response time, in whole milliseconds truncated by the engine.
      * @param Duration|null $min Fastest response time, in whole milliseconds truncated by the engine.

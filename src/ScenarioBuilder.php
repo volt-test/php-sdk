@@ -12,7 +12,7 @@ use VoltTest\Load\Load;
 use VoltTest\Load\Stages;
 
 /**
- * The inline form of a scenario, which VoltTest::scenario() returns.
+ * What `$test->scenario()` returns: a scenario written in the test file.
  */
 final class ScenarioBuilder
 {
@@ -511,12 +511,13 @@ final class ScenarioBuilder
     }
 
     /**
-     * Sets pass/fail rules for this scenario. An empty list clears them; a later call replaces them.
+     * Sets pass/fail limits (thresholds) for this scenario. An empty list clears them; a later call
+     * replaces them.
      *
      * Example: $scenario->thresholds(['p95 < 800ms', 'iteration_duration < 10s'])
      * Example: $scenario->thresholds([Threshold::p95(below: '500ms'), Threshold::errorRate(below: '1%')->abortOnFail()])
      *
-     * @param array<array-key, mixed> $thresholds A list of threshold strings and Threshold rules.
+     * @param array<array-key, mixed> $thresholds A list of limits, each a string or a `Threshold`.
      *
      * @throws ConfigException naming thresholds[i] when an entry is not a non-blank string or a
      *                         Threshold, is not a valid expression for a known metric (with the engine's

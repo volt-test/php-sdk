@@ -9,6 +9,8 @@ use VoltTest\Result\Result;
  * or when PHP got SIGINT or SIGTERM during the run, whatever its status. dispatch() and wait()
  * throw it for the same reasons, and wait() also when a run was stopped or aborted before it had
  * any result; the message says whether the cloud run was stopped or is still going.
+ *
+ * On Ctrl-C this needs the PHP extension `pcntl`, which Windows doesn't have: without it, Ctrl-C ends PHP.
  */
 class RunStoppedException extends VoltTestException
 {
@@ -25,14 +27,15 @@ class RunStoppedException extends VoltTestException
     /**
      * The engine's exit code: 130 when the signal stopped the run, 0 or 1 when it had ended or a
      * threshold had aborted it, or the code of a killed engine. For a cloud run also 0 when it was
-     * started and not stopped, and 2 when its stop was not confirmed.
+     * started and not stopped, and 2 when its stop was not confirmed. It can be 0, so don't use it as
+     * the exit code of your own script.
      *
      * Example:
      * try {
      *     $result = $test->run();
      * } catch (RunStoppedException $e) {
-     *     echo $e->getMessage(), "\n";
-     *     exit($e->exitCode());
+     *     echo $e->getMessage(), ' Exit code of the engine: ', $e->exitCode(), "\n";
+     *     exit(2); // not exitCode(), which can be 0
      * }
      */
     public function exitCode(): int

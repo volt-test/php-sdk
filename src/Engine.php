@@ -46,10 +46,10 @@ final class Engine
      *    working directory and run by its real path.
      * 2. The first `volt-test` (`volt-test.exe` on Windows) in a PATH directory. Empty PATH entries
      *    are skipped, so the working directory is never searched, and so is the engine in
-     *    Composer's bin directory, which step 3 handles.
-     * 3. The engine the SDK installs in Composer's bin directory. When it is missing or another
-     *    version, the run downloads it first, checks its SHA-256 and prints nothing; when that
-     *    fails, the run throws EngineInstallException.
+     *    `vendor/bin`, which step 3 handles.
+     * 3. The engine the SDK installs in `vendor/bin`. When it is missing or another version, the run
+     *    downloads it first, checks its SHA-256 and prints nothing; when that fails, the run throws
+     *    EngineInstallException.
      *
      * With an engine from VOLTTEST_BINARY or PATH that can't run 2.0 definitions, or is a 2.0 preview
      * too old for this SDK, the run throws an UnsupportedByEngineException that names where it was
@@ -64,7 +64,7 @@ final class Engine
 
     /**
      * The binary path. For locate(), this looks the engine up as locate() describes and installs it
-     * when Composer's bin directory is used and holds no engine of the pinned version.
+     * when `vendor/bin` is used and holds no engine of the pinned version.
      *
      * @internal
      *
@@ -78,7 +78,7 @@ final class Engine
 
     /**
      * The binary path, and where locate() found it: 'VOLTTEST_BINARY', 'PATH', or null for
-     * Engine::at() and Composer's bin directory.
+     * Engine::at() and `vendor/bin`.
      *
      * @internal
      *
@@ -121,7 +121,7 @@ final class Engine
     }
 
     /**
-     * The first engine in a PATH directory other than the one in Composer's bin directory, or null.
+     * The first engine in a PATH directory other than the one in `vendor/bin`, or null.
      * Walked here rather than with a shell or Symfony's ExecutableFinder, which both treat an empty
      * entry as the working directory.
      */

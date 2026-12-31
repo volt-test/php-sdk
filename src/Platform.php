@@ -5,7 +5,7 @@ namespace VoltTest;
 use VoltTest\Exceptions\EngineInstallException;
 
 /**
- * Installs the engine binary in Composer's bin directory.
+ * Installs the engine binary in `vendor/bin`.
  */
 final class Platform
 {
@@ -192,9 +192,9 @@ final class Platform
     }
 
     /**
-     * Installs the engine in Composer's bin directory unless the pinned version is already there,
-     * and returns its path. The download is checked against a pinned SHA-256. Safe to call from
-     * parallel processes. Prints nothing.
+     * Installs the engine in `vendor/bin` unless the pinned version is already there, and returns its
+     * path. The download is checked against a pinned SHA-256. Safe to call from parallel processes.
+     * Prints nothing.
      *
      * Example: $path = Platform::ensureInstalled();
      *

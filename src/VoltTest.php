@@ -312,7 +312,8 @@ final class VoltTest
     /**
      * Sets the load model; a later call replaces an earlier one. It runs the scenarios without a
      * load() of their own. When every load scenario has its own load(), toArray(), run() and
-     * cloud() throw if this is set, so leave it out.
+     * cloud() throw if this is set, so leave it out. Without any load, one virtual user runs one
+     * iteration.
      *
      * Example: $test->load(Load::constant(virtualUsers: 100, duration: '5m'))
      * Example: $test->load(Load::rate(rps: 50, duration: '5m', preallocatedVirtualUsers: 30, maxVirtualUsers: 100))
@@ -526,7 +527,8 @@ final class VoltTest
 
     /**
      * Sets the HTTP status codes that count as a successful request for steps without a status
-     * check. An empty list clears it; a later call replaces it.
+     * check. The list replaces the default, 200 to 399, so name every status that is right. An empty
+     * list clears it; a later call replaces it.
      *
      * Example: $test->expectedStatuses([200, 201, 302])
      *
@@ -542,10 +544,11 @@ final class VoltTest
     }
 
     /**
-     * Sets pass/fail rules for the whole test. An empty list clears yours; a later call replaces them.
+     * Sets pass/fail limits (thresholds) for the whole test. An empty list clears yours; a later call
+     * replaces them.
      *
-     * Without a rule on error_rate or failed here, "failed < 1" is added, except to a test read by
-     * fromJson(): one failed request makes the result Failed. A rule on a scenario or a step does not
+     * Without a limit on error_rate or failed here, "failed < 1" is added, except to a test read by
+     * fromJson(): one failed request makes the result Failed. A limit on a scenario or a step does not
      * replace it. For a stress test that accepts failed requests, 'error_rate <= 100%' allows all of
      * them. The result is still Failed when no request got any answer, or when a `checkStatus()` without
      * `onFail: OnFail::Record` fails.
@@ -554,7 +557,7 @@ final class VoltTest
      * Example: $test->thresholds([Threshold::p95(below: '500ms'), Threshold::errorRate(below: '1%')->abortOnFail()])
      * Example: $test->thresholds(['error_rate <= 100%'])
      *
-     * @param array<array-key, mixed> $thresholds A list of threshold strings and Threshold rules.
+     * @param array<array-key, mixed> $thresholds A list of limits, each a string or a `Threshold`.
      *
      * @throws ConfigException naming thresholds[i] when an entry is not a non-blank string or a
      *                         Threshold, is not a valid expression for a known metric (with the engine's
@@ -571,7 +574,7 @@ final class VoltTest
     /**
      * Sets the engine binary run() and cloud() start; a later call replaces it. Without it, run() uses
      * Engine::locate(), looked up when the test first runs: VOLTTEST_BINARY when set, else the first
-     * `volt-test` on PATH outside Composer's bin directory, else the engine the SDK installs there.
+     * `volt-test` on PATH outside `vendor/bin`, else the engine the SDK installs there.
      * See Engine::locate() for the details.
      *
      * Example: $test->engine(Engine::at('/usr/local/bin/volt-test'))
@@ -622,7 +625,7 @@ final class VoltTest
      *
      * Example: $test->scenario('Browse', weight: 70); $test->scenario('Buy', weight: 30);
      *
-     * @param int|null $weight Relative chance that a virtual user runs this scenario, at least 1.
+     * @param int|null $weight Relative chance that an iteration runs this scenario, at least 1.
      *
      * @throws ConfigException when the name is blank or already used, or the weight is below 1
      */
@@ -928,7 +931,7 @@ final class VoltTest
      * script. Addresses in it have no user name, password, query or fragment, and are only
      * "https://..." when it isn't clear where a password ends. A secret in the path of an address does
      * show, and a check without a name can show the value it expects; ${env.NAME} is printed as
-     * written, never its value, except that a certificate error can name the real host. After a stop
+     * written, never its value, except that a connection error can show the real host. After a stop
      * signal the text comes before the exception or the call of your own signal handler. Nothing is
      * printed when the engine could not run the test or had to be killed, in a web request, or when the
      * script has closed STDOUT.
@@ -963,11 +966,11 @@ final class VoltTest
      * running until the test's end. On Windows no handler is installed.
      *
      * Without engine(), or with Engine::locate(), the first run() looks the engine up in this
-     * order: VOLTTEST_BINARY, then the first `volt-test` on PATH outside Composer's bin directory,
-     * then Composer's bin directory, where run() first installs the engine when it is missing or
-     * another version: it downloads it, checks its SHA-256 and prints nothing. With an engine from
-     * VOLTTEST_BINARY or PATH that can't run 2.0 definitions, or is a 2.0 preview too old for this
-     * SDK, run() throws and names where it was found.
+     * order: VOLTTEST_BINARY, then the first `volt-test` on PATH outside `vendor/bin`, then
+     * `vendor/bin`, where run() first installs the engine when it is missing or another version: it
+     * downloads it, checks its SHA-256 and prints nothing. With an engine from VOLTTEST_BINARY or PATH
+     * that can't run 2.0 definitions, or is a 2.0 preview too old for this SDK, run() throws and names
+     * where it was found.
      *
      * Example: $result = $test->run(fn (Progress $p) => printf("%s  users: %d\n", $p->elapsed, $p->activeVirtualUsers));
      * Example: $result = $test->run(env: ['TOKEN' => $token]);

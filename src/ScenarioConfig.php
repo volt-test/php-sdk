@@ -52,7 +52,7 @@ final class ScenarioConfig
     }
 
     /**
-     * Relative chance that a virtual user runs this scenario, at least 1. A weight given to
+     * Relative chance that an iteration runs this scenario, at least 1. A weight given to
      * VoltTest::scenarios() wins.
      *
      * Example: $c->weight(70)
