@@ -95,6 +95,8 @@ PHP does not stop these lines. The test runs, but it does something else.
 | `->scenario('Buyer', '12')` | uses a description that is a number as the weight, unless the file has `strict_types=1` | `->scenario('Buyer', description: '12')` |
 | a scenario without `->autoHandleCookies()` | sends cookies back inside an iteration | `->cookies(false)` on the scenario |
 | an extractor without `required: true` | lets the request pass when the value is missing, and the next step sends an empty one | `required: true` on the extractor |
+| `$result instanceof TestResult` | is always false, because this class is gone, so an `exit(1)` that depends on it never runs | `$result->passed()`, without the `instanceof` |
+| `$scenario instanceof Scenario` | is always false, because `scenario()` returns a `ScenarioBuilder` | `$scenario instanceof ScenarioBuilder` |
 | `catch (InvalidJsonPathException $e)` or `catch (InvalidRegexException $e)` | never catches anything, because these classes are gone | `catch (VoltTestException $e)` |
 | `$test->run();` as the last line | prints the result, but ends with 0, also when the result is Failed | `$result = $test->run();` and `exit($result->passed() ? 0 : 1);` |
 
@@ -144,6 +146,7 @@ PHP does not stop these lines. The test runs, but it does something else.
 | `VoltTest\Scenario` as a type, or `new Scenario('Buyer')` | `VoltTest\ScenarioBuilder`, which `$test->scenario('Buyer')` returns |
 
 - Give every scenario a weight, or none. In 1.x a scenario without a weight had 100.
+- In a test with several scenarios, 1.x never ran the last scenario when its weight was 1, for example with the weights 3 and 1. 2.0 runs it, so your app can get requests it did not get before.
 - Two scenarios in a test, two steps in a scenario and two checks in a step can no longer have the same name.
 
 ### Step
@@ -164,7 +167,7 @@ PHP does not stop these lines. The test runs, but it does something else.
 
 - **Missing values:** in 1.x a request failed when an extractor found nothing, and `required: true` keeps that. It also ends the iteration there; in 1.x the next step still ran. Leave it out when the value may be missing; an empty value is then sent. A JSON `null` now counts as missing; 1.x sent the text `<nil>`.
 - **JSON bodies:** `json()` sends your old string exactly as written. It also takes an array, but that can send something else: in `json(['id' => '${id}'])` a number from a CSV file becomes the text `"7"`, and `json([])` sends `[]`, not `{}`.
-- **Form bodies:** `body($body, contentType: 'application/x-www-form-urlencoded')` sends your old string. `form(['q' => 'desk lamp'])` takes plain values and URL-encodes them. All three methods set the `Content-Type`, so you can remove that `header()` line.
+- **Form bodies:** `body($body, contentType: 'application/x-www-form-urlencoded')` sends your old string. `form(['q' => 'desk lamp'])` takes plain values and URL-encodes them. All three methods set the `Content-Type`, so you can remove your own `header()` line when it has the same value. Keep any other value, such as `application/vnd.api+json`: your own header wins.
 - **JSON paths:** `'data.token'` and `'$.data.token'` are the same, and `'[0].id'` reads the first element of a list. A path with two indexes in a row, such as `'rows[0][1]'`, is refused.
 - **Fixed text:** a `${...}` in a JSON path, a CSS selector or an attribute is refused, because the engine would look for that text as written.
 - **Exceptions:** a wrong JSON path throws `ConfigException`, a `VoltTestException`, and a wrong regular expression makes `run()` throw `EngineException`. `InvalidJsonPathException` and `InvalidRegexException` are gone.
@@ -191,6 +194,7 @@ PHP does not stop these lines. The test runs, but it does something else.
 | `getAllMetrics()` | `->toArray()` |
 
 - **Times** are `VoltTest\Duration` objects. When no request finished, `max` and the percentiles are null, and `min` and `avg` are 0. `(string)` gives text such as `51.679ms` or `1s502ms`. Compare with `toMilliseconds()`, which gives a number, never with the text.
+- **The success rate:** decide with `$result->passed()`, not with an old line such as `if ($result->getSuccessRate() < 99) { exit(1); }`. When no request finished, `errorRate` is 0, so the new code gives 100 where 1.x gave 0, and the script no longer ends with 1. `passed()` is false there. This happens when an app never answers and the [stop grace](#start-and-end-of-a-test) is shorter than the request timeout.
 - **`$result->duration`** is the time from start to end, so it includes any stop grace. `->summary->rps` divides by that whole time.
 - **`toArray()` is the engine's result document**, with keys such as `summary.p95_latency_ms`. The 1.x keys, such as `responseTime.p95`, are gone.
 - **A Failed test** returns a `Result` with `passed()` false; `run()` does not throw for it. `failures()` lists the limits and checks that failed. It can be empty, so decide with `passed()`.
@@ -323,8 +327,8 @@ The SDK no longer changes PHP's error handling. In 1.x a PHP warning after `new 
 The engine is the program that sends the requests. 1.x installed it in `new VoltTest()`. 2.0 looks for it at the first `run()`, in this order:
 
 1. the path in the environment variable `VOLTTEST_BINARY`
-2. the first `volt-test` (`volt-test.exe` on Windows) on `PATH`, outside Composer's bin directory
-3. Composer's bin directory, where `run()` downloads it when it is missing or has another version
+2. the first `volt-test` (`volt-test.exe` on Windows) on `PATH`, outside `vendor/bin`
+3. `vendor/bin`, where `run()` downloads it when it is missing or has another version
 
 - An engine from `VOLTTEST_BINARY` or `PATH` that is too old gives an `UnsupportedByEngineException`, which names the oldest version that works.
 - A failed install is now a `VoltTest\Exceptions\EngineInstallException`, not a `\RuntimeException`. Catch it around `run()`, not around the line that creates the test.

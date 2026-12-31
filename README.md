@@ -17,7 +17,7 @@ Coming from 1.x? Almost every method has a new name: see [UPGRADE.md](UPGRADE.md
 composer require volt-test/php-sdk
 ```
 
-The first `run()` downloads the engine into Composer's bin directory, so it needs internet access.
+The first `run()` downloads the engine into `vendor/bin`, so it needs internet access.
 
 ## First test
 

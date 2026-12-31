@@ -17,6 +17,7 @@ use VoltTest\Load\Load;
 use VoltTest\Platform;
 use VoltTest\Result\Progress;
 use VoltTest\Result\Result;
+use VoltTest\Scenario;
 use VoltTest\ScenarioBuilder;
 use VoltTest\Step;
 use VoltTest\VoltTest;
@@ -190,6 +191,33 @@ class UpgradeGuideTest extends TestCase
         }
         foreach ([ConfigException::class, EngineException::class] as $thrown) {
             $this->assertTrue((new \ReflectionClass($thrown))->isSubclassOf(VoltTestException::class), $thrown);
+        }
+    }
+
+    public function testInstanceofAnOldClassIsNeverTrue(): void
+    {
+        $this->assertTrue(self::hasRow('## Old habits that give no error', '`$result instanceof TestResult`', '`$result->passed()`'));
+        $this->assertTrue(self::hasRow('## Old habits that give no error', '`$scenario instanceof Scenario`', '`ScenarioBuilder`'));
+
+        $this->assertFileDoesNotExist(self::path('src/TestResult.php'));
+        $this->assertNotContains(Scenario::class, (array) class_parents(self::scenario()));
+    }
+
+    public function testOwnContentTypeWinsOverTheOneOfTheBody(): void
+    {
+        $this->assertStringContainsString('Keep any other value, such as `application/vnd.api+json`', self::section('### Step'));
+
+        $own = ['Content-Type', 'application/vnd.api+json'];
+        $steps = [
+            self::step()->post('/orders')->header(...$own)->json('{}'),
+            self::step()->post('/orders')->json('{}')->header(...$own),
+            self::step()->post('/orders')->form(['q' => 'lamp'])->header(...$own),
+            self::step()->post('/orders')->body('q', contentType: 'text/plain')->header(...$own),
+        ];
+        foreach ($steps as $step) {
+            /** @var array{request: array{headers: array<string, string>}} $definition */
+            $definition = json_decode((string) json_encode($step->toArray()), true);
+            $this->assertSame(['Content-Type' => 'application/vnd.api+json'], $definition['request']['headers']);
         }
     }
 
@@ -413,7 +441,9 @@ class UpgradeGuideTest extends TestCase
         $this->assertCount(3, $places[1]);
         $this->assertStringContainsString("`{$variable}`", $places[1][0]);
         $this->assertStringContainsString('on `PATH`', $places[1][1]);
-        $this->assertStringStartsWith("Composer's bin directory", $places[1][2]);
+        $this->assertStringStartsWith('`vendor/bin`', $places[1][2]);
+        // Also when Composer's bin-dir is another directory.
+        $this->assertSame('bin', basename(dirname(Platform::getBinaryPath())));
     }
 
     public function testRequirementsAreThoseOfComposerJson(): void
@@ -801,6 +831,8 @@ class UpgradeGuideTest extends TestCase
             'a Failed test does not throw' => [self::SECTION, '`passed()` false'],
             'times without a finished request' => [self::SECTION, '`max` and the percentiles are null, and `min` and `avg` are 0'],
             'a JSON null is missing' => ['### Step', 'A JSON `null` now counts as missing'],
+            'success rate without a finished request' => [self::SECTION, 'When no request finished, `errorRate` is 0'],
+            'a last scenario with weight 1' => ['### Scenario', '1.x never ran the last scenario when its weight was 1'],
             'a 503 can be right' => ['### One failed request makes the result Failed', '`checkStatus(503)`'],
             'where a cookie goes' => ['### Every iteration is a new visitor', 'only to the host and path it was set for'],
             'numbers stay as they came' => ['### What the app gets', '`1.234567e+06`'],
