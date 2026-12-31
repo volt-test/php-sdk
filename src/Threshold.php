@@ -705,8 +705,9 @@ final readonly class Threshold
     }
 
     /**
-     * Requests per second over the whole run, a number such as 50 or 0.5. Without a word it means at
-     * least: Threshold::rps(50) is "rps >= 50".
+     * Requests per second, a number such as 50 or 0.5: the requests of the load that finish within
+     * its duration, divided by that duration. For a load without a duration, the whole time counts.
+     * Without a word it means at least: Threshold::rps(50) is "rps >= 50".
      *
      * @throws ConfigException when not exactly one word is given, or the value is negative, not
      *                         finite or below: 0
@@ -764,16 +765,25 @@ final readonly class Threshold
     }
 
     /**
-     * A copy of this rule that stops the run as soon as it fails. With a delay, failures in the
-     * first part of the run don't stop it, which gives the app time to warm up; the rule still
-     * decides the result. A later call replaces an earlier one, so abortOnFail() clears a delay.
+     * Returns a copy of this limit that stops the test as soon as the limit fails. The result is
+     * then Failed.
      *
      * Example: Threshold::p99(below: '2s')->abortOnFail(delay: '30s')
      *
-     * @param Duration|string|null $delay How long after the start a failure can stop the run,
-     *                                    such as '30s' or Duration::minutes(1); null for at once.
+     * The limit is checked on everything since the start, also on what happened during `delay`. So when
+     * an app answers many errors while it warms up, a limit on errors can still stop the test at the
+     * end of `delay`.
      *
-     * @throws VoltTestException when the delay is not a duration of zero or more
+     * Don't use it on a limit that only holds near the end, such as `requests >= 1000`. It stops a
+     * healthy test in its first seconds.
+     *
+     * A later call replaces an earlier one, so `abortOnFail()` clears a delay.
+     *
+     * @param Duration|string|null $delay How long after the start the limit can first stop the test, zero
+     *                                    or more, such as `'30s'`. When left out, it can stop the test in
+     *                                    its first seconds.
+     *
+     * @throws VoltTestException when `delay` is not a time such as `'30s'`
      */
     public function abortOnFail(Duration|string|null $delay = null): self
     {
