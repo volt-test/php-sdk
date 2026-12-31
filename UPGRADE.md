@@ -147,6 +147,7 @@ PHP does not stop these lines. The test runs, but it does something else.
 
 - Give every scenario a weight, or none. In 1.x a scenario without a weight had 100.
 - In a test with several scenarios, 1.x never ran the last scenario when its weight was 1, for example with the weights 3 and 1. 2.0 runs it, so your app can get requests it did not get before.
+- With small weights, the mix changes too: 1.x ran the first scenario too often and the last one too rarely. The weights 1 and 3 gave about half and half, and 3 and 2 about 4 to 1. 2.0 follows the weights. With weights such as 70 and 30, the difference is too small to see.
 - Two scenarios in a test, two steps in a scenario and two checks in a step can no longer have the same name.
 
 ### Step
