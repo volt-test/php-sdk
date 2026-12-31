@@ -312,6 +312,10 @@ With the same test, your app can get other data than from 1.x:
 - **A test that the engine can't run**, for example with a wrong regular expression: `run()` throws an `EngineException`. 1.x printed the error and returned a result with 0 requests and 0 failed, so a script could end with 0.
 - **Ctrl-C:** a script no longer ends with 0, as it did in 1.x. On Linux and macOS with `ext-pcntl`, `run()` prints the result so far and throws a `RunStoppedException`.
 
+### Response times
+
+A response time now includes the download of the answer. 1.x stopped the clock when the answer started, so a page with a large or slow body shows higher times in 2.0. Look again at limits you took from 1.x results, such as `p95 < 500ms`. To limit only the wait until the answer starts, use `$test->thresholds(['ttfb_p95 < 200ms'])`.
+
 ### Headers and large responses
 
 - `header()` replaces an earlier header of the same name, also when upper and lower case differ. In 1.x, two spellings of one name could send either value.

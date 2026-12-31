@@ -239,6 +239,15 @@ class UpgradeGuideTest extends TestCase
         $this->assertFalse(self::scenario()->cookies(false)->toArray()['auto_handle_cookies'] ?? null);
     }
 
+    public function testLimitOnTheWaitForTheAnswerBuilds(): void
+    {
+        $this->assertStringContainsString("`\$test->thresholds(['ttfb_p95 < 200ms'])`", self::section('### Response times'));
+
+        $definition = self::test()->thresholds(['ttfb_p95 < 200ms'])->toArray();
+
+        $this->assertSame(['ttfb_p95 < 200ms', 'failed < 1'], $definition['thresholds'] ?? null);
+    }
+
     #[DataProvider('guides')]
     public function testHostOfAnEnvValueCanShow(string $file): void
     {
@@ -840,6 +849,7 @@ class UpgradeGuideTest extends TestCase
             'a dollar sign is kept' => ['### What the app gets', '`{"price":"$5"}`'],
             'the engine cannot run the test' => ['### Errors and exit codes', '`run()` throws an `EngineException`'],
             'Ctrl-C' => ['### Errors and exit codes', '`RunStoppedException`'],
+            'response times include the download' => ['### Response times', 'includes the download of the answer'],
         ];
     }
 
