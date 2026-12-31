@@ -155,6 +155,26 @@ class EngineExamplesSmokeTest extends TestCase
         );
     }
 
+    public function testBuiltInVariables(): void
+    {
+        // Two orders with ids of their own, then the first one again.
+        $order = static fn (Visitor $visitor): string => implode(' ', array_map(
+            static fn (string $id): string => substr($visitor->post('/orders', "{\"id\":\"{$id}\"}"), 0, 3),
+            ['order-1', 'order-2', 'order-1'],
+        ));
+
+        $this->runExample(
+            'built-in-variables/orders-test.php',
+            new ExampleApp($order, '201 201 409', prints: ', 0 failed'),
+            ['the app reads the same empty id from every order' => new ExampleApp(
+                $order,
+                '201 409 409',
+                prints: 'http_409: check failed: status in [201]',
+                change: ['app.php', "\$order['id']", "\$order['number']"],
+            )],
+        );
+    }
+
     public function testPassFailLimits(): void
     {
         $search = static fn (int $times): \Closure => static function (Visitor $visitor) use ($times): string {

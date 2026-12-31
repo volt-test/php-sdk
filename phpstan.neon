@@ -16,5 +16,5 @@ parameters:
         -
             messages:
                 - '#\bmixed\b#'
-                - '#string\|false given#'
+                - '#string>?\|false given#'
             path: Examples/*/app.php

@@ -18,7 +18,12 @@ $test->scenario('Visitor')
         $s->step('Open the form')
             ->get('/contact')
             ->checkStatus(200)
-            ->extractHtml('token', 'input[name=_token]', attribute: 'value', required: true);
+            ->extractHtml(
+                'token',
+                'input[name=_token]',
+                attribute: 'value',
+                required: true,
+            );
 
         $s->step('Send the form')
             ->post('/contact')

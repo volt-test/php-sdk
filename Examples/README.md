@@ -8,6 +8,7 @@ Small load tests, one in each folder. A folder is complete: it has the test and 
 | [log-in-once-per-user](log-in-once-per-user) | `account-page.php` | logs each virtual user in once and sends the token with every request |
 | [csrf-form](csrf-form) | `contact-form.php` | opens a form, reads its CSRF token and sends the form |
 | [test-data](test-data) | `products.php` | takes a row of a CSV file for each request and checks that the answer belongs to it |
+| [built-in-variables](built-in-variables) | `orders-test.php` | sends a new id, an invented email address and a random quantity with each order |
 | [pass-fail-limits](pass-fail-limits) | `search.php` | allows a few failed requests and limits the response time |
 | [limits-in-three-places](limits-in-three-places) | `limits.php` | sets limits on the test, on a scenario and on a step |
 
