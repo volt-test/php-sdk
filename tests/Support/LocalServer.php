@@ -18,10 +18,17 @@ class LocalServer
     private ?string $log = null;
 
     /**
-     * @param string $script the router script, which must answer "/" as fixtures/server.php does
+     * @param string $script the router script; it runs in its own folder
+     * @param string|null $readyBody what the script answers to "/"; null when it answers something else,
+     *                               and then start() sends it no request
+     * @param array<string, string> $ini php.ini settings by name, without characters that php.ini treats
+     *                                   specially, such as "~"
      */
-    public function __construct(private readonly string $script = __DIR__ . '/../fixtures/server.php')
-    {
+    public function __construct(
+        private readonly string $script = __DIR__ . '/../fixtures/server.php',
+        private readonly ?string $readyBody = self::READY_BODY,
+        private readonly array $ini = [],
+    ) {
     }
 
     /**
@@ -50,9 +57,10 @@ class LocalServer
         // fills up after about 64 KiB and the server then stops answering, so
         // both streams go to a file. Both append, so they don't overwrite each other.
         $process = proc_open(
-            [PHP_BINARY, '-S', '127.0.0.1:' . $this->port, $this->script],
+            [PHP_BINARY, ...$this->iniOptions(), '-S', '127.0.0.1:' . $this->port, $this->script],
             [['pipe', 'r'], ['file', $log, 'a'], ['file', $log, 'a']],
-            $pipes
+            $pipes,
+            dirname($this->script)
         );
 
         if (! is_resource($process)) {
@@ -108,6 +116,19 @@ class LocalServer
     public function __destruct()
     {
         $this->stop();
+    }
+
+    /**
+     * @return list<string>
+     */
+    private function iniOptions(): array
+    {
+        $options = [];
+        foreach ($this->ini as $name => $value) {
+            array_push($options, '-d', $name . '=' . $value);
+        }
+
+        return $options;
     }
 
     private function findFreePort(): int
@@ -166,7 +187,7 @@ class LocalServer
             }
 
             if (str_contains((string) @file_get_contents($log, false, null, 0, 4096), $started)
-                && @file_get_contents($this->url(), false, $context) === self::READY_BODY) {
+                && ($this->readyBody === null || @file_get_contents($this->url(), false, $context) === $this->readyBody)) {
                 return;
             }
 

@@ -100,6 +100,25 @@ class LocalServerTest extends TestCase
         }
     }
 
+    public function testRunsAnyScriptInItsFolderWithIniSettingsAndSendsItNoRequest(): void
+    {
+        $folder = sys_get_temp_dir() . '/volt-test-server-' . bin2hex(random_bytes(6));
+        mkdir($folder);
+        file_put_contents($folder . '/app.php', "<?php echo ini_get('memory_limit'), ' in ', basename(getcwd());");
+        $server = new LocalServer($folder . '/app.php', readyBody: null, ini: ['memory_limit' => '99M']);
+
+        try {
+            $server->start();
+
+            $this->assertStringNotContainsString('Accepted', (string) file_get_contents((string) $server->logFile()));
+            $this->assertSame('99M in ' . basename($folder), @file_get_contents($server->url()));
+        } finally {
+            $server->stop();
+            unlink($folder . '/app.php');
+            rmdir($folder);
+        }
+    }
+
     public function testUrlBeforeStartThrows(): void
     {
         $this->expectException(RuntimeException::class);

@@ -5,7 +5,16 @@ parameters:
     level: max
     phpVersion: 80300
     paths:
+        - Examples
         - src
         - tests
     excludePaths:
         - vendor/*
+        - Examples/*/vendor/*
+    ignoreErrors:
+        # The practice apps read the request as any small PHP script does, without checking types first.
+        -
+            messages:
+                - '#\bmixed\b#'
+                - '#string\|false given#'
+            path: Examples/*/app.php

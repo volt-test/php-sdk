@@ -1,3 +1,5 @@
-!.gitignore
-*.php
-*.csv
+# What running an example here leaves behind
+vendor/
+composer.json
+composer.lock
+count.txt
