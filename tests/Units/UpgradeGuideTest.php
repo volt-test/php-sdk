@@ -10,7 +10,9 @@ use VoltTest\Cloud\CloudRun;
 use VoltTest\Data\Csv;
 use VoltTest\Engine;
 use VoltTest\Exceptions\ConfigException;
+use VoltTest\Exceptions\EngineException;
 use VoltTest\Exceptions\ErrorHandler;
+use VoltTest\Exceptions\VoltTestException;
 use VoltTest\Load\Load;
 use VoltTest\Platform;
 use VoltTest\Result\Progress;
@@ -156,6 +158,71 @@ class UpgradeGuideTest extends TestCase
         // @phpstan-ignore method.notFound
         $oldName = self::errorOf(static fn (): mixed => self::test()->setVirtualUsers(10));
         $this->assertStringContainsString("`{$oldName}`", self::opening());
+        $oldBody = self::errorOf(static fn (): mixed => self::scenario()->step('Login')->post('/login', '{"id": 7}'));
+        $this->assertStringContainsString("`post(\$url, \$body)` gives `{$oldBody}`", self::opening());
+    }
+
+    public function testOldArgumentsGiveATypeErrorAsTheOpeningSays(): void
+    {
+        $this->assertStringContainsString("`run(true)` and `scenario('Buyer', 'Buys a lamp')` give a `TypeError`", self::opening());
+
+        $calls = [
+            // @phpstan-ignore argument.type
+            static fn (): mixed => self::test()->run(true),
+            // @phpstan-ignore argument.type
+            static fn (): mixed => self::test()->scenario('Buyer', 'Buys a lamp'),
+        ];
+        foreach ($calls as $call) {
+            try {
+                $call();
+                $this->fail('No error');
+            } catch (\TypeError $e) {
+                $this->assertStringContainsString('must be of type', $e->getMessage());
+            }
+        }
+    }
+
+    public function testCatchForAGoneExceptionNeverMatches(): void
+    {
+        foreach (['InvalidJsonPathException', 'InvalidRegexException'] as $gone) {
+            $this->assertTrue(self::hasRow('## Old habits that give no error', "`catch ({$gone} \$e)`", '`catch (VoltTestException $e)`'), $gone);
+            $this->assertFileDoesNotExist(self::path("src/Exceptions/{$gone}.php"));
+        }
+        foreach ([ConfigException::class, EngineException::class] as $thrown) {
+            $this->assertTrue((new \ReflectionClass($thrown))->isSubclassOf(VoltTestException::class), $thrown);
+        }
+    }
+
+    public function testExtractorWithoutRequiredLetsTheRequestPass(): void
+    {
+        $this->assertTrue(self::hasRow('## Old habits that give no error', 'an extractor without `required: true`', 'lets the request pass'));
+
+        /** @var array{extract: list<array{required?: bool}>} $definition */
+        $definition = self::step()->get('/orders')->extractJson('token', 'data.token')->toArray();
+
+        $this->assertFalse($definition['extract'][0]['required'] ?? false);
+    }
+
+    public function testCookiesAreSentUnlessTurnedOff(): void
+    {
+        $this->assertTrue(self::hasRow('## Old habits that give no error', 'a scenario without `->autoHandleCookies()`', '`->cookies(false)`'));
+
+        $this->assertNotFalse(self::scenario()->toArray()['auto_handle_cookies'] ?? null);
+        $this->assertFalse(self::scenario()->cookies(false)->toArray()['auto_handle_cookies'] ?? null);
+    }
+
+    #[DataProvider('guides')]
+    public function testHostOfAnEnvValueCanShow(string $file): void
+    {
+        $this->assertStringContainsString('except the host of an address', self::section('### What run() prints', $file));
+    }
+
+    /**
+     * @return array<string, array{string}>
+     */
+    public static function guides(): array
+    {
+        return ['upgrade guide' => ['UPGRADE.md'], 'README' => ['README.md']];
     }
 
     public function testClassesTheGuideCallsFinalAreFinal(): void
@@ -268,6 +335,8 @@ class UpgradeGuideTest extends TestCase
     {
         preg_match_all('/^```php\n(<\?php\n.*?)^```$/ms', self::section('## The same test in 1.x and 2.0'), $examples);
         $this->assertCount(2, $examples[1], 'The section has two whole files: 1.x, then 2.0');
+        // Three rows don't last a 10 s test in the mode "unique".
+        $this->assertStringContainsString("new DataSourceConfiguration('users.csv', 'sequential', true)", $examples[1][0]);
         $example = $examples[1][1];
         $run = strpos($example, '$result = $test->run();');
         $this->assertNotFalse($run, 'The 2.0 example has no line "$result = $test->run();"');
@@ -291,10 +360,11 @@ class UpgradeGuideTest extends TestCase
             $test = include $dir . '/example.php';
             $this->assertInstanceOf(VoltTest::class, $test);
 
-            /** @var array{http?: array{follow_redirects?: bool}, scenarios: list<array{steps: list<array{extract?: list<array{required?: bool}>}>}>} $definition */
+            /** @var array{http?: array{follow_redirects?: bool}, scenarios: list<array{data_config?: array{mode?: string}, steps: list<array{extract?: list<array{required?: bool}>}>}>} $definition */
             $definition = $test->toArray();
             $this->assertFalse($definition['http']['follow_redirects'] ?? null);
             $this->assertTrue($definition['scenarios'][0]['steps'][0]['extract'][0]['required'] ?? null);
+            $this->assertSame('sequential', $definition['scenarios'][0]['data_config']['mode'] ?? null);
 
             // run() reads users.csv from the current directory.
             chdir($dir);
@@ -358,6 +428,13 @@ class UpgradeGuideTest extends TestCase
 
         preg_match_all('/\bext-\w+/', (string) preg_replace('/^.*\boptional\b.*$/m', '', $readme), $listed);
         $this->assertEqualsCanonicalizing(preg_grep('/^ext-/', array_keys($composer['require'])), $listed[0]);
+
+        $packages = array_filter(array_keys($composer['require']), static fn (string $name): bool => str_contains($name, '/'));
+        $this->assertNotSame([], $packages);
+        foreach ($packages as $package) {
+            $this->assertStringContainsString("the package `{$package}`", self::opening());
+            $this->assertStringContainsString("the package `{$package}`", self::section('### The engine'));
+        }
     }
 
     public function testLinksPointAtHeadingsThatExist(): void
@@ -376,8 +453,8 @@ class UpgradeGuideTest extends TestCase
 
     /**
      * The public methods of the 1.x classes, by the table their row is in. Left out is what only the
-     * SDK called: the constructors of Step, TestResult and CloudRun, Step::toArray(), and
-     * DataSourceConfiguration's toArray() and validate().
+     * SDK called: the constructors of Step, TestResult and CloudRun, and DataSourceConfiguration's
+     * toArray() and validate().
      *
      * @return array<string, array{string, string}>
      */
@@ -405,6 +482,7 @@ class UpgradeGuideTest extends TestCase
                 '### Step' => [
                     'get', 'post', 'put', 'patch', 'delete', 'head', 'options', 'header', 'validateStatus', 'extractFromJson',
                     'extractFromHeader', 'extractFromCookie', 'extractFromRegex', 'extractFromHtml', 'setThinkTime',
+                    'toArray',
                 ],
             ],
             'TestResult' => [
@@ -649,6 +727,11 @@ class UpgradeGuideTest extends TestCase
                 static fn (): array => self::step()->get($url)->thinkTime('1s')->toArray(),
                 ['think_time' => '1s'],
             ],
+            'toArray of a step' => [
+                '### Step', '->toArray()', 'same name',
+                static fn (): array => self::step()->get($url)->toArray(),
+                ['name' => 'Orders', 'request' => ['method' => 'GET', 'url' => $url]],
+            ],
         ];
     }
 
@@ -716,6 +799,15 @@ class UpgradeGuideTest extends TestCase
             'the text can be turned off' => ['### What run() prints', '`run(printResult: false)`'],
             'a value that is not printed' => ['### What run() prints', '`${env.NAME}`'],
             'a Failed test does not throw' => [self::SECTION, '`passed()` false'],
+            'times without a finished request' => [self::SECTION, '`max` and the percentiles are null, and `min` and `avg` are 0'],
+            'a JSON null is missing' => ['### Step', 'A JSON `null` now counts as missing'],
+            'a 503 can be right' => ['### One failed request makes the result Failed', '`checkStatus(503)`'],
+            'where a cookie goes' => ['### Every iteration is a new visitor', 'only to the host and path it was set for'],
+            'numbers stay as they came' => ['### What the app gets', '`1.234567e+06`'],
+            'cookies are decoded' => ['### What the app gets', '`extractCookie()` decodes `a%20b` to `a b`'],
+            'a dollar sign is kept' => ['### What the app gets', '`{"price":"$5"}`'],
+            'the engine cannot run the test' => ['### Errors and exit codes', '`run()` throws an `EngineException`'],
+            'Ctrl-C' => ['### Errors and exit codes', '`RunStoppedException`'],
         ];
     }
 
@@ -890,7 +982,7 @@ class UpgradeGuideTest extends TestCase
     {
         try {
             $code();
-        } catch (\Error $e) {
+        } catch (\Error|ConfigException $e) {
             return $e->getMessage();
         }
         self::fail('No error');
