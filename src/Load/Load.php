@@ -90,7 +90,7 @@ abstract readonly class Load
      * requests counts once.
      *
      * When no virtual user is free and `maxVirtualUsers` are running, an iteration that should start is
-     * dropped. The printed result calls it "not started". It doesn't make the result Failed. The limit
+     * dropped. The printed result calls it `not started`. It doesn't make the result Failed. The limit
      * `dropped_iterations < 1` does.
      *
      * Example: Load::rate(rps: 50, duration: '5m', preallocatedVirtualUsers: 30, maxVirtualUsers: 100)
@@ -164,7 +164,7 @@ abstract readonly class Load
      * they return.
      *
      * When no virtual user is free and `maxVirtualUsers` are running, an iteration that should start is
-     * dropped. The printed result calls it "not started". It doesn't make the result Failed. The limit
+     * dropped. The printed result calls it `not started`. It doesn't make the result Failed. The limit
      * `dropped_iterations < 1` does.
      *
      * Example: Load::rampingRate(preallocatedVirtualUsers: 60, maxVirtualUsers: 200)->rampTo(100, over: '2m')->hold('5m')->rampTo(0, over: '1m')
