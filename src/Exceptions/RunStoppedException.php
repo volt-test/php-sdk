@@ -58,6 +58,13 @@ class RunStoppedException extends VoltTestException
 
     /**
      * The cloud run; null for a local run, and when no cloud run is known.
+     *
+     * Example:
+     * try {
+     *     $result = $test->cloud()->dispatch()->wait()->result();
+     * } catch (RunStoppedException $e) {
+     *     echo $e->runId() ?? 'no run known';
+     * }
      */
     public function runId(): ?string
     {
@@ -66,6 +73,13 @@ class RunStoppedException extends VoltTestException
 
     /**
      * The cloud run's page on the dashboard; null when runId() is.
+     *
+     * Example:
+     * try {
+     *     $result = $test->cloud()->dispatch()->wait()->result();
+     * } catch (RunStoppedException $e) {
+     *     echo $e->dashboardUrl() ?? $e->getMessage();
+     * }
      */
     public function dashboardUrl(): ?string
     {

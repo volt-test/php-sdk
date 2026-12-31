@@ -59,6 +59,8 @@ final class CloudRun
 
     /**
      * The run's page on the dashboard.
+     *
+     * Example: echo $run->dashboardUrl();
      */
     public function dashboardUrl(): string
     {

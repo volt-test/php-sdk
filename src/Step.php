@@ -442,8 +442,8 @@ final class Step
 
     /**
      * Sets the Authorization header to HTTP Basic auth for this user and password. The values must
-     * be written out: to read them during the run, put the base64 of user:password in an
-     * environment variable and use header('Authorization', 'Basic ${env.BASIC_AUTH}').
+     * be written out. To read them during the run, use
+     * `header('Authorization', 'Basic ${env.LOGIN|base64}')` instead, where `LOGIN` is `user:password`.
      *
      * Example: $step->basicAuth('admin', 'secret')
      *

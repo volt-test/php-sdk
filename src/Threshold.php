@@ -824,13 +824,6 @@ final readonly class Threshold
      * Always throws: the 2.0 engine does not measure the bytes sent yet, so it can't check a limit on
      * them.
      *
-     * Example:
-     * try {
-     *     Threshold::bytesSent('10mb');
-     * } catch (ConfigException $e) {
-     *     echo $e->getMessage();
-     * }
-     *
      * @throws ConfigException always: for a missing or bad value first, else because the metric is
      *                         not measured
      */
@@ -850,13 +843,6 @@ final readonly class Threshold
      * Always throws: the 2.0 engine does not measure the bytes received yet, so it can't check a
      * limit on them. To limit the size of one response, use `checkBodySize()` with `onFail:
      * OnFail::Fail` on its step.
-     *
-     * Example:
-     * try {
-     *     Threshold::bytesReceived('500mb');
-     * } catch (ConfigException $e) {
-     *     echo $e->getMessage();
-     * }
      *
      * @throws ConfigException always: for a missing or bad value first, else because the metric is
      *                         not measured

@@ -928,9 +928,10 @@ final class VoltTest
      * script. Addresses in it have no user name, password, query or fragment, and are only
      * "https://..." when it isn't clear where a password ends. A secret in the path of an address does
      * show, and a check without a name can show the value it expects; ${env.NAME} is printed as
-     * written, never its value. After a stop signal the text comes before the exception or the call
-     * of your own signal handler. Nothing is printed when the engine could not run the test or had to
-     * be killed, in a web request, or when the script has closed STDOUT.
+     * written, never its value, except that a certificate error can name the real host. After a stop
+     * signal the text comes before the exception or the call of your own signal handler. Nothing is
+     * printed when the engine could not run the test or had to be killed, in a web request, or when the
+     * script has closed STDOUT.
      *
      * A run that ends without passing, e.g. a failed threshold, still returns its Result: check
      * $result->passed(). onProgress gets a Progress for each window of about a second while the

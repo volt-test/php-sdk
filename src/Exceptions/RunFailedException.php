@@ -25,6 +25,13 @@ class RunFailedException extends CloudException
 
     /**
      * What the run measured before it failed, with status "failed"; null when there is none.
+     *
+     * Example:
+     * try {
+     *     $result = $test->cloud()->dispatch()->wait()->result();
+     * } catch (RunFailedException $e) {
+     *     echo $e->result()?->toJson() ?? 'no result';
+     * }
      */
     public function result(): ?Result
     {

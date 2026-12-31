@@ -25,8 +25,9 @@ abstract readonly class Data
 
     /**
      * Each iteration takes a row that no iteration of the scenario has used yet. When every row is used, it
-     * starts again at the first, without a warning or an error. So give the file at least as many rows as
-     * the scenario makes iterations.
+     * starts again at the first and the test goes on, so give the file at least as many rows as the
+     * scenario makes iterations. In a local run it does the same as `SEQUENTIAL`. The difference is for a
+     * test that runs on several machines: with `UNIQUE`, every machine gets rows of its own.
      */
     public const UNIQUE = 'unique';
 
