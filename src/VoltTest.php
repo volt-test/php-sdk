@@ -150,38 +150,13 @@ final class VoltTest
     /**
      * Reads a test definition written by toJson() or another schema_version "2.0" tool.
      *
-     * Scenarios are kept exactly as written; only their names, run_once, teardown, load and start_at are checked here, and two
-     * scenarios with the same name are refused, as are a null and a key repeated in one object
-     * anywhere in scenarios outside a body_json (a repeated body_json keeps the last). Extractors,
-     * and object or string thresholds on a scenario or step, come back unchanged. A body_json object or array
-     * is kept as its JSON text with only the white space outside strings removed, so numbers such
-     * as 19.90 and 12345678901234567890, {} and [], and string escapes are written back as read.
-     * A number that is a check's equals or contains value is kept as written too, such as 1.50,
-     * -1e3 or -0.
+     * The test keeps the limits (thresholds) of its JSON, and `failed < 1` is never added. So a JSON
+     * without limits can give Passed although every request failed. JSON from toJson() has that limit
+     * already.
      *
-     * Top-level thresholds are checked like thresholds(); each is a string or an object with
-     * expr, abort_on_fail and delay_abort. An object without abort_on_fail: true is written back
-     * as its expr string. The test keeps the thresholds its JSON has: "failed < 1" is never added, also
-     * not after thresholds(). The http object is read as http() takes it, with its eight keys, where 0,
-     * "" and discard_bodies: false mean not set; a repeated top-level http key is refused, and its
-     * messages never repeat a value. The tls
-     * object is read and checked as tls() takes it, where "" and insecure_skip_verify: false mean
-     * not set; its messages never repeat a value. The top-level load object, of type rate or
-     * ramping_rate, is read as Load::rate() and Load::rampingRate() take it, with stop_grace read
-     * from the top level; 0 and "" mean not set, except that rate (for type rate) and
-     * preallocated_virtual_users are required, and a repeated top-level load key, or a repeated stages
-     * key inside it, is refused. Its messages, and those for stop_grace beside it, never repeat a value
-     * either. A scenario's load and start_at are checked as strictly, by the rules for the load's
-     * type, and written back as read; start_at needs a load. When every load scenario has its own
-     * load, the test-level load keys apply to none and each that holds a value is refused.
-     *
-     * The top-level cookies and vars objects are read and checked as cookies() and vars() take
-     * them, where {} means not set; null and a repeated top-level cookies or vars key are refused,
-     * and their messages never repeat a value.
-     *
-     * Not supported yet: the region_config key, zero http_timeout or target.idle_timeout, a
-     * body_json that is not an object or array, and in scenarios any other non-integer number
-     * outside body_json. A number beyond the range of a 64-bit float, such as 1e999, is refused.
+     * Scenarios are kept as written, and some mistakes in them only show when the test runs. Not
+     * supported: the key `region_config`, an `http_timeout` or `target.idle_timeout` of 0, and a
+     * `body_json` that is not an object or a list.
      *
      * Example: $test = VoltTest::fromJson(file_get_contents('checkout.json'));
      *
@@ -310,10 +285,9 @@ final class VoltTest
     }
 
     /**
-     * Sets the load model; a later call replaces an earlier one. It runs the scenarios without a
-     * load() of their own. When every load scenario has its own load(), toArray(), run() and
-     * cloud() throw if this is set, so leave it out. Without any load, one virtual user runs one
-     * iteration.
+     * Sets how much load the test sends, for the scenarios without a load() of their own. A later call
+     * replaces it. When every load scenario has its own load(), toArray(), run() and cloud() throw if
+     * this is set, so leave it out. Without any load, one virtual user runs one iteration.
      *
      * Example: $test->load(Load::constant(virtualUsers: 100, duration: '5m'))
      * Example: $test->load(Load::rate(rps: 50, duration: '5m', preallocatedVirtualUsers: 30, maxVirtualUsers: 100))
@@ -332,10 +306,12 @@ final class VoltTest
      * Sets the base URL that step URLs starting with "/" are appended to; a later call replaces it.
      *
      * Example: $test->target('https://api.example.com')
-     * Example: $test->target('${BASE_URL}')
+     * Example: $test->target('${env.BASE_URL}')
      *
-     * @param string $baseUrl An absolute http(s) URL, or a value starting with ${, without a query
-     *                        string or fragment. An absolute URL is also the target URL shown in reports.
+     * @param string $baseUrl An absolute http(s) URL, or a value that starts with a reference such as
+     *                        `${env.BASE_URL}`, without a query string or fragment. That reference reads
+     *                        `run(env: ['BASE_URL' => ...])`, or else the environment variable
+     *                        VOLT_TEST_ENV_BASE_URL.
      *
      * @throws ConfigException naming target.base_url when the value is not accepted
      */
@@ -349,39 +325,44 @@ final class VoltTest
     /**
      * Sets HTTP options. Only the arguments given change anything.
      *
-     * Example: $test->http(timeout: '10s', idleTimeout: Duration::seconds(30), debug: true)
+     * Example: $test->http(timeout: '10s', idleTimeout: Duration::seconds(30))
      * Example: $test->http(followRedirects: false)
      * Example: $test->http(maxRedirects: 3, version: '1.1')
      * Example: $test->http(maxBodySize: '4mib')
      * Example: $test->http(discardBodies: true)
      * Example: $test->http(connectTimeout: '5s', tlsHandshakeTimeout: '5s', responseHeaderTimeout: Duration::seconds(20))
      *
-     * @param Duration|string|null $timeout Timeout of each request, greater than zero (engine default '30s').
+     * @param Duration|string|null $timeout The most time for one request, greater than zero; '30s' when
+     *                                      left out.
      * @param Duration|string|null $idleTimeout How long an idle keep-alive connection stays open, greater
-     *                                          than zero (engine default '30s').
-     * @param bool|null $debug Log request and response details.
-     * @param bool|null $followRedirects Follow redirects (engine default true). With false, checks and
-     *                                   extractors see the 3xx response. Step::followRedirects() overrides it.
-     * @param int|null $maxRedirects Most redirects one request follows, 1 or more (engine default 10); a
-     *                               request that needs more fails with too_many_redirects. There is no
-     *                               0: use followRedirects: false.
+     *                                          than zero; '30s' when left out.
+     * @param bool|null $debug Makes the engine log requests and responses. run() doesn't show that log:
+     *                         `$result->errors` says why requests failed.
+     * @param bool|null $followRedirects Whether requests follow redirects; true when left out. With
+     *                                   false, checks and extractors see the 3xx response.
+     *                                   Step::followRedirects() overrides it.
+     * @param int|null $maxRedirects The most redirects one request follows, 1 or more; 10 when left out.
+     *                               A request that needs more fails with too_many_redirects. There is no
+     *                               0: use `followRedirects: false`.
      * @param string|null $version '1.1' forces HTTP/1.1, the only value. Leave it out to use HTTP/2 when
      *                             the server offers it over TLS, else HTTP/1.1.
-     * @param string|null $maxBodySize Most bytes of a response body kept for checks and extractors, from 1
-     *                                 byte to '1gib' (engine default '1mib'): a number of bytes, or a number
-     *                                 and a unit (b, kb, mb, gb, kib, mib or gib; kb is 1000 bytes, kib
-     *                                 1024), any case. The rest of a longer body is read and dropped.
-     * @param bool|null $discardBodies Read and drop every response body without keeping it (engine default
-     *                                 false). A step with an assert(), or a body check or extractor that
-     *                                 reads the body, keeps its body, and Step::discardBody() overrides it
-     *                                 for one step.
-     * @param Duration|string|null $connectTimeout Most time to open a TCP connection, greater than zero
-     *                                             (engine default '10s').
-     * @param Duration|string|null $tlsHandshakeTimeout Most time for the TLS handshake, greater than zero
-     *                                                  (engine default '10s').
-     * @param Duration|string|null $responseHeaderTimeout Most time to wait for the response headers once
-     *                                                    the request is sent, greater than zero (by default
-     *                                                    only timeout applies).
+     * @param string|null $maxBodySize The largest response body that checks and extractors can read, from
+     *                                 1 byte to '1gib'; '1mib' when left out. Write a number of bytes, or
+     *                                 a number and a unit (b, kb, mb, gb, kib, mib or gib; kb is 1000
+     *                                 bytes, kib 1024), in any case. When a body is longer, checks that
+     *                                 read its content fail and extractors that read it find nothing.
+     *                                 checkBodySize() and checkBodyEmpty() still see the whole size.
+     * @param bool|null $discardBodies Read and drop every response body without keeping it; false when
+     *                                 left out. A step with an assert(), or a body check or extractor
+     *                                 that reads the body, keeps its body, and Step::discardBody()
+     *                                 overrides it for one step.
+     * @param Duration|string|null $connectTimeout The most time to open a TCP connection, greater than
+     *                                             zero; '10s' when left out.
+     * @param Duration|string|null $tlsHandshakeTimeout The most time for the TLS handshake, greater than
+     *                                                  zero; '10s' when left out.
+     * @param Duration|string|null $responseHeaderTimeout The most time to wait for the response headers
+     *                                                    once the request is sent, greater than zero.
+     *                                                    When left out, only `timeout` applies.
      *
      * @throws ConfigException when a timeout is not a duration greater than zero, maxRedirects is
      *                         below 1, version is not '1.1', or maxBodySize is not a size from 1 byte
@@ -433,7 +414,8 @@ final class VoltTest
      *
      * @param bool $insecureSkipVerify Skip verification of the server's certificate, e.g. for a staging server
      *                                 with a self-signed one; caCert then has no effect.
-     * @param string|null $minVersion Lowest TLS version to accept: '1.0', '1.1', '1.2' or '1.3' (engine default '1.2').
+     * @param string|null $minVersion Lowest TLS version to accept: '1.0', '1.1', '1.2' or '1.3'; '1.2'
+     *                                when left out.
      * @param string|null $clientCert Client certificate for mutual TLS; needs clientKey.
      * @param string|null $clientKey Unencrypted private key of clientCert; needs clientCert.
      * @param string|null $caCert Certificates trusted for the server, besides the system ones.
@@ -513,7 +495,7 @@ final class VoltTest
     }
 
     /**
-     * Asks the engine for each step's response time histogram in run()'s result, read with
+     * Adds a histogram of each step's request times to the result of run(), read with
      * StepResult::histogram(). Off by default; cloud() refuses a test with it on.
      *
      * Example: $result = $test->histograms()->run(); $result->scenario('Shop')->step('Home')->histogram();
@@ -547,11 +529,12 @@ final class VoltTest
      * Sets pass/fail limits (thresholds) for the whole test. An empty list clears yours; a later call
      * replaces them.
      *
-     * Without a limit on error_rate or failed here, "failed < 1" is added, except to a test read by
+     * Without a limit on `error_rate` or `failed` here, `failed < 1` is added, except to a test read by
      * fromJson(): one failed request makes the result Failed. A limit on a scenario or a step does not
-     * replace it. For a stress test that accepts failed requests, 'error_rate <= 100%' allows all of
-     * them. The result is still Failed when no request got any answer, or when a `checkStatus()` without
-     * `onFail: OnFail::Record` fails.
+     * replace it. For a stress test that accepts failed requests, `'error_rate <= 100%'` allows all of
+     * them. The result is still Failed when no request got an answer, or when a check fails that isn't
+     * `onFail: OnFail::Record`. By default, that is a status check, a value with `required: true` that is
+     * missing, and a `repeat()` that reaches its `max:`.
      *
      * Example: $test->thresholds(['p95 < 500ms', 'error_rate < 1%'])
      * Example: $test->thresholds([Threshold::p95(below: '500ms'), Threshold::errorRate(below: '1%')->abortOnFail()])
@@ -559,10 +542,9 @@ final class VoltTest
      *
      * @param array<array-key, mixed> $thresholds A list of limits, each a string or a `Threshold`.
      *
-     * @throws ConfigException naming thresholds[i] when an entry is not a non-blank string or a
-     *                         Threshold, is not a valid expression for a known metric (with the engine's
-     *                         message), or uses bytes_sent or bytes_received, which the 2.0 engine doesn't
-     *                         measure yet
+     * @throws ConfigException when an entry is not a string or a `Threshold`, is written wrong, such as
+     *                         `'p95 500ms'`, or uses `bytes_sent` or `bytes_received`. The message names
+     *                         the entry, such as `thresholds[0]`.
      */
     public function thresholds(array $thresholds): self
     {
@@ -572,10 +554,8 @@ final class VoltTest
     }
 
     /**
-     * Sets the engine binary run() and cloud() start; a later call replaces it. Without it, run() uses
-     * Engine::locate(), looked up when the test first runs: VOLTTEST_BINARY when set, else the first
-     * `volt-test` on PATH outside `vendor/bin`, else the engine the SDK installs there.
-     * See Engine::locate() for the details.
+     * Sets which engine run() and cloud() start; a later call replaces it. Without it, run() looks for
+     * one as Engine::locate() describes.
      *
      * Example: $test->engine(Engine::at('/usr/local/bin/volt-test'))
      */
@@ -661,7 +641,7 @@ final class VoltTest
      * Entries without a class name as key must be a list, with the keys 0, 1, 2 and so on: pass a
      * filtered list through array_values().
      *
-     * After a run, Result::scenario() finds the result of a scenario by its class or its name.
+     * Result::scenario() finds the result of a scenario by its class or its name.
      *
      * A weight given here wins over the one configure() sets, and null removes that one. The rules of
      * scenario() apply to the names and weights. When this throws, none of its scenarios is added.
@@ -863,22 +843,22 @@ final class VoltTest
     }
 
     /**
-     * The test definition, schema_version "2.0". Keys that are not set are left out.
-     * thresholds includes an added "failed < 1" (see thresholds()), as run() and cloud() send it. A test
-     * read by fromJson() never gets one.
-     * Scenarios read by fromJson() are their decoded stdClass trees, so empty JSON objects stay objects.
-     * Each body_json, and each check's equals or contains number other than a plain integer, in them
-     * is an internal object holding the JSON text: toJson() and run() write that text as read, while your own
-     * json_encode() writes the decoded value, so 19.90 becomes 19.9.
+     * The test definition, schema_version "2.0". Keys that are not set are left out. `thresholds` has the
+     * added `failed < 1` (see thresholds()), except in a test read by fromJson().
+     *
+     * To save a test, use toJson(): json_encode() on this array can change a number, such as 19.90 to
+     * 19.9.
      *
      * Example: print_r($test->toArray()['thresholds']);
      *
      * @return array<string, mixed>
      *
-     * @throws ConfigException when some scenarios have a weight and others don't, a step URL is a
-     *                         path and target() was not called, a test-level load is set while
-     *                         every load scenario has its own load(), or the scenarios break a runOnce(),
-     *                         teardown(), load(), oncePerVu(), repeat(), forEach() or step group rule
+     * @throws ConfigException when some scenarios have a weight and others don't, a step URL is a path
+     *                         and target() was not called, a test-level load is set while every load
+     *                         scenario has its own load(), every scenario is a runOnce() or teardown()
+     *                         scenario, a step has clearCookies() in a scenario with `cookies(false)`, or
+     *                         the scenarios break a runOnce(), teardown(), load(), oncePerVu(), repeat(),
+     *                         forEach() or step group rule
      * @throws VoltTestException when a scenario or the load can't be written
      */
     public function toArray(): array
@@ -892,10 +872,13 @@ final class VoltTest
      *
      * Example: file_put_contents('checkout.json', $test->toJson());
      *
-     * @throws ConfigException when some scenarios have a weight and others don't, a step URL is a
-     *                         path and target() was not called, the scenarios break a runOnce(),
-     *                         teardown(), oncePerVu(), repeat(), forEach() or step group rule, or the
-     *                         definition can't be encoded (e.g. invalid UTF-8)
+     * @throws ConfigException when some scenarios have a weight and others don't, a step URL is a path
+     *                         and target() was not called, a test-level load is set while every load
+     *                         scenario has its own load(), every scenario is a runOnce() or teardown()
+     *                         scenario, a step has clearCookies() in a scenario with `cookies(false)`,
+     *                         the scenarios break a runOnce(), teardown(), oncePerVu(), repeat(),
+     *                         forEach() or step group rule, or the definition can't be encoded (e.g.
+     *                         invalid UTF-8)
      * @throws VoltTestException when a scenario or the load can't be written
      */
     public function toJson(): string
@@ -918,14 +901,11 @@ final class VoltTest
     }
 
     /**
-     * Runs the test on this machine, also after cloud(), and returns its result. When the test ends,
-     * it prints a short result to stdout: Passed or Failed, why, and the main numbers. Use
-     * $printResult: false in a script whose output another program reads, such as JSON, in a cron job,
-     * because cron mails what is printed, and in a long-running worker that writes messages of its own
-     * to stdout.
-     *
-     * After a cloud() whose client was dropped before dispatch(), run() throws: in 1.x these two calls
-     * started a cloud run.
+     * Runs the test on this machine, also after cloud(), and returns its result. When the test ends, it
+     * prints a short result to stdout: Passed or Failed, why, and the main numbers. Use
+     * `printResult: false` in a script whose output another program reads, such as JSON, in a cron job,
+     * because cron mails what is printed, and in a long-running worker that writes messages of its own to
+     * stdout.
      *
      * The printed text is for people, and its words can change in any version: read the Result in a
      * script. Addresses in it have no user name, password, query or fragment, and are only
@@ -936,41 +916,23 @@ final class VoltTest
      * printed when the engine could not run the test or had to be killed, in a web request, or when the
      * script has closed STDOUT.
      *
-     * A run that ends without passing, e.g. a failed threshold, still returns its Result: check
-     * $result->passed(). onProgress gets a Progress for each window of about a second while the
-     * engine runs. It runs on the loop that reads the engine's output, so a slow callback holds
-     * the engine up. An exception in it while the engine runs stops the engine at once, without a
-     * result, and run() rethrows the exception.
+     * A test that ends without passing, e.g. because of a failed limit (threshold), still returns its
+     * Result: check $result->passed(). onProgress gets a Progress for each window of about a second while
+     * the engine runs. run() waits for each call, so keep the function fast. An exception in it while the
+     * engine runs stops the engine at once, without a result, and run() rethrows the exception.
      *
-     * When PHP ends during run(), after exit() or a fatal error such as reaching the memory limit,
-     * the engine is stopped too, without a result: it gets a SIGTERM, and is killed when it still
-     * runs 2 s later (on Windows it is killed at once). PHP keeps its own exit code.
+     * When PHP ends during run(), after exit() or a fatal error, the engine is stopped too, without a
+     * result. PHP keeps its own exit code.
      *
-     * Stopping (Linux and macOS, with ext-pcntl): while run() waits, SIGINT or SIGTERM to PHP
-     * doesn't end PHP. The engine gets exactly one stop signal: a Ctrl-C in a terminal reaches it
-     * directly, and a signal sent to PHP alone is forwarded as one SIGTERM about 2 s later, unless
-     * the engine has already said it is stopping. The engine then winds down for up to 10 s and
-     * writes its result, and run() throws RunStoppedException with it, even when the run had
-     * ended or a threshold had aborted it. If the engine still runs 15 s after PHP's signal or the
-     * SDK's SIGTERM, the SDK sends one SIGTERM if it has sent none, and otherwise kills it: an
-     * engine that doesn't stop is killed at most about 30 s after the signal, and leaves no
-     * result. The previous SIGINT and SIGTERM handlers and the async signals setting are restored
-     * when run() ends; a previous handler that is a callable (a queue worker's or a console
-     * command's) is then called once with each of its signals that arrived during run(). That
-     * call comes before run() returns or throws: a handler that exits ends PHP there, without
-     * RunStoppedException (by default, a Symfony console command's does when the application has
-     * an event dispatcher), and a handler that throws replaces it, with the RunStoppedException as the
-     * last exception in its getPrevious() chain.
-     * Without ext-pcntl, PHP keeps its default handling: a Ctrl-C ends PHP and the engine stops
-     * by itself, without a result to read; a SIGTERM to PHP alone ends PHP and leaves the engine
-     * running until the test's end. On Windows no handler is installed.
+     * On Linux and macOS, with the PHP extension `pcntl`, Ctrl-C or a SIGTERM stops the test, and run()
+     * throws a `RunStoppedException`. Its result() has the numbers up to then, or null when the engine
+     * had to be killed. A signal handler that your script had set is set again and called before run()
+     * returns or throws. When it ends the script, there is no exception to catch.
      *
-     * Without engine(), or with Engine::locate(), the first run() looks the engine up in this
-     * order: VOLTTEST_BINARY, then the first `volt-test` on PATH outside `vendor/bin`, then
-     * `vendor/bin`, where run() first installs the engine when it is missing or another version: it
-     * downloads it, checks its SHA-256 and prints nothing. With an engine from VOLTTEST_BINARY or PATH
-     * that can't run 2.0 definitions, or is a 2.0 preview too old for this SDK, run() throws and names
-     * where it was found.
+     * Without `pcntl`, Ctrl-C ends PHP and the engine, without a result. A SIGTERM sent only to PHP then
+     * leaves the engine running until the test ends. On Windows, Ctrl-C ends PHP.
+     *
+     * The first run() can download the engine. Engine::locate() describes where run() looks for one.
      *
      * Example: $result = $test->run(fn (Progress $p) => printf("%s  users: %d\n", $p->elapsed, $p->activeVirtualUsers));
      * Example: $result = $test->run(env: ['TOKEN' => $token]);
@@ -992,9 +954,9 @@ final class VoltTest
      *                         engine is missing, can't be started or doesn't report its version in time
      * @throws UnsupportedByEngineException when the engine can't run 2.0 definitions, or is a 2.0
      *                                      preview too old for this SDK
-     * @throws EngineException when the engine could not run the test, e.g. it refused the
-     *                         definition; the message is the engine's
-     * @throws RunStoppedException when a signal stopped the run, or PHP got one during it; result()
+     * @throws EngineException when the engine could not run the test, e.g. it refused the definition, or
+     *                         a runOnce() scenario failed; the message is the engine's
+     * @throws RunStoppedException when a signal stopped the test, or PHP got one while it ran; result()
      *                             holds what the engine wrote, null when it was killed
      * @throws EngineInstallException when the engine has to be installed and the platform is
      *                                 unsupported, the download or its SHA-256 check fails, or the

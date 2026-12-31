@@ -5,41 +5,49 @@ namespace VoltTest\Result;
 use VoltTest\Duration;
 
 /**
- * The whole run's requests and iterations, every scenario and step together. A value the
- * engine left out is 0 or null. With no requests, `avg` and `min` are `0s`, so check `requests` first.
+ * The requests and iterations of the whole test, every scenario and step together. With no requests,
+ * `avg` and `min` are `0s`, so check `requests` first.
  *
  * Example: printf("%d requests, p95 %s, %.2f%% errors\n", $result->summary->requests, $result->summary->p95, $result->summary->errorRate);
  */
 final readonly class Summary
 {
     /**
-     * @param int $requests Requests sent.
-     * @param int $successfulRequests Requests the engine counted as successful.
-     * @param int $failedRequests Requests the engine counted as failed.
+     * @param int $requests Requests that got an answer or failed. One that was still waiting when the
+     *                      test ended isn't counted.
+     * @param int $successfulRequests Requests that didn't fail.
+     * @param int $failedRequests Requests that failed.
      * @param float $rps All requests divided by the whole time the test ran. A limit on `rps` counts in
      *                   another way, see `Threshold::rps()`.
      * @param float $errorRate Failed requests in percent (0 to 100).
-     * @param Duration|null $avg Mean response time, in whole milliseconds truncated by the engine.
-     * @param Duration|null $min Fastest response time, in whole milliseconds truncated by the engine.
-     * @param Duration|null $max Slowest response time, exact.
-     * @param Duration|null $p50 Median response time; null when the engine left it out.
-     * @param Duration|null $p75 75th percentile response time.
-     * @param Duration|null $p90 90th percentile response time.
-     * @param Duration|null $p95 95th percentile response time.
-     * @param Duration|null $p99 99th percentile response time.
-     * @param Duration|null $p999 99.9th percentile response time; can be slightly above max.
-     * @param array<string, Duration> $percentiles Every response time percentile the engine wrote,
-     *                                             keyed as in the JSON ("p50" ... "p99.9") and in
-     *                                             its order, from a histogram: a high one can be
-     *                                             slightly above max. A cloud run on several load
+     * @param Duration|null $avg Average request time. Parts of a millisecond can be missing, so `0s` can
+     *                           also mean less than 1 ms.
+     * @param Duration|null $min Fastest request. Parts of a millisecond can be missing, so `0s` can also
+     *                           mean less than 1 ms.
+     * @param Duration|null $max Slowest request. A percentile can be slightly higher, because percentiles
+     *                           are rounded.
+     * @param Duration|null $p50 The request time that 50 of 100 requests don't go over; null when no
+     *                           request finished.
+     * @param Duration|null $p75 The request time that 75 of 100 requests don't go over; null when no
+     *                           request finished.
+     * @param Duration|null $p90 The request time that 90 of 100 requests don't go over; null when no
+     *                           request finished.
+     * @param Duration|null $p95 The request time that 95 of 100 requests don't go over; null when no
+     *                           request finished.
+     * @param Duration|null $p99 The request time that 99 of 100 requests don't go over; null when no
+     *                           request finished.
+     * @param Duration|null $p999 The request time that 999 of 1,000 requests don't go over; null when no
+     *                            request finished.
+     * @param array<string, Duration> $percentiles All percentiles of the request time, by the name in the
+     *                                             JSON, "p50" to "p99.9". A cloud run on several load
      *                                             nodes can have only p50, p90, p95 and p99.
-     * @param Timing|null $timing Time per request phase; null when the engine left it out.
-     * @param int $iterations Scenario iterations that completed.
+     * @param Timing|null $timing Where the time of the requests went; null when no request got an answer.
+     * @param int $iterations Finished iterations of all scenarios, runOnce() and teardown() included.
      * @param int $droppedIterations Iterations that should have started but were dropped, because no
      *                               virtual user was free. Only `Load::rate()` and
      *                               `Load::rampingRate()` drop iterations.
-     * @param int $interruptedIterations Iterations cancelled when a stop or ramp-down grace ran
-     *                                   out. They are not request errors and not in errorRate.
+     * @param int $interruptedIterations Iterations that were cut off, because the time of `stopGrace` or
+     *                                   `rampDownGrace` was over. They don't count as failed requests.
      */
     private function __construct(
         public int $requests,

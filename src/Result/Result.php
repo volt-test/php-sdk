@@ -8,44 +8,43 @@ use VoltTest\ProgressStream;
 use VoltTest\UserClass;
 
 /**
- * The engine's result document of a run. The verdict is the engine's, or for a cloud run the
- * cloud's, on the data of all its load nodes: the SDK does not evaluate thresholds or checks again.
+ * The result of a test: whether it passed, and all its numbers.
  *
  * Example: if (! $result->passed()) { echo $result->status; }
  */
 final class Result
 {
     /**
-     * How the run ended: "completed", "stopped", "failed" or "aborted". Other values may come from
-     * newer engines.
+     * How the test ended: "completed", "stopped", "failed" or "aborted". From run(), "stopped" comes with
+     * a `RunStoppedException`, and "failed" with an `EngineException`. A later version can add values.
      */
     public readonly string $status;
 
     /**
-     * Why the engine aborted the run, e.g. "threshold" when a threshold with abortOnFail() failed.
-     * Null unless the status is "aborted".
+     * Why the test was aborted, e.g. "threshold" when a limit with abortOnFail() failed. Null unless the
+     * status is "aborted".
      */
     public readonly ?string $abortReason;
 
     /**
-     * The abort_on_fail thresholds that failed when the engine aborted the run, evaluated from
-     * the start to the moment it aborted. Empty unless the status is "aborted".
+     * The limits (thresholds) with abortOnFail() that stopped the test, with their values at that moment.
+     * Empty unless the status is "aborted".
      *
      * @var list<ThresholdResult>
      */
     public readonly array $abortThresholds;
 
     /**
-     * Every threshold of the definition, evaluated over the whole run, in definition order: the
-     * test's, then each scenario's followed by its steps'. An added "failed < 1" (see
-     * VoltTest::thresholds()) is the last of the test's.
+     * Every limit with its value at the end of the test: first those of the test, then those of each
+     * scenario and its steps. An added `failed < 1`, see VoltTest::thresholds(), is the last one of the
+     * test.
      *
      * @var list<ThresholdResult>
      */
     public readonly array $thresholds;
 
     /**
-     * Every check of every step, in definition order.
+     * Every check of every step, in the order of the test.
      *
      * @var list<CheckResult>
      */
@@ -59,32 +58,29 @@ final class Result
     public readonly array $errors;
 
     /**
-     * Every request of the run together. Never null: a document without a summary gives zeros
-     * and null durations.
+     * The numbers of all requests together.
      */
     public readonly Summary $summary;
 
     /**
-     * Every scenario of the definition, in definition order.
+     * Every scenario, in the order of the test.
      *
      * @var list<ScenarioResult>
      */
     public readonly array $scenarios;
 
     /**
-     * When the run started, or null when the engine's time is missing or not RFC 3339.
+     * When the test started. Null when it isn't known.
      */
     public readonly ?\DateTimeImmutable $startedAt;
 
     /**
-     * When the load ended, including any stop grace, or null when the engine's time is missing
-     * or not RFC 3339.
+     * When the load ended, including any stop grace. Null when it isn't known.
      */
     public readonly ?\DateTimeImmutable $endedAt;
 
     /**
-     * endedAt minus startedAt to the microsecond, or null when either is null, the end is
-     * before the start, or it is longer than about 292 years.
+     * The time from `startedAt` to `endedAt`. Null when it isn't known.
      */
     public readonly ?Duration $duration;
 
@@ -141,9 +137,9 @@ final class Result
     }
 
     /**
-     * The engine's verdict: true when the run completed, every threshold passed, no check failed (a
-     * "record" check aside) and at least one request got an answer. A Failed result doesn't throw, so
-     * set the exit code of your script from it.
+     * True when the test ran to its end, every limit (threshold) passed, no check failed that makes the
+     * result Failed, and at least one request got an answer. A Failed result doesn't throw, so set the
+     * exit code of your script from it.
      *
      * Example: exit($result->passed() ? 0 : 1);
      */
@@ -153,14 +149,15 @@ final class Result
     }
 
     /**
-     * What made the result Failed: the thresholds that did not pass, "no data" ones included, in
-     * definition order, then the checks that failed(). A failed "record" check is in $checks but
+     * What made the result Failed: the limits (thresholds) that did not pass, also those with nothing to
+     * measure, and then the checks that failed. A failed check with `OnFail::Record` is in $checks but
      * not here.
      *
-     * An empty list does not mean the result is Passed: a stopped run is not passed(), and neither
-     * is a run in which no request got an answer, even when every threshold and check held. A
-     * request still waiting when the test ended counts as interrupted, not as failed. Check
-     * passed() for the verdict, and $errors for why requests failed.
+     * An empty list does not mean the result is Passed: a stopped test is not passed(), and neither is a
+     * test in which no request got an answer, even when every limit and check held. It can also be empty
+     * when a limit stopped the test early and holds again at the end: read $abortThresholds too. A
+     * request still waiting when the test ended counts as interrupted, not as failed. Check passed() for
+     * the verdict, and $errors for why requests failed.
      *
      * Example: foreach ($result->failures() as $failure) { echo $failure->describe(), "\n"; }
      *
@@ -177,8 +174,8 @@ final class Result
     /**
      * The scenario with this name, or the one a scenario class was used for. A name wins over a class.
      *
-     * The class works on the result of a run of the test that has the class. A scenario read by
-     * VoltTest::fromJson() has no class: look it up by name.
+     * The class works on a result of the test that has the class. A scenario read by VoltTest::fromJson()
+     * has no class: look it up by name.
      *
      * Example: echo $result->scenario('Checkout')->step('Pay')->p95;
      * Example: echo $result->scenario(CheckoutScenario::class)->iterations;
@@ -232,7 +229,11 @@ final class Result
     }
 
     /**
-     * The whole result document, decoded with JSON objects as associative arrays.
+     * The whole result as PHP arrays, with the same names as in toJson().
+     *
+     * These names differ from the properties: `$result->summary->p95` is
+     * `['summary']['percentiles']['p95']`. The fields that end in `_latency_ms` are cut to whole
+     * milliseconds.
      *
      * Example: echo $result->toArray()['engine_version'];
      *
@@ -244,8 +245,8 @@ final class Result
     }
 
     /**
-     * The result document as the engine wrote it, without the trailing newline. After a cloud run,
-     * your VoltTest API key is replaced by [REDACTED]; other secrets in it are not.
+     * The whole result as JSON, for example to keep it in a file. After a cloud run, your VoltTest API
+     * key is replaced by [REDACTED]; other secrets in it are not.
      *
      * Example: file_put_contents('result.json', $result->toJson());
      */

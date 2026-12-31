@@ -40,8 +40,8 @@ final readonly class Threshold
      *
      * Example: Threshold::make('error_rate < 1%')->abortOnFail(delay: '30s')
      *
-     * @throws ConfigException when the string is not a valid threshold, or uses bytes_sent or
-     *                         bytes_received, which the 2.0 engine doesn't measure yet
+     * @throws ConfigException when the string is not a valid limit, or uses bytes_sent or bytes_received,
+     *                         which the 2.0 engine doesn't measure yet
      */
     public static function make(string $expression): self
     {
@@ -734,9 +734,10 @@ final readonly class Threshold
     }
 
     /**
-     * A limit on the number of finished iterations. An iteration is one pass of a virtual user
-     * through the steps of a scenario. A plain number means at least: Threshold::iterations(1000) is
-     * "iterations >= 1000". Not on a step.
+     * A limit on the number of finished iterations. An iteration is one pass of a virtual user through
+     * the steps of a scenario. A plain number means at least: Threshold::iterations(1000) is
+     * `iterations >= 1000`. On the test, the iterations of runOnce() and teardown() scenarios count too.
+     * Not on a step.
      *
      * Example: Threshold::iterations(atLeast: 500)
      *

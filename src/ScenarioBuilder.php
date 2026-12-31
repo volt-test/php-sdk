@@ -136,7 +136,7 @@ final class ScenarioBuilder
     }
 
     /**
-     * Adds a step after the earlier steps.
+     * Adds a step after the earlier steps. An empty name throws an `InvalidStepException`.
      *
      * Example: $scenario->step('Home')->get('https://example.com/')
      *
@@ -265,7 +265,10 @@ final class ScenarioBuilder
      * Steps::repeat() adds a step group: several steps that run again until an expression is true.
      * Steps::include() adds the steps of a class that several scenarios share.
      *
-     * Example: $scenario->steps(function (Steps $s) { $s->step('Home')->get('https://example.com/'); })
+     * Example: $scenario->steps(function (Steps $s) {
+     *     $s->step('Home')->get('/');
+     *     $s->step('Cart')->get('/cart');
+     * })
      *
      * @param \Closure(Steps): mixed $build
      */
@@ -301,9 +304,9 @@ final class ScenarioBuilder
     }
 
     /**
-     * With a bool, turns off or on keeping the cookies that responses set and sending them back; it
-     * is on by default. Every iteration starts without them, as a new visitor, unless the scenario has
-     * a oncePerVu() step: then each virtual user keeps them. Scenarios never share them.
+     * With false, the scenario doesn't keep the cookies that responses set. With true, the default, it
+     * keeps them and sends them back. Every iteration starts without them, as a new visitor, unless the
+     * scenario has a oncePerVu() step: then each virtual user keeps them. Scenarios never share them.
      *
      * With an array, sets cookies every request of this scenario sends, by name, as
      * VoltTest::cookies() does: one of the same name replaces the test's, and a step's cookies()
@@ -378,7 +381,6 @@ final class ScenarioBuilder
      *                         Load::rampingRate() has no rampTo() or hold() step, or a
      *                         Load::rampingRate() never goes above a rate of 0, or a Load::stages()
      *                         never goes above 0 virtual users; nothing is changed then
-     * @throws \LogicException when the Load writes a key a scenario's load does not list, a bug in the SDK
      */
     public function load(Load $load): self
     {
@@ -442,8 +444,8 @@ final class ScenarioBuilder
     }
 
     /**
-     * Starts this scenario's own load() this long after the test starts, instead of with it. A
-     * later call replaces it. The run lasts until the last load ends.
+     * Starts this scenario's own load() this long after the test starts, instead of with it. A later call
+     * replaces it. The test lasts until the last load ends.
      *
      * Example: $scenario->load(Load::constant(virtualUsers: 5, duration: '4m'))->startAt('1m')
      *
@@ -465,14 +467,18 @@ final class ScenarioBuilder
 
     /**
      * Makes this a setup scenario: one virtual user runs it once before the load starts, and every
-     * iteration starts with the values it extracts, readable as ${name}. No other scenario may extract
-     * a name this one extracts, or use it as a forEach() variable: the engine refuses the test. A data
-     * column of the same name is not refused, and its value is used instead. Its cookies are not
-     * shared: extract one with extractCookie() and send it with cookies() on the other scenarios. It
-     * takes no weight, no oncePerVu(), repeat() or forEach() step, and no step group. VoltTest Cloud
-     * refuses run_once scenarios for now; run() runs them.
+     * iteration starts with the values it extracts, readable as ${name}. No other scenario may extract a
+     * name this one extracts, or use it as a forEach() variable: the engine refuses the test. A data
+     * column of the same name is not refused, and its value is used instead. Its cookies are not shared:
+     * extract one with extractCookie() and send it with cookies() on the other scenarios. It takes no
+     * weight, no oncePerVu(), repeat() or forEach() step, and no step group. VoltTest Cloud refuses
+     * run_once scenarios for now; run() runs them.
      *
-     * Example: $test->scenario('Seed')->runOnce()->step('Create')->post('/products')->json(['name' => 'Load test'])
+     * When one of its requests fails, the load doesn't start, and run() throws an `EngineException`
+     * instead of returning a result. To run a step once for each virtual user, such as a login, use
+     * oncePerVu().
+     *
+     * Example: $test->scenario('Seed')->runOnce()->step('Create')->post('/products')->json(['name' => 'Load test'])->extractJson('product_id', 'id', required: true)
      */
     public function runOnce(): static
     {
@@ -482,10 +488,13 @@ final class ScenarioBuilder
     }
 
     /**
-     * Makes this a teardown scenario: it runs once after every virtual user has stopped, with the
-     * setup variables readable, e.g. to delete seeded data. It takes no weight, no oncePerVu(),
-     * repeat() or forEach() step, and no step group. VoltTest Cloud refuses teardown scenarios for
-     * now; run() runs them.
+     * Makes this a teardown scenario: it runs once after every virtual user has stopped, with the setup
+     * variables readable, e.g. to delete seeded data. It takes no weight, no oncePerVu(), repeat() or
+     * forEach() step, and no step group. VoltTest Cloud refuses teardown scenarios for now; run() runs
+     * them.
+     *
+     * A failed request here counts as a failed request of the test. So the result is Failed, unless the
+     * test has an error limit of its own that allows it.
      *
      * Example: $test->scenario('Cleanup')->teardown()->step('Delete')->delete('/products/${product_id}')
      */
@@ -519,10 +528,9 @@ final class ScenarioBuilder
      *
      * @param array<array-key, mixed> $thresholds A list of limits, each a string or a `Threshold`.
      *
-     * @throws ConfigException naming thresholds[i] when an entry is not a non-blank string or a
-     *                         Threshold, is not a valid expression for a known metric (with the engine's
-     *                         message), or uses bytes_sent or bytes_received, which the 2.0 engine doesn't
-     *                         measure yet
+     * @throws ConfigException when an entry is not a string or a `Threshold`, is written wrong, such as
+     *                         `'p95 500ms'`, or uses `bytes_sent` or `bytes_received`. The message names
+     *                         the entry, such as `thresholds[0]`.
      */
     public function thresholds(array $thresholds): self
     {
@@ -629,11 +637,12 @@ final class ScenarioBuilder
      * @return array<string, mixed>
      *
      * @throws ConfigException when runOnce() and teardown() are both called, a runOnce() or teardown()
-     *                         scenario has a weight, a load(), a step group or a oncePerVu(), repeat()
-     *                         or forEach() step, a step inside a step group has oncePerVu(), repeat()
-     *                         or forEach(), a scenario with load() has a weight, startAt() is set
-     *                         without load(), every step is oncePerVu(), or a forEach() sets a variable
-     *                         that a step extracts or the scenario's vars() has
+     *                         scenario has a weight, a load(), a step group or a oncePerVu(), repeat() or
+     *                         forEach() step, a step inside a step group has oncePerVu(), repeat() or
+     *                         forEach(), a scenario with load() has a weight, startAt() is set without
+     *                         load(), every step is oncePerVu(), a step has clearCookies() although the
+     *                         scenario has `cookies(false)`, or a forEach() sets a variable that a step
+     *                         extracts or the scenario's vars() has
      * @throws VoltTestException when a step can't be written
      */
     public function toArray(): array

@@ -13,20 +13,20 @@ use VoltTest\Duration;
 final readonly class Progress
 {
     /**
-     * @param Duration $elapsed Time from the start of the run to the end of this window.
+     * @param Duration $elapsed Time from the start of the test to the end of this window.
      * @param int $activeVirtualUsers Virtual users running at the end of the window.
      * @param float $rps Requests completed per second in this window.
      * @param float $errorRate Failed requests in this window, in percent (0 to 100).
-     * @param Duration|null $p50 Median response time; null when the window has no
-     *                            requests, or the engine's value is negative or too long.
-     * @param Duration|null $p95 95th percentile response time; null when the window has no
-     *                            requests, or the engine's value is negative or too long.
-     * @param Duration|null $p99 99th percentile response time; null when the window has no
-     *                            requests, or the engine's value is negative or too long.
+     * @param Duration|null $p50 The request time that 50 of 100 requests in this window don't go over;
+     *                            null when the window has no requests.
+     * @param Duration|null $p95 The request time that 95 of 100 requests in this window don't go over;
+     *                            null when the window has no requests.
+     * @param Duration|null $p99 The request time that 99 of 100 requests in this window don't go over;
+     *                            null when the window has no requests.
      * @param int $requests Requests completed in this window.
      * @param int $failedRequests Requests that failed in this window.
-     * @param string|null $phase "load", or "grace" once the duration has ended and virtual users
-     *                           are finishing their iterations; null when the engine doesn't say.
+     * @param string|null $phase "load", or "grace" once the duration has ended and virtual users are
+     *                           finishing their iterations; null when it isn't known.
      *
      * @internal Built by run() from the engine's progress stream.
      */

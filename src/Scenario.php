@@ -13,7 +13,13 @@ use VoltTest\Result\Result;
  * VoltTest::scenarios(). It writes the same definition as a scenario made with VoltTest::scenario().
  * To run one class alone, call run() on it.
  *
- * Example: final class BuyerScenario extends Scenario { public function steps(Steps $s): void { $s->step('Home')->get('/'); } }
+ * Example: final class BuyerScenario extends Scenario
+ * {
+ *     public function steps(Steps $s): void
+ *     {
+ *         $s->step('Home')->get('/');
+ *     }
+ * }
  * Example: BuyerScenario::run(target: 'https://shop.example.com', load: Load::constant(virtualUsers: 10, duration: '1m'))
  */
 abstract class Scenario
@@ -51,17 +57,21 @@ abstract class Scenario
      *
      * Example: $result = BuyerScenario::run(target: 'https://shop.example.com', load: Load::constant(virtualUsers: 10, duration: '1m'));
      *
-     * @param Load|null $load May be left out only when configure() calls load().
+     * @param Load|null $load Leave it out when configure() calls load(), and only then.
      * @param array{timeout?: Duration|string, idleTimeout?: Duration|string, debug?: bool, followRedirects?: bool, maxRedirects?: int, version?: string, maxBodySize?: string, discardBodies?: bool, connectTimeout?: Duration|string, tlsHandshakeTimeout?: Duration|string, responseHeaderTimeout?: Duration|string} $http The arguments of VoltTest::http(), by name.
      * @param array{insecureSkipVerify?: bool, minVersion?: string, clientCert?: string, clientKey?: string, caCert?: string} $tls The arguments of VoltTest::tls(), by name. File paths are read from the current directory.
-     * @param array<array-key, mixed> $thresholds As VoltTest::thresholds() takes them, with the same "failed < 1" added. An error limit set in configure() belongs to the scenario and does not replace it: pass it here.
+     * @param array<array-key, mixed> $thresholds As VoltTest::thresholds() takes them, with the same
+     *                                            `failed < 1` added. An error limit set in configure()
+     *                                            belongs to the scenario and does not replace it: pass it
+     *                                            here.
      * @param array<array-key, mixed> $env As VoltTest::run() takes them.
      * @param (callable(Progress): void)|null $onProgress
      * @param bool $printResult False prints nothing, as VoltTest::run() describes.
      *
-     * @throws ConfigException when the class can't be created from its name, is a runOnce() or
-     *                         teardown() scenario or has no load, http or tls has an unknown name or a
-     *                         value of a wrong type, or the test is invalid as VoltTest::run() describes
+     * @throws ConfigException when the class can't be created from its name or is a runOnce() or
+     *                         teardown() scenario, when it has no load, or gets `load:` although
+     *                         configure() sets one, when http or tls has an unknown name or a value of a
+     *                         wrong type, or when the test is invalid as VoltTest::run() describes
      * @throws VoltTestException as VoltTest::run() describes
      */
     final public static function run(

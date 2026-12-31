@@ -5,8 +5,8 @@ namespace VoltTest\Result;
 use VoltTest\Duration;
 
 /**
- * One phase of the requests' timing, e.g. waiting for the first byte. Values are null when the
- * engine left them out or wrote one that is negative or too long.
+ * One phase of the time of the requests, e.g. waiting for the first byte. A value is null when it isn't
+ * known.
  *
  * Example: echo $result->summary->timing?->waiting?->avg;
  */
@@ -16,9 +16,9 @@ final readonly class PhaseTiming
      * @param Duration|null $avg The average time of this phase.
      * @param Duration|null $min The shortest time of this phase.
      * @param Duration|null $max The longest time of this phase.
-     * @param array<string, Duration> $percentiles Every percentile the engine wrote, keyed as in
-     *                                             the JSON ("p50" ... "p99.9") and in its order.
-     *                                             The engine writes them only for waiting.
+     * @param array<string, Duration> $percentiles All percentiles of this phase, by the name in the JSON,
+     *                                             "p50" to "p99.9". Only `waiting` has them; the list is
+     *                                             empty for the others.
      */
     private function __construct(
         public ?Duration $avg,

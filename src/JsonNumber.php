@@ -6,8 +6,8 @@ use VoltTest\Checks\Check;
 use VoltTest\Exceptions\ConfigException;
 
 /**
- * A JSON number kept as written, for a check value a PHP int or float can't hold exactly, such
- * as an id beyond PHP_INT_MAX or a price whose trailing zero matters in the label.
+ * A JSON number kept as written, for a check value that a PHP int or float can't hold exactly, such as an
+ * id above PHP_INT_MAX.
  *
  * Example: $step->checkJson(path: 'order.id', value: new JsonNumber('12345678901234567890'))
  */
@@ -18,8 +18,8 @@ final readonly class JsonNumber implements \JsonSerializable
     /**
      * @param string $number A JSON number, such as "12345678901234567890", "19.90" or "1e3".
      *
-     * @throws ConfigException when $number is not a JSON number, or is beyond the range of a
-     *                         64-bit float, as the definition format refuses (1e999)
+     * @throws ConfigException when $number is not a JSON number, or is beyond the range of a 64-bit
+     *                         float, such as 1e999
      */
     public function __construct(public string $number)
     {

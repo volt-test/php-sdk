@@ -5,10 +5,10 @@ namespace VoltTest\Exceptions;
 use VoltTest\Result\Result;
 
 /**
- * Thrown by run() when a signal stopped the run before its end (the engine exited with code 130),
- * or when PHP got SIGINT or SIGTERM during the run, whatever its status. dispatch() and wait()
- * throw it for the same reasons, and wait() also when a run was stopped or aborted before it had
- * any result; the message says whether the cloud run was stopped or is still going.
+ * Thrown by run() when a signal, such as Ctrl-C, stopped the test before its end, or when PHP got SIGINT
+ * or SIGTERM while the test ran, whatever its status. dispatch() and wait() throw it for the same
+ * reasons, and wait() also when a run was stopped or aborted before it had any result; the message says
+ * whether the cloud run was stopped or is still going.
  *
  * On Ctrl-C this needs the PHP extension `pcntl`, which Windows doesn't have: without it, Ctrl-C ends PHP.
  */
@@ -25,10 +25,10 @@ class RunStoppedException extends VoltTestException
     }
 
     /**
-     * The engine's exit code: 130 when the signal stopped the run, 0 or 1 when it had ended or a
-     * threshold had aborted it, or the code of a killed engine. For a cloud run also 0 when it was
-     * started and not stopped, and 2 when its stop was not confirmed. It can be 0, so don't use it as
-     * the exit code of your own script.
+     * The engine's exit code: 130 when the signal stopped the test, 0 or 1 when it had already ended or a
+     * limit had stopped it, or the code of a killed engine. For a cloud run also 0 when it was started
+     * and not stopped, and 2 when its stop was not confirmed. It can be 0, so don't use it as the exit
+     * code of your own script.
      *
      * Example:
      * try {
@@ -44,8 +44,8 @@ class RunStoppedException extends VoltTestException
     }
 
     /**
-     * The engine's results: usually status "stopped", or the status the run already had, e.g.
-     * "aborted". Null when the engine wrote none, e.g. it was killed.
+     * What was measured until the stop: usually with status "stopped", or the status the test already
+     * had, e.g. "aborted". Null when there is none, e.g. when the engine had to be killed.
      *
      * Example:
      * try {

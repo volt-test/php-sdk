@@ -67,11 +67,11 @@ final class ScenarioConfig
     }
 
     /**
-     * As ScenarioBuilder::thinkTime().
+     * Sets the pause after each step, as `$scenario->thinkTime()` does.
      *
      * Example: $c->thinkTime('1s-3s')
      *
-     * @throws ConfigException as ScenarioBuilder::thinkTime() does
+     * @throws ConfigException as `$scenario->thinkTime()` does
      */
     public function thinkTime(Duration|string $thinkTime, Duration|string|null $max = null): self
     {
@@ -81,13 +81,13 @@ final class ScenarioConfig
     }
 
     /**
-     * As ScenarioBuilder::cookies().
+     * Sets the cookies, as `$scenario->cookies()` does.
      *
      * Example: $c->cookies(['locale' => 'de-DE'])
      *
      * @param array<array-key, mixed>|bool $cookies
      *
-     * @throws ConfigException as ScenarioBuilder::cookies() does
+     * @throws ConfigException as `$scenario->cookies()` does
      */
     public function cookies(#[\SensitiveParameter] array|bool $cookies): self
     {
@@ -97,13 +97,13 @@ final class ScenarioConfig
     }
 
     /**
-     * As ScenarioBuilder::vars().
+     * Sets variables, as `$scenario->vars()` does.
      *
      * Example: $c->vars(['currency' => 'CHF'])
      *
      * @param array<array-key, mixed> $vars
      *
-     * @throws ConfigException as ScenarioBuilder::vars() does
+     * @throws ConfigException as `$scenario->vars()` does
      */
     public function vars(#[\SensitiveParameter] array $vars): self
     {
@@ -113,11 +113,11 @@ final class ScenarioConfig
     }
 
     /**
-     * As ScenarioBuilder::load().
+     * Gives the scenario its own load, as `$scenario->load()` does.
      *
      * Example: $c->load(Load::constant(virtualUsers: 5, duration: '4m'))
      *
-     * @throws ConfigException as ScenarioBuilder::load() does
+     * @throws ConfigException as `$scenario->load()` does
      */
     public function load(Load $load): self
     {
@@ -127,11 +127,11 @@ final class ScenarioConfig
     }
 
     /**
-     * As ScenarioBuilder::startAt().
+     * Starts the scenario's own load later, as `$scenario->startAt()` does.
      *
      * Example: $c->load(Load::constant(virtualUsers: 5, duration: '4m'))->startAt('1m')
      *
-     * @throws ConfigException as ScenarioBuilder::startAt() does
+     * @throws ConfigException as `$scenario->startAt()` does
      */
     public function startAt(Duration|string $startAt): self
     {
@@ -141,7 +141,7 @@ final class ScenarioConfig
     }
 
     /**
-     * As ScenarioBuilder::runOnce().
+     * Makes this a setup scenario, as `$scenario->runOnce()` does.
      *
      * Example: $c->runOnce()
      */
@@ -153,7 +153,7 @@ final class ScenarioConfig
     }
 
     /**
-     * As ScenarioBuilder::teardown().
+     * Makes this a teardown scenario, as `$scenario->teardown()` does.
      *
      * Example: $c->teardown()
      */
@@ -165,7 +165,7 @@ final class ScenarioConfig
     }
 
     /**
-     * As ScenarioBuilder::data().
+     * Gives the scenario rows from a file, as `$scenario->data()` does. See the page Data and files.
      *
      * Example: $c->data(Csv::file('users.csv', mode: Csv::UNIQUE))
      */
@@ -177,13 +177,13 @@ final class ScenarioConfig
     }
 
     /**
-     * As ScenarioBuilder::thresholds().
+     * Sets limits (thresholds) for the scenario, as `$scenario->thresholds()` does. See the page Limits.
      *
      * Example: $c->thresholds(['p95 < 800ms', 'iteration_duration < 10s'])
      *
      * @param array<array-key, mixed> $thresholds
      *
-     * @throws ConfigException as ScenarioBuilder::thresholds() does
+     * @throws ConfigException as `$scenario->thresholds()` does
      */
     public function thresholds(array $thresholds): self
     {

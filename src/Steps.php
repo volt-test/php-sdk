@@ -31,8 +31,9 @@ final class Steps
     }
 
     /**
-     * Adds a step after the earlier steps of the scenario, or of the step group. In a class added
-     * with a prefix, see include(), the prefix is part of its name.
+     * Adds a step after the earlier steps of the scenario, or of the step group. In a class added with a
+     * prefix, see include(), the prefix is part of its name. An empty name throws an
+     * `InvalidStepException`.
      *
      * Example: $s->step('Home')->get('https://example.com/')
      *
@@ -53,9 +54,9 @@ final class Steps
     }
 
     /**
-     * Adds a step group after the scenario's earlier steps: the steps the closure adds run in order,
-     * and then again until the expression $until is true, at most $max times. To repeat one step, use
-     * Step::repeat().
+     * Adds a step group after the earlier steps of the scenario. The steps that the closure adds run in
+     * order, and then again until the expression $until is true, at most $max times. To repeat one step,
+     * use Step::repeat().
      *
      * $until is evaluated after each pass. It is written as in Step::skipIf() and reads the same
      * names: status is that of the last request sent, whichever step sent it, and values extracted by
