@@ -9,8 +9,7 @@ use VoltTest\VoltTest;
 
 $test = VoltTest::create('Account page')
     ->target('http://127.0.0.1:8000')
-    ->load(Load::constant(virtualUsers: 10, duration: '10s'))
-    ->thresholds(['p95 < 500ms']);
+    ->load(Load::constant(virtualUsers: 10, duration: '10s'));
 
 $test->scenario('Customer')
     ->data(Csv::file(__DIR__ . '/users.csv'))
@@ -26,7 +25,8 @@ $test->scenario('Customer')
         $s->step('Account')
             ->get('/api/account')
             ->bearer('${token}')
-            ->checkStatus(200);
+            ->checkStatus(200)
+            ->thresholds(['p95 < 500ms']);
     });
 
 $result = $test->run();
