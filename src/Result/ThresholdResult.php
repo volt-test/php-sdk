@@ -57,8 +57,15 @@ final readonly class ThresholdResult implements Failure
     }
 
     /**
-     * True when the scope had nothing to measure, e.g. a latency threshold on a step that never
-     * ran. The engine counts that as failed.
+     * True when there was nothing to measure, e.g. for `p95 < 500ms` on a step that never ran. The engine
+     * counts that as failed.
+     *
+     * Example:
+     * foreach ($result->thresholds as $threshold) {
+     *     if ($threshold->noData()) {
+     *         echo $threshold->expr, "\n";
+     *     }
+     * }
      */
     public function noData(): bool
     {
@@ -73,8 +80,10 @@ final readonly class ThresholdResult implements Failure
      * "error_rate < 0.01%" with 0.012 prints 0.02%, never 0.01%. A time from one second up is
      * rounded in the same way and printed in seconds, e.g. 1.82s.
      *
-     * Example: "Checkout/Pay: p95 < 500ms (actual 612.4ms)",
-     * "error_rate < 1% (actual 0.4%), passed" or "Buyer/Pay: p95 < 500ms (no data: nothing was measured)"
+     * Lines look like "Checkout/Pay: p95 < 500ms (actual 612.4ms)", "error_rate < 1% (actual 0.4%), passed"
+     * and "Buyer/Pay: p95 < 500ms (no data: nothing was measured)".
+     *
+     * Example: foreach ($result->thresholds as $threshold) { echo $threshold->describe(), "\n"; }
      */
     public function describe(): string
     {

@@ -13,6 +13,9 @@ use VoltTest\Duration;
 final readonly class PhaseTiming
 {
     /**
+     * @param Duration|null $avg The average time of this phase.
+     * @param Duration|null $min The shortest time of this phase.
+     * @param Duration|null $max The longest time of this phase.
      * @param array<string, Duration> $percentiles Every percentile the engine wrote, keyed as in
      *                                             the JSON ("p50" ... "p99.9") and in its order.
      *                                             The engine writes them only for waiting.

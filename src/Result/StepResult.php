@@ -106,7 +106,9 @@ final readonly class StepResult
 
     /**
      * The step's response time histogram as the engine wrote it: base64 HdrHistogram data, not
-     * decoded. Null unless the engine was asked for histograms.
+     * decoded. Null without `VoltTest::histograms()`, and for a step that sent no request.
+     *
+     * Example: $result = $test->histograms()->run(); echo $result->scenario('Shop')->step('Home')->histogram();
      */
     public function histogram(): ?string
     {

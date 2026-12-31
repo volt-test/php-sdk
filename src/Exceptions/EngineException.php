@@ -18,6 +18,14 @@ class EngineException extends VoltTestException
 
     /**
      * The engine's exit code: 2 for an engine error, or another code when something else ended it.
+     *
+     * Example:
+     * try {
+     *     $result = $test->run();
+     * } catch (EngineException $e) {
+     *     echo $e->getMessage(), "\n";
+     *     exit($e->exitCode());
+     * }
      */
     public function exitCode(): int
     {
@@ -26,6 +34,13 @@ class EngineException extends VoltTestException
 
     /**
      * The result the engine wrote before failing, e.g. a run with status "failed"; null when there is none.
+     *
+     * Example:
+     * try {
+     *     $result = $test->run();
+     * } catch (EngineException $e) {
+     *     echo $e->result()?->status ?? 'no result';
+     * }
      */
     public function result(): ?Result
     {

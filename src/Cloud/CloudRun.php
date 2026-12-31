@@ -70,7 +70,7 @@ final class CloudRun
      * included), "failed", "aborted" or "stopped"; any other value, such as "starting" or
      * "running", means it is still going.
      *
-     * Example: if ($run->status() === 'running') { ... }
+     * Example: if ($run->status() === 'running') { echo "Still running\n"; }
      *
      * @throws AuthenticationException when the cloud refuses the API key
      * @throws CloudConnectionException when the cloud can't be reached

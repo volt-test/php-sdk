@@ -315,7 +315,7 @@ final class VoltTest
      * cloud() throw if this is set, so leave it out.
      *
      * Example: $test->load(Load::constant(virtualUsers: 100, duration: '5m'))
-     * Example: $test->load(Load::rate(rps: 50, duration: '5m', preallocatedVirtualUsers: 20))
+     * Example: $test->load(Load::rate(rps: 50, duration: '5m', preallocatedVirtualUsers: 30, maxVirtualUsers: 100))
      *
      * @throws VoltTestException when a Load::stages() or Load::rampingRate() has no rampTo() or hold()
      *                           step, or a Load::rampingRate() never goes above a rate of 0
@@ -330,7 +330,8 @@ final class VoltTest
     /**
      * Sets the base URL that step URLs starting with "/" are appended to; a later call replaces it.
      *
-     * Example: $test->target('https://api.example.com') or $test->target('${BASE_URL}')
+     * Example: $test->target('https://api.example.com')
+     * Example: $test->target('${BASE_URL}')
      *
      * @param string $baseUrl An absolute http(s) URL, or a value starting with ${, without a query
      *                        string or fragment. An absolute URL is also the target URL shown in reports.
@@ -348,8 +349,10 @@ final class VoltTest
      * Sets HTTP options. Only the arguments given change anything.
      *
      * Example: $test->http(timeout: '10s', idleTimeout: Duration::seconds(30), debug: true)
-     * Example: $test->http(followRedirects: false) or $test->http(maxRedirects: 3, version: '1.1')
-     * Example: $test->http(maxBodySize: '4mib') or $test->http(discardBodies: true)
+     * Example: $test->http(followRedirects: false)
+     * Example: $test->http(maxRedirects: 3, version: '1.1')
+     * Example: $test->http(maxBodySize: '4mib')
+     * Example: $test->http(discardBodies: true)
      * Example: $test->http(connectTimeout: '5s', tlsHandshakeTimeout: '5s', responseHeaderTimeout: Duration::seconds(20))
      *
      * @param Duration|string|null $timeout Timeout of each request, greater than zero (engine default '30s').
@@ -424,10 +427,11 @@ final class VoltTest
      * written: toArray(), toJson() and the stored cloud test hold it, so prefer a path for local
      * and CI runs. The engine checks the PEM itself when the test runs.
      *
-     * Example: $test->tls(insecureSkipVerify: true) for a staging server with a self-signed certificate
+     * Example: $test->tls(insecureSkipVerify: true)
      * Example: $test->tls(clientCert: 'certs/client.pem', clientKey: 'certs/client-key.pem', caCert: 'certs/ca.pem')
      *
-     * @param bool $insecureSkipVerify Skip verification of the server's certificate; caCert then has no effect.
+     * @param bool $insecureSkipVerify Skip verification of the server's certificate, e.g. for a staging server
+     *                                 with a self-signed one; caCert then has no effect.
      * @param string|null $minVersion Lowest TLS version to accept: '1.0', '1.1', '1.2' or '1.3' (engine default '1.2').
      * @param string|null $clientCert Client certificate for mutual TLS; needs clientKey.
      * @param string|null $clientKey Unencrypted private key of clientCert; needs clientCert.
@@ -542,12 +546,13 @@ final class VoltTest
      *
      * Without a rule on error_rate or failed here, "failed < 1" is added, except to a test read by
      * fromJson(): one failed request makes the result Failed. A rule on a scenario or a step does not
-     * replace it. 'error_rate <= 100%' allows every failed request, but a test where no request got
-     * any answer is still Failed.
+     * replace it. For a stress test that accepts failed requests, 'error_rate <= 100%' allows all of
+     * them. The result is still Failed when no request got any answer, or when a `checkStatus()` without
+     * `onFail: OnFail::Record` fails.
      *
      * Example: $test->thresholds(['p95 < 500ms', 'error_rate < 1%'])
      * Example: $test->thresholds([Threshold::p95(below: '500ms'), Threshold::errorRate(below: '1%')->abortOnFail()])
-     * Example: $test->thresholds(['error_rate <= 100%']) for a stress test that accepts failed requests
+     * Example: $test->thresholds(['error_rate <= 100%'])
      *
      * @param array<array-key, mixed> $thresholds A list of threshold strings and Threshold rules.
      *
@@ -580,7 +585,10 @@ final class VoltTest
     }
 
     /**
-     * Renames the test; a later call replaces an earlier one.
+     * Renames the test; a later call replaces an earlier one. The text that `run()` prints starts
+     * with the name.
+     *
+     * Example: $test->setName('Checkout at peak')
      *
      * @throws ConfigException when the name is blank
      */
@@ -594,6 +602,12 @@ final class VoltTest
         return $this;
     }
 
+    /**
+     * Sets a note about the test, such as what it is for. `toArray()` and `toJson()` have it; the text
+     * that `run()` prints doesn't. A later call replaces it, and an empty string removes it.
+     *
+     * Example: $test->setDescription('Peak traffic on the cart')
+     */
     public function setDescription(string $description): self
     {
         $this->config->setDescription($description);
@@ -854,6 +868,8 @@ final class VoltTest
      * is an internal object holding the JSON text: toJson() and run() write that text as read, while your own
      * json_encode() writes the decoded value, so 19.90 becomes 19.9.
      *
+     * Example: print_r($test->toArray()['thresholds']);
+     *
      * @return array<string, mixed>
      *
      * @throws ConfigException when some scenarios have a weight and others don't, a step URL is a
@@ -868,7 +884,10 @@ final class VoltTest
     }
 
     /**
-     * The test definition as pretty-printed JSON.
+     * The test definition as pretty-printed JSON, for example to keep it in a file. `fromJson()` reads it
+     * back.
+     *
+     * Example: file_put_contents('checkout.json', $test->toJson());
      *
      * @throws ConfigException when some scenarios have a weight and others don't, a step URL is a
      *                         path and target() was not called, the scenarios break a runOnce(),

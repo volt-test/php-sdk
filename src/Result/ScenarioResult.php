@@ -16,8 +16,9 @@ final readonly class ScenarioResult
      * @param list<StepResult> $steps Every step of the scenario, including steps that never ran and
      *                                the steps inside step groups, but not the groups.
      * @param int $iterations The scenario's iterations that completed.
-     * @param int $droppedIterations Iterations an arrival-rate load could not start because every
-     *                               virtual user was busy.
+     * @param int $droppedIterations Iterations that should have started but were dropped, because no
+     *                               virtual user was free. Only `Load::rate()` and
+     *                               `Load::rampingRate()` drop iterations.
      * @param int $interruptedIterations Iterations cancelled when a stop or ramp-down grace ran
      *                                   out. They are not request errors and not in errorRate.
      */
@@ -48,6 +49,8 @@ final readonly class ScenarioResult
 
     /**
      * The first step with this name.
+     *
+     * Example: $pay = $result->scenario('Checkout')->step('Pay'); printf("%d of %d failed\n", $pay->failedRequests, $pay->requests);
      *
      * @throws VoltTestException when the scenario has no step with this name
      */

@@ -281,7 +281,8 @@ final class ScenarioBuilder
      * between the two. A later call replaces it. With $max, the pause is random between $thinkTime
      * and $max, and each of the two is one duration, not a range.
      *
-     * Example: $scenario->thinkTime('1s-3s') or $scenario->thinkTime(Duration::seconds(2))
+     * Example: $scenario->thinkTime('1s-3s')
+     * Example: $scenario->thinkTime(Duration::seconds(2))
      * Example: $scenario->thinkTime(Duration::seconds(1), Duration::seconds(3))
      *
      * @throws ConfigException naming think_time when the value is not a duration or a range, or
@@ -362,15 +363,15 @@ final class ScenarioBuilder
     }
 
     /**
-     * Gives this scenario its own load: virtual users (Load::constant(), Load::stages()) or an
-     * arrival rate (Load::rate(), Load::rampingRate()) that run only this scenario, alongside the
-     * test's load and independent of it. The scenario is then never picked by weight, so it takes
-     * no weight, and stopGrace applies to this load only. A later call replaces it. A runOnce()
-     * or teardown() scenario takes no load. When every load scenario has its own load, the test
-     * takes no load() of its own.
+     * Gives this scenario a load of its own, which sets a number of virtual users (Load::constant(),
+     * Load::stages()) or of iterations started per second (Load::rate(), Load::rampingRate()). It runs
+     * only this scenario, alongside the test's load and independent of it. The scenario is then never
+     * picked by weight, so it takes no weight, and stopGrace applies to this load only. A later call
+     * replaces it. A runOnce() or teardown() scenario takes no load. When every load scenario has its
+     * own load, the test takes no load() of its own.
      *
      * Example: $test->scenario('Admin dashboard')->load(Load::constant(virtualUsers: 5, duration: '4m', stopGrace: '10s'))->startAt('1m')
-     * Example: $test->scenario('API')->load(Load::rate(rps: 50, duration: '5m', preallocatedVirtualUsers: 20))
+     * Example: $test->scenario('API')->load(Load::rate(rps: 50, duration: '5m', preallocatedVirtualUsers: 30, maxVirtualUsers: 100))
      *
      * @throws ConfigException naming the scenario when a Load::constant() has no duration or has a
      *                         rampUp, which a scenario's load does not take, or a Load::stages() or
@@ -446,7 +447,7 @@ final class ScenarioBuilder
      *
      * Example: $scenario->load(Load::constant(virtualUsers: 5, duration: '4m'))->startAt('1m')
      *
-     * @param Duration|string $startAt Greater than zero: a Duration or a Go duration string such as '30s'.
+     * @param Duration|string $startAt How long after the start of the test, greater than zero, such as `'30s'`.
      *
      * @throws ConfigException naming the scenario when the value is not a duration greater than zero;
      *                         toArray(), run() and cloud() also throw when the scenario has no load()
@@ -535,6 +536,8 @@ final class ScenarioBuilder
 
     /**
      * The scenario name, as passed to VoltTest::scenario() or set by the scenario class.
+     *
+     * Example: echo $scenario->getName();
      */
     public function getName(): string
     {
@@ -551,6 +554,11 @@ final class ScenarioBuilder
         return $this->class;
     }
 
+    /**
+     * The weight, as passed to `VoltTest::scenario()` or set by the scenario class; null when none is set.
+     *
+     * Example: echo $scenario->getWeight() ?? 'no weight';
+     */
     public function getWeight(): ?int
     {
         return $this->weight;
@@ -614,6 +622,8 @@ final class ScenarioBuilder
 
     /**
      * The scenario definition. Keys that are not set are left out; description is always written.
+     *
+     * Example: print_r($scenario->toArray());
      *
      * @return array<string, mixed>
      *

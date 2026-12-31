@@ -428,7 +428,8 @@ final class Step
      * variable VOLT_TEST_ENV_NAME during the run. run(env: ['NAME' => ...]) and cloud(env: ...) can
      * give its value instead.
      *
-     * Example: $step->bearer('${env.API_TOKEN}') or $step->bearer('${token}')
+     * Example: $step->bearer('${env.API_TOKEN}')
+     * Example: $step->bearer('${token}')
      *
      * @throws InvalidRequestValidationException when the token has a line break
      */
@@ -1310,7 +1311,8 @@ final class Step
      * Sets the pause after this step, as ScenarioBuilder::thinkTime() does for every step: a duration, or
      * a range 'MIN-MAX' for a random pause between the two. A later call replaces it.
      *
-     * Example: $step->thinkTime('1s-3s') or $step->thinkTime(Duration::seconds(1), Duration::seconds(3))
+     * Example: $step->thinkTime('1s-3s')
+     * Example: $step->thinkTime(Duration::seconds(1), Duration::seconds(3))
      *
      * @throws ConfigException naming think_time when the value is not a duration or a range, or
      *                         with $max when either argument is not one duration or $max is
@@ -1665,6 +1667,11 @@ final class Step
     }
 
     /**
+     * The step definition: its request, its checks, the values it extracts and its other settings. Keys
+     * that are not set are left out.
+     *
+     * Example: print_r($step->toArray());
+     *
      * @return array<string, mixed>
      *
      * @throws ConfigException when no verb was called, discardBody() is set on a step that reads

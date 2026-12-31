@@ -25,6 +25,8 @@ final class Engine
     /**
      * The engine binary at the given path. The path is not checked until the test runs.
      *
+     * Example: $test->engine(Engine::at('/usr/local/bin/volt-test'))
+     *
      * @throws ConfigException when the path is blank
      */
     public static function at(string $path): self

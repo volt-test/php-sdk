@@ -5,10 +5,10 @@ namespace VoltTest;
 use VoltTest\Exceptions\VoltTestException;
 
 /**
- * A length of time, stored in nanoseconds. Prints as a Go duration string such as "1h2m",
- * with the part under a second in decimal milliseconds, e.g. "1s500ms" or "51.679ms".
+ * A length of time, for an argument that also takes a string such as '5m'. Printed, it is text such
+ * as "1h2m", with the part under a second in milliseconds, e.g. "1s500ms" or "51.679ms".
  *
- * Example: Duration::of(hours: 1, minutes: 30), Duration::minutes(5), Duration::seconds(30)
+ * Example: Load::constant(virtualUsers: 10, duration: Duration::minutes(5))
  */
 final readonly class Duration implements \Stringable
 {
@@ -30,7 +30,10 @@ final readonly class Duration implements \Stringable
     }
 
     /**
-     * A duration made of whole hours, minutes, seconds and milliseconds, added together.
+     * A duration made of whole hours, minutes, seconds and milliseconds, added together. A part you
+     * leave out is 0.
+     *
+     * Example: Duration::of(hours: 1, minutes: 30)
      *
      * @param int|float $hours Zero or more, a whole number.
      * @param int|float $minutes Zero or more, a whole number.
@@ -56,6 +59,10 @@ final readonly class Duration implements \Stringable
     }
 
     /**
+     * A duration of whole hours. For an hour and a half, use `of(hours: 1, minutes: 30)`.
+     *
+     * Example: Load::constant(virtualUsers: 20, duration: Duration::hours(2))
+     *
      * @param int|float $hours Zero or more, a whole number.
      *
      * @throws VoltTestException when the value is negative, not a whole number or too long
@@ -66,6 +73,10 @@ final readonly class Duration implements \Stringable
     }
 
     /**
+     * A duration of whole minutes. It can be more than an hour: `minutes(90)` is the same as '1h30m'.
+     *
+     * Example: Load::stages()->rampTo(50, over: Duration::minutes(2))
+     *
      * @param int|float $minutes Zero or more, a whole number.
      *
      * @throws VoltTestException when the value is negative, not a whole number or too long
@@ -76,6 +87,10 @@ final readonly class Duration implements \Stringable
     }
 
     /**
+     * A duration of whole seconds. For a second and a half, use `milliseconds(1500)`.
+     *
+     * Example: $scenario->thinkTime(Duration::seconds(2))
+     *
      * @param int|float $seconds Zero or more, a whole number.
      *
      * @throws VoltTestException when the value is negative, not a whole number or too long
@@ -86,6 +101,10 @@ final readonly class Duration implements \Stringable
     }
 
     /**
+     * A duration of whole milliseconds. 1,000 milliseconds is a second.
+     *
+     * Example: Threshold::p95(Duration::milliseconds(500))
+     *
      * @param int|float $milliseconds Zero or more, a whole number.
      *
      * @throws VoltTestException when the value is negative, not a whole number or too long
@@ -127,7 +146,7 @@ final readonly class Duration implements \Stringable
     }
 
     /**
-     * The Go duration string, largest unit first, e.g. "1h30m", "1s500ms", "51.679ms" or "0s".
+     * The duration as text, largest unit first, e.g. "1h30m", "1s500ms", "51.679ms" or "0s".
      * Hours, minutes and seconds are whole; the rest is milliseconds with up to 6 decimals.
      */
     public function __toString(): string
@@ -152,9 +171,10 @@ final readonly class Duration implements \Stringable
 
     /**
      * The length in milliseconds, with the nanoseconds as a fraction: the float nearest the
-     * exact value, so very long durations lose the last digits; toNanoseconds() is exact.
+     * exact value, so very long durations lose the last digits; toNanoseconds() is exact. 2 seconds
+     * is 2000.0.
      *
-     * Example: Duration::seconds(2)->toMilliseconds() is 2000.0
+     * Example: echo $result->summary->p95?->toMilliseconds();
      */
     public function toMilliseconds(): float
     {
@@ -164,9 +184,9 @@ final readonly class Duration implements \Stringable
     }
 
     /**
-     * The length in nanoseconds, which is how it is stored.
+     * The length in nanoseconds, which is how it is stored. 1 millisecond is 1000000.
      *
-     * Example: Duration::milliseconds(1)->toNanoseconds() is 1000000
+     * Example: echo $result->summary->max?->toNanoseconds();
      */
     public function toNanoseconds(): int
     {

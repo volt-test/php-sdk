@@ -12,6 +12,8 @@ interface SharedSteps
     /**
      * Adds the steps, as Scenario::steps() does. A relative multipart file path is read from the
      * folder of the class's own file.
+     *
+     * Example: $s->step('Login')->post('/login')->form(['email' => 'user@example.com', 'password' => 'secret']);
      */
     public function steps(Steps $s): void;
 }

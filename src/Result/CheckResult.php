@@ -57,6 +57,13 @@ final readonly class CheckResult implements Failure
     /**
      * True when the check failed at least once and that makes the result Failed. A "record" check
      * never does that by itself, only through a check_rate threshold.
+     *
+     * Example:
+     * foreach ($result->checks as $check) {
+     *     if ($check->failed()) {
+     *         echo $check->step, ': ', $check->name, "\n";
+     *     }
+     * }
      */
     public function failed(): bool
     {
@@ -67,8 +74,10 @@ final readonly class CheckResult implements Failure
      * One line for a CI log. The pass rate is rounded down to 2 decimals, so a check that
      * failed once never prints 100%.
      *
-     * Example: 'Browse/Slow page: check "status in [200]" failed 3 of 197 (98.47% passed)' or
-     * 'Browse/Slow page: check "status in [200]" passed 196 of 196'
+     * Lines look like `Browse/Slow page: check "status in [200]" failed 3 of 197 (98.47% passed)` and
+     * `Browse/Slow page: check "status in [200]" passed 196 of 196`.
+     *
+     * Example: foreach ($result->checks as $check) { echo $check->describe(), "\n"; }
      */
     public function describe(): string
     {

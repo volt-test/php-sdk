@@ -26,6 +26,14 @@ class RunStoppedException extends VoltTestException
      * The engine's exit code: 130 when the signal stopped the run, 0 or 1 when it had ended or a
      * threshold had aborted it, or the code of a killed engine. For a cloud run also 0 when it was
      * started and not stopped, and 2 when its stop was not confirmed.
+     *
+     * Example:
+     * try {
+     *     $result = $test->run();
+     * } catch (RunStoppedException $e) {
+     *     echo $e->getMessage(), "\n";
+     *     exit($e->exitCode());
+     * }
      */
     public function exitCode(): int
     {
@@ -35,6 +43,13 @@ class RunStoppedException extends VoltTestException
     /**
      * The engine's results: usually status "stopped", or the status the run already had, e.g.
      * "aborted". Null when the engine wrote none, e.g. it was killed.
+     *
+     * Example:
+     * try {
+     *     $result = $test->run();
+     * } catch (RunStoppedException $e) {
+     *     echo $e->result()?->toJson() ?? 'no result';
+     * }
      */
     public function result(): ?Result
     {

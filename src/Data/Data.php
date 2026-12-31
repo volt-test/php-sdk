@@ -9,14 +9,25 @@ use VoltTest\Paths;
 /**
  * Test data for a scenario: a CSV or JSON file whose columns or keys the steps read as ${name}.
  *
- * Example: Csv::file('users.csv') or Data::json('users.json')
+ * Example: Csv::file('users.csv')
+ * Example: Data::json('users.json')
  */
 abstract readonly class Data
 {
+    /**
+     * Each iteration, one pass of a virtual user through the steps, takes the next row in the order of the
+     * file. After the last row it starts again at the first.
+     */
     public const SEQUENTIAL = 'sequential';
 
+    /** Each iteration takes any row, at random. Some rows can come up often and others never. */
     public const RANDOM = 'random';
 
+    /**
+     * Each iteration takes a row that no iteration of the scenario has used yet. When every row is used, it
+     * starts again at the first, without a warning or an error. So give the file at least as many rows as
+     * the scenario makes iterations.
+     */
     public const UNIQUE = 'unique';
 
     private const MODES = [self::SEQUENTIAL, self::RANDOM, self::UNIQUE];

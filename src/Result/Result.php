@@ -142,7 +142,10 @@ final class Result
 
     /**
      * The engine's verdict: true when the run completed, every threshold passed, no check failed (a
-     * "record" check aside) and at least one request got an answer.
+     * "record" check aside) and at least one request got an answer. A Failed result doesn't throw, so
+     * set the exit code of your script from it.
+     *
+     * Example: exit($result->passed() ? 0 : 1);
      */
     public function passed(): bool
     {
@@ -231,6 +234,8 @@ final class Result
     /**
      * The whole result document, decoded with JSON objects as associative arrays.
      *
+     * Example: echo $result->toArray()['engine_version'];
+     *
      * @return array<array-key, mixed>
      */
     public function toArray(): array
@@ -241,6 +246,8 @@ final class Result
     /**
      * The result document as the engine wrote it, without the trailing newline. After a cloud run,
      * your VoltTest API key is replaced by [REDACTED]; other secrets in it are not.
+     *
+     * Example: file_put_contents('result.json', $result->toJson());
      */
     public function toJson(): string
     {

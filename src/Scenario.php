@@ -10,30 +10,33 @@ use VoltTest\Result\Result;
 
 /**
  * A scenario as a class: extend it, add the steps in steps(), and pass the class to
- * VoltTest::scenarios(). It writes the same definition as the inline form, VoltTest::scenario().
+ * VoltTest::scenarios(). It writes the same definition as the inline form, VoltTest::scenario(). To
+ * run one class alone, call run() on it.
  *
  * Example: final class BuyerScenario extends Scenario { public function steps(Steps $s): void { $s->step('Home')->get('/'); } }
- * Example: BuyerScenario::run(target: 'https://shop.example.com', load: Load::constant(virtualUsers: 10, duration: '1m')) runs it alone.
+ * Example: BuyerScenario::run(target: 'https://shop.example.com', load: Load::constant(virtualUsers: 10, duration: '1m'))
  */
 abstract class Scenario
 {
     /**
      * Sets the scenario's name, weight, think time, data file and the other settings of the inline
-     * form. Runs before steps(). The default sets nothing.
+     * form. Runs before steps(). The default sets nothing. A relative path of a data file is read from
+     * the folder of the class file.
      *
      * Example: $c->thinkTime('1s-3s')->weight(70);
-     * Example: $c->data(Csv::file('users.csv')) reads the users.csv next to this class file.
+     * Example: $c->data(Csv::file('users.csv'))
      */
     public function configure(ScenarioConfig $c): void
     {
     }
 
     /**
-     * Adds the steps, as the closure given to ScenarioBuilder::steps() does.
+     * Adds the steps, as the closure given to ScenarioBuilder::steps() does. A relative path of a file
+     * to upload is read from the folder of the class file. include() adds the steps of a SharedSteps
+     * class.
      *
-     * Example: $s->step('Upload')->post('/profile')->multipart(files: ['avatar' => 'avatar.png']) sends
-     * the avatar.png next to this class file.
-     * Example: $s->include(LoginSteps::class, prefix: 'Auth') adds the steps of a SharedSteps class.
+     * Example: $s->step('Upload')->post('/profile')->multipart(files: ['avatar' => 'avatar.png'])
+     * Example: $s->include(LoginSteps::class, prefix: 'Auth')
      */
     abstract public function steps(Steps $s): void;
 
