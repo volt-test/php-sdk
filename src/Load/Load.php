@@ -10,7 +10,7 @@ use VoltTest\Exceptions\VoltTestException;
  * `Load::rate()` or `Load::rampingRate()`, and give it to `load()`.
  *
  * An iteration is one pass of a virtual user through the steps of a scenario. A length of time is
- * a text with a unit, such as `'300ms'`, `'30s'`, `'5m'` or `'1h30m'`, or a `Duration`, such as
+ * a string with a unit, such as `'300ms'`, `'30s'`, `'5m'` or `'1h30m'`, or a `Duration`, such as
  * `Duration::minutes(5)`.
  *
  * @phpstan-sealed Constant|Stages|Rate|RampingRate
@@ -62,9 +62,10 @@ abstract readonly class Load
      * @param int|null $initialVirtualUsers Virtual users at the start, 0 or more; 1 when left out.
      * @param Duration|string|null $rampDownGrace How long a virtual user gets to finish its current
      *                                            iteration when it has to stop because `rampTo()` lowers the
-     *                                            number, zero or more; `'30s'` when left out. What isn't
-     *                                            finished by then is cut off. It counts as interrupted, not
-     *                                            as a failed request.
+     *                                            number, zero or more; `'30s'` when left out. When the load
+     *                                            ends, `stopGrace` can cut it off sooner. What isn't finished
+     *                                            by then is cut off. It counts as interrupted, not as a
+     *                                            failed request.
      * @param Duration|string|null $stopGrace How long virtual users get to finish their current iteration
      *                                        after the load ends, zero or more; `'30s'` when left out. The test
      *                                        can take that much longer than its `rampTo()` and `hold()` times
@@ -90,8 +91,8 @@ abstract readonly class Load
      * requests counts once.
      *
      * When no virtual user is free and `maxVirtualUsers` are running, an iteration that should start is
-     * dropped. The printed result calls it `not started`. It doesn't make the result Failed. The limit
-     * `dropped_iterations < 1` does.
+     * dropped. The printed result calls it `not started`. It doesn't make the result Failed. To change
+     * that, set a limit on the test: `->thresholds(['dropped_iterations < 1'])`.
      *
      * Example: Load::rate(rps: 50, duration: '5m', preallocatedVirtualUsers: 30, maxVirtualUsers: 100)
      * Example: Load::rate(rate: 30, timeUnit: '1m', duration: '10m', preallocatedVirtualUsers: 5)
@@ -164,13 +165,13 @@ abstract readonly class Load
      * they return.
      *
      * When no virtual user is free and `maxVirtualUsers` are running, an iteration that should start is
-     * dropped. The printed result calls it `not started`. It doesn't make the result Failed. The limit
-     * `dropped_iterations < 1` does.
+     * dropped. The printed result calls it `not started`. It doesn't make the result Failed. To change
+     * that, set a limit on the test: `->thresholds(['dropped_iterations < 1'])`.
      *
      * Example: Load::rampingRate(preallocatedVirtualUsers: 60, maxVirtualUsers: 200)->rampTo(100, over: '2m')->hold('5m')->rampTo(0, over: '1m')
      *
-     * @param int $preallocatedVirtualUsers Virtual users started before the load begins, 1 or more. You need
-     *                                      about the most iterations per second × seconds per iteration,
+     * @param int $preallocatedVirtualUsers Virtual users started before the load begins, 1 or more. Take the
+     *                                      highest number of iterations per second × seconds per iteration,
      *                                      think time included, plus some spare: 100 per second × 0.5 s is
      *                                      50 users, so take 60.
      * @param int|null $maxVirtualUsers The most virtual users that may run, at least
