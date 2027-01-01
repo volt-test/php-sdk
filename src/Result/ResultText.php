@@ -253,7 +253,7 @@ final class ResultText
      * $text on one line, and shortened to about $limit bytes: "..." replaces what was before the last
      * $end bytes.
      */
-    private static function cut(string $text, int $limit, int $end = 0): string
+    public static function cut(string $text, int $limit, int $end = 0): string
     {
         $text = Line::clean($text);
         if (strlen($text) <= $limit) {
