@@ -203,13 +203,15 @@ PHP does not stop these lines. The test runs, but it does something else.
 
 ### What run() prints
 
-`run(true)` is gone. When the test ends, `run()` prints a short result: Passed or Failed, why, and the main numbers. Nothing is printed in a web request. While the test runs, one line on stderr says how it is going, such as `Shop: 12s of 1m, 20 users, 35 requests per second, 0 failed`. It is gone before the result is printed, and it is never part of stdout. In a CI log or a file, a test of 30 seconds or more gets one such line a minute instead. In a PHPUnit or Pest test there is no line.
+`run(true)` is gone. When the test ends, `run()` prints a short result: Passed or Failed, why, and the main numbers. Nothing is printed in a web request under PHP-FPM, Apache or FrankenPHP. While the test runs, one line on stderr says how it is going, such as `Shop: 12s of 1m, 20 users, 35 requests per second, 0 failed`. It is gone before the result is printed, and it is never part of stdout. In a CI log or a file, a test of 30 seconds or more gets one such line a minute instead. In a PHPUnit or Pest test there is no line.
 
 `run(printResult: false)` turns both off. Use that in:
 
 - a script whose output another program reads, such as JSON
 - a cron job, because cron mails what is printed, the line on stderr too
+- a tool that treats any text on stderr as a failure, such as a CI step with "fail on stderr"
 - a worker that runs for a long time and writes its own messages
+- a request in Octane with Swoole or RoadRunner, which PHP runs as a command line script
 
 The text is for people, and its words can change in any version, so don't read it in code as you may have done with `getRawOutput()`: use `$result`. An address is printed without its user name and password, and without what follows `?` or `#`. The message of an exception shows it the same way. When it isn't clear where a password ends, only `https://...` is printed. In a user name or password, write `/`, `?` and `#` as `%2F`, `%3F` and `%23`: an address with a raw one doesn't work anyway. A secret in the path, such as `/reset/abc123`, does show, and so can the value that a check without a `name:` expects. Write a secret as `${env.NAME}` and pass it with `run(env: [...])`: then `${env.NAME}` is printed and not its value, except the host of an address, which some connection errors name. A secret never belongs in the host.
 

@@ -921,7 +921,8 @@ final class VoltTest
      * written, never its value, except that a connection error can show the real host. After a stop
      * signal the text comes before the exception or the call of your own signal handler. Nothing is
      * printed when the engine could not run the test or had to be killed, in a web request, or when the
-     * script has closed STDOUT.
+     * script has closed STDOUT. A request in Octane with Swoole or RoadRunner runs as a command line
+     * script, so use `printResult: false` there.
      *
      * A test that ends without passing, e.g. because of a failed limit (threshold), still returns its
      * Result: check $result->passed(). onProgress gets a Progress for each window of about a second while
