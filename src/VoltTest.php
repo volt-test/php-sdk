@@ -908,6 +908,12 @@ final class VoltTest
      * because cron mails what is printed, and in a long-running worker that writes messages of its own to
      * stdout.
      *
+     * While the test runs, one line on stderr says how it is going: the time, the virtual users, the
+     * requests per second and the failed requests. It is cleared before the result is printed. When
+     * stderr is not a terminal, or `CI` is set, a test of 30 seconds or more writes a plain line a
+     * minute instead. There is no line with `printResult: false`, with onProgress, in a web request, or
+     * in a PHPUnit or Pest test. `onProgress: fn () => null` prints only the result.
+     *
      * The printed text is for people, and its words can change in any version: read the Result in a
      * script. Addresses in it have no user name, password, query or fragment, and are only
      * "https://..." when it isn't clear where a password ends. A secret in the path of an address does
@@ -933,18 +939,19 @@ final class VoltTest
      * Without `pcntl`, Ctrl-C ends PHP and the engine, without a result. A SIGTERM sent only to PHP then
      * leaves the engine running until the test ends. On Windows, Ctrl-C ends PHP.
      *
-     * The first run() can download the engine. Engine::locate() describes where run() looks for one.
+     * The first run() can download the engine, and the line on stderr says so. Engine::locate()
+     * describes where run() looks for one.
      *
      * Example: $result = $test->run(fn (Progress $p) => printf("%s  users: %d\n", $p->elapsed, $p->activeVirtualUsers));
      * Example: $result = $test->run(env: ['TOKEN' => $token]);
      * Example: $result = $test->run(printResult: false); echo $result->toJson();
      *
-     * @param (callable(Progress): void)|null $onProgress
+     * @param (callable(Progress): void)|null $onProgress Takes the place of the line on stderr.
      * @param array<array-key, mixed> $env Values for ${env.NAME} in the test, by NAME. They go to the
      *                                     engine as environment variables and are not part of the
      *                                     test. A name missing here is read from the
      *                                     VOLT_TEST_ENV_<NAME> environment variable.
-     * @param bool $printResult False prints nothing when the test ends.
+     * @param bool $printResult False prints nothing, while the test runs and when it ends.
      *
      * @throws ConfigException when cloud() was called and its client dropped before dispatch(), the test
      *                         is invalid, env is not valid, a data file, a tls() file

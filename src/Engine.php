@@ -48,8 +48,8 @@ final class Engine
      *    are skipped, so the working directory is never searched, and so is the engine in
      *    `vendor/bin`, which step 3 handles.
      * 3. The engine the SDK installs in `vendor/bin`. When it is missing or another version, run()
-     *    downloads it first, checks its SHA-256 and prints nothing; when that fails, run() throws an
-     *    EngineInstallException.
+     *    downloads it first and checks its SHA-256; when that fails, run() throws an
+     *    EngineInstallException. The line of run() on stderr shows the download.
      *
      * With an engine from VOLTTEST_BINARY or PATH that is too old for this SDK or gives no version
      * report, run() throws an UnsupportedByEngineException that names where it was found; with one that

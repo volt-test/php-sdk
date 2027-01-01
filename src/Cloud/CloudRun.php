@@ -98,8 +98,10 @@ final class CloudRun
      * dashboard: check $run->result()->passed() and ->status.
      *
      * It prints the same short text as VoltTest::run(), with the link to the run on the dashboard.
+     * While it waits, a line on stderr says whether servers are starting or the run is going, where
+     * VoltTest::run() shows its line. When stderr is not a terminal, the first line has the link too.
      * After a stop signal the text comes before RunStoppedException or the call of your own signal
-     * handler, when there is a result. Any other exception prints nothing. Each call that gets a
+     * handler, when there is a result. Any other exception prints no result. Each call that gets a
      * result prints it, so wait() on a run that has ended asks the cloud again and prints again.
      *
      * Stopping (Linux and macOS, with ext-pcntl): SIGINT or SIGTERM to PHP during wait() stops the
@@ -113,7 +115,7 @@ final class CloudRun
      * Example: echo $run->wait(printResult: false)->result()->toJson();
      *
      * @param Duration|string|int $timeout Greater than zero: a Duration, a string such as '30m', or seconds.
-     * @param bool $printResult False prints nothing.
+     * @param bool $printResult False prints nothing, while it waits and when the run has ended.
      *
      * @throws CloudTimeoutException when the run did not end in time; it keeps going
      * @throws RunFailedException when the run failed before it had a verdict
