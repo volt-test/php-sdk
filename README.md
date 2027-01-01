@@ -299,7 +299,8 @@ With `ext-pcntl` on Linux and macOS, Ctrl-C during `dispatch()` or `wait()` stop
 
 ## Documentation
 
-<https://docs.volt-test.com> documents version 1.x. For 2.0, use this README and the comments on the methods in `src/`.
+- **2.0:** <https://volt-test.com/docs/php> has a first test, guides for common tasks, and a reference of every method.
+- **1.x:** <https://volt-test.com/docs/php/1.x/installation>
 
 ## License
 

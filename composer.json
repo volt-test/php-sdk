@@ -10,9 +10,10 @@
     "stress-testing",
     "http"
   ],
-  "homepage": "https://php.volt-test.com",
+  "homepage": "https://volt-test.com/docs/php",
   "license": "MIT",
   "support": {
+    "docs": "https://volt-test.com/docs/php",
     "issues": "https://github.com/volt-test/php-sdk/issues",
     "source": "https://github.com/volt-test/php-sdk/"
     },
