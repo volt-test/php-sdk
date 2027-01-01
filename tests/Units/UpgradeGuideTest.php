@@ -342,7 +342,15 @@ class UpgradeGuideTest extends TestCase
 
         $test = self::test();
         $test->scenario('Buyer')->step('Home')->get('/');
-        self::assertStopsAtTheEngine(static fn (): CloudRun => $test->cloud('vt_...', regions: ['us-east-1' => 60, 'eu-west-1' => 40])->dispatch());
+        $key = getenv('VOLTTEST_API_KEY');
+        putenv('VOLTTEST_API_KEY=vt_...');
+
+        try {
+            self::assertStopsAtTheEngine(static fn (): CloudRun => $test->cloud()->dispatch());
+            self::assertStopsAtTheEngine(static fn (): CloudRun => $test->cloud(regions: ['us-east-1' => 60, 'eu-west-1' => 40])->dispatch());
+        } finally {
+            putenv($key === false ? 'VOLTTEST_API_KEY' : "VOLTTEST_API_KEY={$key}");
+        }
     }
 
     public function testCloudWaitTakesTheArgumentTheGuideNames(): void
@@ -791,7 +799,7 @@ class UpgradeGuideTest extends TestCase
             'autoHandleCookies' => ['### Scenario', '->autoHandleCookies()', '(#every-iteration-is-a-new-visitor)'],
 
             'cloud and run' => ['## Cloud runs', '->cloud($apiKey)`, then `->run()', '->cloud($apiKey)->dispatch()->wait()'],
-            'regions' => ['## Cloud runs', '->regions([...])', "->cloud('vt_...', regions: [...])"],
+            'regions' => ['## Cloud runs', '->regions([...])', '->cloud(regions: [...])'],
             'setCloudTimeout' => ['## Cloud runs', '->setCloudTimeout($seconds)', '$run->wait($seconds)'],
             'setOnConflictPrompt' => ['## Cloud runs', '->setOnConflictPrompt(...)', 'gone'],
             'CloudRun as a type' => ['## Cloud runs', '`VoltTest\CloudRun`', '`' . CloudRun::class . '`'],

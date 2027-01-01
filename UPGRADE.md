@@ -344,8 +344,8 @@ The engine is the program that sends the requests. 1.x installed it in `new Volt
 In 1.x, `run()` after `cloud($apiKey)` started a cloud run and waited for it. In 2.0, `run()` is always local, and `cloud()` returns a client that starts the run. `wait()` prints the result when the run ends:
 
 ```php
-// Without a key, cloud() reads VOLTTEST_API_KEY
-$run = $test->cloud('vt_...', regions: ['us-east-1' => 60, 'eu-west-1' => 40])->dispatch();
+// cloud() reads the key from the environment variable VOLTTEST_API_KEY
+$run = $test->cloud()->dispatch();
 echo $run->dashboardUrl(), "\n";
 $result = $run->wait('15m')->result(); // VoltTest\Result\Result
 exit($result->passed() ? 0 : 1);
@@ -354,7 +354,7 @@ exit($result->passed() ? 0 : 1);
 | 1.x | 2.0 |
 |---|---|
 | `->cloud($apiKey)`, then `->run()` | `->cloud($apiKey)->dispatch()->wait()` |
-| `->regions([...])` | `->cloud('vt_...', regions: [...])`, with region codes such as `us-east-1` |
+| `->regions([...])` | `->cloud(regions: [...])`, with region codes such as `us-east-1` |
 | `->setCloudTimeout($seconds)` | `$run->wait($seconds)` |
 | `->setOnConflictPrompt(...)` | gone: a stored test with the same name is updated |
 | `VoltTest\CloudRun` | `VoltTest\Cloud\CloudRun` |
