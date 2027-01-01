@@ -80,9 +80,8 @@ final class CloudRun
      * @throws CloudException when the cloud refuses the request or fails
      * @throws ConfigException when the engine is missing, can't be started or doesn't report its
      *                         version in time
-     * @throws UnsupportedByEngineException when the engine can't run 2.0 definitions or cloud tests,
-     *                                      or is a 2.0 preview too old for this SDK; the run is not
-     *                                      stopped
+     * @throws UnsupportedByEngineException when the engine is too old for this SDK, gives no version
+     *                                      report or can't run cloud tests; the run is not stopped
      * @throws RunStoppedException when a signal ended the engine first; the run is not stopped
      * @throws EngineException when the engine wrote no status
      */
@@ -99,8 +98,10 @@ final class CloudRun
      * dashboard: check $run->result()->passed() and ->status.
      *
      * It prints the same short text as VoltTest::run(), with the link to the run on the dashboard.
+     * While it waits, a line on stderr says whether servers are starting or the run is going, where
+     * VoltTest::run() shows its line. When stderr is not a terminal, the first line has the link too.
      * After a stop signal the text comes before RunStoppedException or the call of your own signal
-     * handler, when there is a result. Any other exception prints nothing. Each call that gets a
+     * handler, when there is a result. Any other exception prints no result. Each call that gets a
      * result prints it, so wait() on a run that has ended asks the cloud again and prints again.
      *
      * Stopping (Linux and macOS, with ext-pcntl): SIGINT or SIGTERM to PHP during wait() stops the
@@ -114,7 +115,7 @@ final class CloudRun
      * Example: echo $run->wait(printResult: false)->result()->toJson();
      *
      * @param Duration|string|int $timeout Greater than zero: a Duration, a string such as '30m', or seconds.
-     * @param bool $printResult False prints nothing.
+     * @param bool $printResult False prints nothing, while it waits and when the run has ended.
      *
      * @throws CloudTimeoutException when the run did not end in time; it keeps going
      * @throws RunFailedException when the run failed before it had a verdict
@@ -125,9 +126,8 @@ final class CloudRun
      * @throws CloudException when the cloud refuses a request or fails; the run is not stopped
      * @throws ConfigException when the timeout is not valid, or the engine is missing, can't be
      *                         started or doesn't report its version in time
-     * @throws UnsupportedByEngineException when the engine can't run 2.0 definitions or cloud tests,
-     *                                      or is a 2.0 preview too old for this SDK; the run is not
-     *                                      stopped
+     * @throws UnsupportedByEngineException when the engine is too old for this SDK, gives no version
+     *                                      report or can't run cloud tests; the run is not stopped
      * @throws EngineException when the engine ended without a complete result
      */
     public function wait(Duration|string|int $timeout = '30m', bool $printResult = true): self

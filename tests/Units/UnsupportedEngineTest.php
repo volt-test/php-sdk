@@ -16,7 +16,7 @@ use VoltTest\Platform;
  */
 class UnsupportedEngineTest extends CloudTestCase
 {
-    private const FIX = ' SDK 2.x needs the 2.0 preview engine. If Engine::at() names this one, point it at a 2.0 preview binary '
+    private const FIX = ' SDK 2.x needs an engine that is new enough. If Engine::at() names this one, point it at one that works '
         . 'or leave engine() out, so the SDK finds or installs one. Otherwise the SDK installed it: delete the file and run your script again.';
 
     private ?string $file = null;

@@ -7,6 +7,7 @@ use PHPUnit\Framework\Attributes\Group;
 use PHPUnit\Framework\TestCase;
 use Symfony\Component\Process\Process;
 use Tests\Support\EngineLookupEnvironment;
+use Tests\Support\LocalServer;
 use VoltTest\Engine;
 use VoltTest\Exceptions\EngineInstallException;
 use VoltTest\Exceptions\VoltTestException;
@@ -20,9 +21,9 @@ class PlatformTest extends TestCase
 {
     use EngineLookupEnvironment;
 
-    private const VERSION = 'v2.0.0-preview.3';
+    private const VERSION = 'v2.0.0-beta.1';
 
-    private const BASE_URL = 'https://github.com/volt-test/binaries/releases/download/v2.0.0-preview.3/';
+    private const BASE_URL = 'https://github.com/volt-test/binaries/releases/download/v2.0.0-beta.1/';
 
     private string $tempRoot;
 
@@ -92,18 +93,19 @@ class PlatformTest extends TestCase
     }
 
     /**
-     * Release asset digests, from `gh release view v2.0.0-preview.3 --repo volt-test/binaries --json assets`.
+     * The digests of the v2.0.0-beta.1 binaries. To compare them with the release:
+     * `gh release view v2.0.0-beta.1 --repo volt-test/binaries --json assets`.
      *
      * @return array<string, array{string, string, string, string, string}>
      */
     public static function releaseAssets(): array
     {
         return [
-            'linux-amd64' => ['Linux', 'x86_64', 'volt-test-linux-amd64', '7911c4abf43c5fae49ad682287bad6430491d0c39fab1776a4705d43688ad383', 'volt-test'],
-            'linux-arm64' => ['Linux', 'aarch64', 'volt-test-linux-arm64', '0e7e407fdb16506bf9c2b2ea53c8b8fc39836213aa55f8ecb9309b69734cc7b7', 'volt-test'],
-            'darwin-amd64' => ['Darwin', 'x86_64', 'volt-test-darwin-amd64', 'dff7d98f19e724a915a7799a3aa061e9479e989baaa6ee6d0372ec0aa98589ec', 'volt-test'],
-            'darwin-arm64' => ['Darwin', 'arm64', 'volt-test-darwin-arm64', 'e4cdb764ef640009a9471798119dd5b058638cf94d3500c4990a281729d0f478', 'volt-test'],
-            'windows-amd64' => ['Windows', 'AMD64', 'volt-test-windows-amd64.exe', '372b4c48335ab336dc69e35b193243620ff161be8d02e22d48bb31d230f97362', 'volt-test.exe'],
+            'linux-amd64' => ['Linux', 'x86_64', 'volt-test-linux-amd64', '5c44fb29577cafbc7dd08e2efd7b0498b112a50077cc3e8f4936a00c59ef1979', 'volt-test'],
+            'linux-arm64' => ['Linux', 'aarch64', 'volt-test-linux-arm64', 'ea6d45be6550a0cc9b74718c2ed76aa2bd3976253132539cf9e9feb2e6f52b42', 'volt-test'],
+            'darwin-amd64' => ['Darwin', 'x86_64', 'volt-test-darwin-amd64', '82d36cd9aaaa8d6db84b60437b5736c5c37422a74cff818ad5e8a25df04bf274', 'volt-test'],
+            'darwin-arm64' => ['Darwin', 'arm64', 'volt-test-darwin-arm64', '4dd64aacf47ae376300cae5c093e632d77707ebb13baad8521e1ad5e9706d780', 'volt-test'],
+            'windows-amd64' => ['Windows', 'AMD64', 'volt-test-windows-amd64.exe', '186207dd9fd0338c0cad73af35f3d4c2e38b706439cc0916dd1d379902a850ab', 'volt-test.exe'],
         ];
     }
 
@@ -218,6 +220,46 @@ class PlatformTest extends TestCase
         } catch (EngineInstallException $e) {
             $this->assertStringStartsWith('Could not download the engine from file:///nonexistent/volt-test: ', $e->getMessage());
         }
+    }
+
+    public function testCurlDownloadSaysHowFarItIs(): void
+    {
+        $server = new LocalServer();
+        $server->start();
+        /** @var list<array{int, int}> $calls */
+        $calls = [];
+
+        try {
+            (new \ReflectionMethod(Platform::class, 'curlDownload'))->invoke(
+                null,
+                $server->url() . '/bytes/3000000',
+                $this->tempRoot . '/download',
+                static function (int $done, int $total) use (&$calls): void {
+                    $calls[] = [$done, $total];
+                }
+            );
+        } finally {
+            $server->stop();
+        }
+
+        $this->assertSame(3_000_000, filesize($this->tempRoot . '/download'));
+        $this->assertDownloadProgress($calls, 3_000_000);
+    }
+
+    public function testOnlyADownloadIsReported(): void
+    {
+        $this->serveRealEngine();
+        /** @var list<array<mixed>> $reported */
+        $reported = [];
+        $onDownload = static function (string $version, string $platform, int $done, int $total) use (&$reported): void {
+            $reported[] = [$version, $platform, $done, $total];
+        };
+
+        Engine::locate()->resolve($onDownload);
+        $this->assertSame([[self::VERSION, self::hostPlatform(), 0, 0]], $reported);
+
+        Engine::locate()->resolve($onDownload);
+        $this->assertCount(1, $reported, 'The engine was there');
     }
 
     public function testRenameFailureIsAnInstallException(): void
@@ -470,9 +512,14 @@ class PlatformTest extends TestCase
     public function testDownloadsTheRealAssetFromGitHub(): void
     {
         $this->expectOutputString('');
+        /** @var list<array{int, int}> $calls */
+        $calls = [];
 
-        $path = Platform::ensureInstalled();
+        $path = Platform::install(onDownload: static function (string $version, string $platform, int $done, int $total) use (&$calls): void {
+            $calls[] = [$done, $total];
+        });
 
+        $this->assertDownloadProgress($calls, (int) filesize($path));
         $this->assertSame(self::hostPin(), hash_file('sha256', $path));
         $this->assertSame(self::VERSION, file_get_contents($this->binDir . '/.volt-test-version'));
         if (PHP_OS_FAMILY !== 'Windows') {
@@ -493,6 +540,19 @@ class PlatformTest extends TestCase
     }
 
     // --- helpers ---
+
+    /**
+     * @param list<array{int, int}> $calls the bytes so far and in all
+     */
+    private function assertDownloadProgress(array $calls, int $size): void
+    {
+        $this->assertNotSame([], $calls);
+        $this->assertSame([$size, $size], $calls[count($calls) - 1]);
+        $done = array_column($calls, 0);
+        $sorted = $done;
+        sort($sorted);
+        $this->assertSame($sorted, $done);
+    }
 
     private function installer(string $mode, string $barrier = '', int $workers = 0): Process
     {

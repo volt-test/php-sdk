@@ -5,9 +5,9 @@ modes. It last passed against:
 
 | | |
 |---|---|
-| Backend | commit `3e6f11d` |
-| Engine (`vendor/bin`, release `v2.0.0-preview.3`) | commit `501c158` |
-| Load node image | `sha256:dc67833612196b90b0724d8771ca7cbe134d18722b270fabbf7a47d9c830b45d` |
+| Backend | commit `69931e7` |
+| Engine (`vendor/bin`) | commit `cb74159`, the commit of release `v2.0.0-beta.1` |
+| Load node image | `sha256:9fd10a5a44daa525c01346243f2db4784006f740ea54b3dcd234699b8938bee2` |
 
 Besides the engine, the test itself reads two endpoints of that API, both `GET`:
 `/api/v1/runs/{id}/nodes` and `/api/v1/tests/lookup?name=`. The load nodes reach the target at

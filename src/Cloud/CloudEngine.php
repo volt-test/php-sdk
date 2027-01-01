@@ -5,6 +5,7 @@ namespace VoltTest\Cloud;
 use VoltTest\Exceptions\VoltTestException;
 use VoltTest\ProcessManager;
 use VoltTest\ProgressStream;
+use VoltTest\Result\LiveLine;
 use VoltTest\Result\Result;
 use VoltTest\Result\ResultPrinter;
 use VoltTest\ShutdownStop;
@@ -64,7 +65,8 @@ final readonly class CloudEngine
     }
 
     /**
-     * Waits for the run to end, reads its result and, with $printResult, prints it.
+     * Waits for the run to end, reads its result and, with $printResult, shows that it waits and prints
+     * the result.
      *
      * @param array<string, string> $env the API key, and the ${env.NAME} values, which the engine
      *                                   keeps out of the text it writes
@@ -95,7 +97,8 @@ final readonly class CloudEngine
             static fn (#[\SensitiveParameter] EngineExit $exit): Result => ProcessManager::handOver(
                 static fn (): Result => (new CloudOutput(CloudMode::Wait, $exit, $run))->result($classes),
                 $onResult
-            )
+            ),
+            $printResult ? LiveLine::open($name, cloud: true, link: $link) : null
         );
     }
 
@@ -126,6 +129,7 @@ final readonly class CloudEngine
      * @param list<string> $arguments
      * @param array<string, string> $env
      * @param \Closure(EngineExit): T $read
+     * @param LiveLine|null $live cleared before $read is called
      *
      * @return T
      *
@@ -139,6 +143,7 @@ final readonly class CloudEngine
         array $env,
         ?StopRule $stop,
         \Closure $read,
+        ?LiveLine $live = null,
     ): mixed {
         $manager = ($this->manager)();
         $manager->checkCloudSupport();
@@ -152,7 +157,7 @@ final readonly class CloudEngine
             if ($stop !== null) {
                 ShutdownStop::arm($process, $stop->killAfter);
             }
-            $stream = new ProgressStream();
+            $stream = new ProgressStream(live: $live);
             $startedAt = ProcessManager::now();
             $forwardAt = null;
             $killedAfter = null;
@@ -180,6 +185,7 @@ final readonly class CloudEngine
                         $manager->send($process, $signal);
                     }
 
+                    $live?->tick($signalAt !== null);
                     if ($progress === '') {
                         usleep($now - $startedAt < self::START_SECONDS ? self::IDLE_SLEEP_AT_START : self::IDLE_SLEEP);
                     }
@@ -193,6 +199,7 @@ final readonly class CloudEngine
                     $process->stop($stop === null ? 0 : $stop->killAfter);
                 }
                 ShutdownStop::disarm($process);
+                $live?->clear();
             }
 
             return $read(new EngineExit(

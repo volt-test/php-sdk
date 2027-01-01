@@ -8,7 +8,7 @@ Call to private VoltTest\VoltTest::__construct() from global scope
 
 Other old names give an error such as `Call to undefined method VoltTest\VoltTest::setVirtualUsers()`. Most old arguments give an error too: `post($url, $body)` gives `step 'Login': post() takes only a URL in 2.0; pass the body with json(), form() or body()`, and `run(true)` and `scenario('Buyer', 'Buys a lamp')` give a `TypeError`. To upgrade a test:
 
-1. Run `composer require volt-test/php-sdk:^2.0`. A `^1.2` in your `composer.json` never updates to 2.0. 2.0 also needs the package `symfony/process`: if Composer stops because your project has an older version, add `-W`. `volt-test/laravel-performance-testing` 1.x needs SDK 1.x, so Composer can't install it together with SDK 2.0. If you use that package, stay on SDK 1.x.
+1. Run `composer require "volt-test/php-sdk:^2.0@beta"`. Once 2.0.0 is out, leave `@beta` out. A `^1.2` in your `composer.json` never updates to 2.0. 2.0 also needs the package `symfony/process`: if Composer stops because your project has an older version, add `-W`. `volt-test/laravel-performance-testing` 1.x needs SDK 1.x, so Composer can't install it together with SDK 2.0. If you use that package, stay on SDK 1.x.
 2. Put `->http(followRedirects: false)` on the test. 2.0 follows redirects and 1.x did not. With this line your old status checks keep their meaning.
 3. Replace the old names with the tables in [New names](#new-names), [TestResult is now Result](#testresult-is-now-result) and, for cloud tests, [Cloud runs](#cloud-runs).
 4. End the script with `exit($result->passed() ? 0 : 1);`. `run()` prints Passed or Failed, but without this line the script ends with 0 also when the result is Failed.
@@ -116,8 +116,8 @@ PHP does not stop these lines. The test runs, but it does something else.
 | `->setHttpTimeout('10s')` | `->http(timeout: '10s')` |
 | `->setHttpDebug(true)` | `->http(debug: true)`; `run()` does not show the details that 1.x printed with `run(true)`, but `$result->errors` says why requests failed |
 | `->scenario('Buyer', 'Buys a lamp')` | `->scenario('Buyer', description: 'Buys a lamp')` |
-| `->run(true)` | `->run()`, which prints a short result; for live progress `->run(fn (Progress $p) => ...)`, see [What run() prints](#what-run-prints) |
-| `->run()`, `->run(false)` | `->run(printResult: false)`; `->run()` alone now prints a short result |
+| `->run(true)` | `->run()`, which shows one line of progress and then prints a short result; for the numbers in code `->run(fn (Progress $p) => ...)`, see [What run() prints](#what-run-prints) |
+| `->run()`, `->run(false)` | `->run(printResult: false)`; `->run()` alone now shows progress and prints a short result |
 | `->cloud($apiKey)`, `->regions([...])`, `->setCloudTimeout(900)`, `->setOnConflictPrompt(...)` | see [Cloud runs](#cloud-runs) |
 
 ### Load
@@ -203,21 +203,27 @@ PHP does not stop these lines. The test runs, but it does something else.
 
 ### What run() prints
 
-`run(true)` is gone. When the test ends, `run()` prints a short result: Passed or Failed, why, and the main numbers. Nothing is printed in a web request. `run(printResult: false)` turns it off. Use that in:
+`run(true)` is gone. When the test ends, `run()` prints a short result: Passed or Failed, why, and the main numbers. Nothing is printed in a web request under PHP-FPM, Apache or FrankenPHP. While the test runs, one line on stderr says how it is going, such as `Shop: 12s of 1m, 20 users, 35 requests per second, 0 failed`. It is gone before the result is printed, and it is never part of stdout. In a CI log or a file, a test of 30 seconds or more gets one such line a minute instead. In a PHPUnit or Pest test there is no line.
+
+`run(printResult: false)` turns both off. Use that in:
 
 - a script whose output another program reads, such as JSON
-- a cron job, because cron mails what is printed
+- a cron job, because cron mails what is printed, the line on stderr too
+- a tool that treats any text on stderr as a failure, such as a CI step with "fail on stderr"
 - a worker that runs for a long time and writes its own messages
+- a request in Octane with Swoole or RoadRunner, which PHP runs as a command line script
 
 The text is for people, and its words can change in any version, so don't read it in code as you may have done with `getRawOutput()`: use `$result`. An address is printed without its user name and password, and without what follows `?` or `#`. The message of an exception shows it the same way. When it isn't clear where a password ends, only `https://...` is printed. In a user name or password, write `/`, `?` and `#` as `%2F`, `%3F` and `%23`: an address with a raw one doesn't work anyway. A secret in the path, such as `/reset/abc123`, does show, and so can the value that a check without a `name:` expects. Write a secret as `${env.NAME}` and pass it with `run(env: [...])`: then `${env.NAME}` is printed and not its value, except the host of an address, which some connection errors name. A secret never belongs in the host.
 
-For live progress, pass a function. It gets a `Progress` about once a second:
+For the numbers in code, pass a function. It gets a `Progress` about once a second and takes the place of the line:
 
 ```php
 use VoltTest\Result\Progress;
 
 $result = $test->run(fn (Progress $p) => printf("%s  users: %d\n", $p->elapsed, $p->activeVirtualUsers));
 ```
+
+To print only the result, without the line, use `run(onProgress: fn () => null)`.
 
 ## What behaves differently
 
@@ -362,7 +368,7 @@ exit($result->passed() ? 0 : 1);
 | `$run->getStatus()` | `$run->status()`, which asks the cloud |
 | `$run->isSuccessful()` | `$run->wait()->result()->passed()` |
 
-- `dispatch()` does not wait for the end of the run. `wait()` does, for up to 30 minutes unless you pass a time. Then it prints the same short result as `run()`, with the link to the run in the last line. `wait(printResult: false)` turns that off. `result()` throws until `wait()` has returned.
+- `dispatch()` does not wait for the end of the run. `wait()` does, for up to 30 minutes unless you pass a time. Then it prints the same short result as `run()`, with the link to the run in the last line. While it waits, a line on stderr says whether servers are starting or the run is going. `wait(printResult: false)` turns both off. `result()` throws until `wait()` has returned.
 - Don't run one test with both versions. Once 2.0 has run it in the cloud, 1.x can't update it any more. Give the 1.x test another name.
 - If the stored test has regions, from `regions()` in 1.x or from the dashboard, name them in `cloud()` too. Without them, `dispatch()` refuses the test.
 - The cloud exceptions, such as `PlanLimitException`, keep their names. `dispatch()` and `wait()` throw them now.

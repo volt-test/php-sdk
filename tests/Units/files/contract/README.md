@@ -28,9 +28,9 @@ It is generated from the Go types; run
 v2 and later definitions carry `schema_version` as a `"MAJOR.MINOR"` string.
 
 - Missing, `null`, `1`, `"1"` or `"1.0"` means v1.
-- v2 is `"2.0"`. It is a preview until SDK 2.0.0 ships: fields may still
-  join `"2.0"` until then. After that, each new definition field bumps the
-  minor. [Checks](#checks), `expected_statuses`, the extractor keys
+- v2 is `"2.0"`, and its fields are final. Each new definition field bumps
+  the minor. Before engine 2.0.0 it was a preview, and fields could still
+  join it. [Checks](#checks), `expected_statuses`, the extractor keys
   `required`, `on_fail` and [`pick`](#extracting-from-arrays), and the
   [HTTP and TLS options](#http-and-tls-options) (`http`, `tls` and a
   step's `follow_redirects` and `max_redirects`), the [arrival-rate
@@ -54,7 +54,7 @@ v2 and later definitions carry `schema_version` as a `"MAJOR.MINOR"` string.
   (`data_format: "json"`) and [dynamic steps](#dynamic-steps) (a step's
   `skip_if`, `only_if`, `repeat`, `foreach` and `steps`, the `assert`
   check type with `expr`, and `${expr: ...}` in templates) joined `"2.0"`
-  under this rule.
+  that way.
 - A reader rejects an unknown major, or a minor newer than it supports.
 
 The module version and `schema_version` move independently: schema `"2.0"`
@@ -432,9 +432,11 @@ values and the `on_fail` default.
   `contains` must not be `""` for `header`, `body` and `url` (an empty
   string is in every value); `json` allows it.
 - `count` (a JSON array's length), `size` (the decoded response body, in
-  bytes) and `duration` (the total request time, the same measurement as
-  the duration thresholds) are comparisons such as `"> 0"`, `"< 50kb"` or
-  `"< 500ms"`. They use the operators, value forms, units and `==` rule of
+  bytes) and `duration` (the total request time, from just before the
+  request is sent until its whole response body has arrived, every
+  redirect followed included; the same measurement as the duration
+  thresholds) are comparisons such as `"> 0"`, `"< 50kb"` or `"< 500ms"`.
+  They use the operators, value forms, units and `==` rule of
   [threshold expressions](#thresholds) of the same kind, without the
   metric; `thresholds.ParseComparison` reads them.
 - `is` is one of `array`, `object`, `string`, `number`, `bool`, `null`.
@@ -542,9 +544,10 @@ whose extractors keep the v1 rules.
 - `random` draws one candidate with the virtual user's own random
   generator, so virtual users draw independently of each other.
 - `all` takes every candidate as a JSON array, such as `[3,7,9]`.
-- `pick: all` keeps the whole list in each virtual user's variables until
-  the variable is next assigned; a large list at a high virtual-user count
-  costs memory.
+- `pick: all` keeps the whole list in the virtual user's variables until
+  the iteration ends, and between iterations on a
+  [`once_per_vu`](#once-per-vu-steps) step; a large list at a high
+  virtual-user count costs memory.
 
 **Hits and misses on `json`.** A JSON `null` is a miss and assigns `""`.
 A JSON `""` is a hit. **Candidates** are the values `pick` chooses from:
@@ -681,7 +684,7 @@ turns following off.
 `http_timeout` and `http_debug` stay at the top level; there is no
 `http.timeout` or `http.debug`.
 
-These keys joined `"2.0"` while it is a preview (see
+These keys joined `"2.0"` while it was a preview (see
 [schema_version](#schema_version)). v1 definitions drop them unread.
 
 ### Timeouts
@@ -963,7 +966,7 @@ this scenario. `start_at` delays its start.
   whether VoltTest Cloud runs them is the backend's decision.
 
 A scenario's `load` and `start_at` and the `"constant"` and `"stages"`
-types joined schema_version "2.0" while it is a preview.
+types joined schema_version "2.0" while it was a preview.
 
 ## Ramp start and graceful stop
 
@@ -1055,6 +1058,12 @@ before they stop:
 }]
 ```
 
+- **Each iteration is a new visitor.** In schema_version 2.x an iteration
+  starts with no cookies from earlier responses, and with the setup globals
+  and the preset `vars` as its only variables: nothing an earlier iteration
+  or another scenario received, extracted or read from a data file is left.
+  The exception is a scenario with a [`once_per_vu`](#once-per-vu-steps)
+  step. v1 keeps both for as long as the virtual user runs.
 - **Preset cookies.** A scenario's cookie replaces the test's of the
   same name, and a step's replaces both. How preset cookies interact with
   the cookie jar, a step's `Cookie` header and `clear_cookies`, and which
@@ -1070,10 +1079,12 @@ before they stop:
   the resolved value when it sends the request. CR, LF and NUL are
   refused anywhere. An empty value is allowed. The published schema lets
   a value with a `${expr:` through whole.
-- **`clear_cookies: true`** on a step drops the cookies the virtual user
-  kept from earlier responses before that step's request. `Parse` refuses
-  it in a scenario with `auto_handle_cookies: false`, where it has no
-  effect.
+- **`clear_cookies: true`** on a step drops the scenario's cookies from
+  earlier responses before that step's request. A scenario without a
+  `once_per_vu` step does not need it to start an iteration fresh. In a
+  scenario with one it also drops the cookies kept from earlier
+  iterations. `Parse` refuses it in a scenario with
+  `auto_handle_cookies: false`, where it has no effect.
 - **`auto_handle_cookies`** is on by default for schema_version 2.x;
   `auto_handle_cookies: false` opts out. v1 keeps it off unless set. An
   explicit `false` survives when a parsed definition is marshalled again,
@@ -1081,16 +1092,16 @@ before they stop:
 - **Variables** have the lowest precedence: a CSV column, an extracted
   value (setup globals included) or a built-in variable of the same name
   wins over a var. So a var named like an extractor's `variable_name` is
-  a default until the value is extracted. A scenario's var replaces the
-  test's of the same name. A name is ASCII letters, digits, `_` and `-`
-  (no `.`, so no name looks like `${env.NAME}`); `env` and `fake` are
-  reserved for the `${env.NAME}` and `${fake.NAME}` built-ins. A value may
-  contain `${...}` references; when they resolve is defined by the
-  engine.
+  a default, in each iteration, until the value is extracted. A scenario's
+  var replaces the test's of the same name. A name is ASCII letters,
+  digits, `_` and `-` (no `.`, so no name looks like `${env.NAME}`); `env`
+  and `fake` are reserved for the `${env.NAME}` and `${fake.NAME}`
+  built-ins. A value may contain `${...}` references; when they resolve is
+  defined by the engine.
 - `{}` reads as absent at every level.
 
 `cookies`, `clear_cookies` and `vars` joined schema_version "2.0" while
-it is a preview.
+it was a preview.
 
 ## JSON data files
 
@@ -1100,7 +1111,7 @@ variables. The modes (`sequential`, `random`, `unique`) and the
 `data_source`, `data_content` and dispatch-only `data_download_url` keys
 are the same. `has_header` applies to CSV only; `Parse` refuses it with
 `"json"`. `Parse` does not read the file's content. `"json"` joined
-schema_version "2.0" while it is a preview; v1 never checks
+schema_version "2.0" while it was a preview; v1 never checks
 `data_format`.
 
 ## Setup and teardown
@@ -1153,14 +1164,15 @@ run its load scenario once.)
   read-only, and readable as `${name}` by every load virtual user and by
   the teardown scenarios. A later setup scenario sees the globals of the
   earlier ones.
-- **Precedence.** A CSV column, then an extracted value (a global or one
-  the virtual user extracted itself), then a built-in variable, then
-  [`vars`](#cookies-and-variables) (a scenario's before the test's), which
-  lose to all of these. A CSV column named like a global shadows it, in
-  the virtual user that reads that row only. A setup extractor named like
-  a built-in (such as `vu_id`, `iteration` or `scenario`) overrides that
-  built-in in every load virtual user, since extracted variables win over
-  built-ins; this is allowed but best avoided.
+- **Precedence.** A CSV column, then an extracted value (a global, one
+  this iteration of the scenario extracted, or one its
+  [`once_per_vu`](#once-per-vu-steps) steps keep), then a built-in
+  variable, then [`vars`](#cookies-and-variables) (a scenario's before the
+  test's), which lose to all of these. A CSV column named like a global
+  shadows it, in the iteration that reads that row only. A setup extractor
+  named like a built-in (such as `vu_id`, `iteration` or `scenario`)
+  overrides that built-in in every load virtual user, since extracted
+  variables win over built-ins; this is allowed but best avoided.
 - **Setup failure.** When a setup step fails (a `fail` or `abort` check
   that fails, a required extractor that misses, a transport error or an
   unexpected status), the run fails before the load starts, and neither
@@ -1195,15 +1207,16 @@ run its load scenario once.)
   and rejects a definition that has them (see
   [VoltTest Cloud](#volttest-cloud)).
 
-`run_once` and `teardown` joined schema_version "2.0" while it is a
+`run_once` and `teardown` joined schema_version "2.0" while it was a
 preview.
 
 ## Once-per-VU steps
 
 A step with `"once_per_vu": true` runs on a virtual user's first
-iteration of its scenario only, typically a login. The variables it
-extracts stay set, and the virtual user's later iterations of that
-scenario skip the step and keep using them.
+iteration of its scenario only, typically a login. The virtual user's
+later iterations of that scenario skip the step and keep the variables it
+extracted and the scenario's cookies, so a virtual user that logged in
+once stays logged in.
 
 ```json
 "steps": [
@@ -1241,9 +1254,13 @@ scenario skip the step and keep using them.
   extractors](#required-extractors)), so they see `""`, never a stale
   value. A failing `record` check alone does not make the step run
   again.
-- **Variables.** Later iterations never reset the step's variables. A
-  CSV column or another extractor with the same name still overwrites
-  them, as it would any variable.
+- **What is kept.** For each virtual user, a scenario with a once step
+  keeps all its cookies and the variables its once steps set (what they
+  extract, and the `var` of a `foreach`), from its first iteration on,
+  while a once step is still being retried too. Its other variables, setup
+  globals aside, start unset in every iteration, and no other scenario sees
+  any of it. A CSV column or another extractor with the same name still
+  overwrites a kept variable, and the newer value is then the one kept.
 - **Results.** The step's requests count in every total (including
   `rps`), in `check_rate` and in thresholds, under the step's own name.
   `iteration_duration` leaves out the step's time, its `think_time`
@@ -1255,7 +1272,7 @@ scenario skip the step and keep using them.
   whose every step has it, which would leave later iterations empty.
   `false` reads as absent.
 
-`once_per_vu` joined schema_version "2.0" while it is a preview.
+`once_per_vu` joined schema_version "2.0" while it was a preview.
 
 ## Think time
 
@@ -1285,7 +1302,7 @@ none. In v2 it is a duration, or a range for a random pause:
 - **v1.** v1 never validates `think_time`: `Parse` keeps a range or a
   negative value as written, and the engines read a range as no pause.
 
-Think time ranges joined schema_version "2.0" while it is a preview.
+Think time ranges joined schema_version "2.0" while it was a preview.
 
 ## Request bodies
 
@@ -1367,7 +1384,7 @@ A request's `body_type` says how its body is built:
   and `body_base64` are dropped unread.
 
 `body_type`, `body_json` and `fields` joined schema_version "2.0" while it
-is a preview, and so did `multipart`, `files` and `body_base64`.
+was a preview, and so did `multipart`, `files` and `body_base64`.
 
 ### Multipart and binary bodies
 
@@ -1521,7 +1538,7 @@ the same way for every reader:
   shell-style default can be a secret. `${env.A|default:"x"}` is a valid
   name with a filter.
 
-Dynamic steps joined schema_version "2.0" while it is a preview.
+Dynamic steps joined schema_version "2.0" while it was a preview.
 
 ## VoltTest Cloud
 
@@ -1822,7 +1839,7 @@ the definition. They come in document order, then by code.
 | `v1_http` | added | the `http` object |
 | `expected_statuses` | added | `expected_statuses` 200-499 |
 | `cookies_off` | added | `auto_handle_cookies: false` where it was absent |
-| `cookie_jar` | converted | kept cookies follow domain, path, expiry and Secure rules in 2.0; v1 sent every kept cookie |
+| `cookie_jar` | converted | kept cookies follow domain, path, expiry and Secure rules in 2.0 and last one iteration, unless the scenario has a `once_per_vu` step; v1 sent every kept cookie in every scenario for as long as the virtual user ran |
 | `data_defaults` | added | `mode: "sequential"` where it was empty |
 | `data_format_json` | converted | v1 cloud runs refused json data; 2.0 reads it |
 | `header_merged` | converted | `header` and `headers` merged |
@@ -1838,7 +1855,7 @@ the definition. They come in document order, then by code.
 | `extract_required` | converted | an extractor made required |
 | `extract_json_values` | converted | v1 wrote json values through float64 and took null as text; 2.0 writes the JSON value and misses on null |
 | `body_cap` | converted | 2.0 keeps 1 MiB of a body for checks and extractors; v1 read whole bodies |
-| `template_refs` | converted | v1 replaced an unset `${name}` with nothing and had no built-ins |
+| `template_refs` | converted | v1 replaced an unset `${name}` with nothing and had no built-ins; a value from an earlier iteration, or that another scenario extracted or read from a data file, is unset in 2.0 |
 | `target_url_missing` | converted | no `target.url`: v1 cloud runs refused the test, 2.0 runs it with the steps' absolute URLs |
 | `json_wildcard` | converted | a `json` extractor selector with `[*]`, which v1 read as part of a key and always missed; 2.0 reads it as a wildcard |
 | `json_root_index` | converted | a `json` extractor selector starting with `$[`, which v1 read as a key and always missed; 2.0 indexes a document that is an array |
@@ -1848,8 +1865,10 @@ Some 2.0 differences change only what a run reports, not a request or
 whether it succeeds, so nothing is written for them: request phase
 timings, iteration counts and durations, transport error names and the
 HTTP version counts, when a virtual user counts as active, that a request
-cut by the end of the run is not counted, and that a request that cannot
-be built is untimed.
+cut by the end of the run is not counted, that a request that cannot be
+built is untimed, and that a request's time includes the download of the
+response body, where v1 normally stopped at the response headers. A
+limit taken from v1 numbers may therefore need to be higher.
 
 This v1 definition:
 
@@ -1942,7 +1961,7 @@ whether a run passed. The formats are defined by
 [`schema/result.schema.json`](schema/result.schema.json) and
 [`schema/progress.schema.json`](schema/progress.schema.json), and
 [`samples/`](samples/README.md) holds real runs that validate against
-them. Like v2 definitions, both formats are a preview until 2.0.0.
+them. This is the format of engine 2.0.0 and newer.
 
 ## Compatibility
 
@@ -1951,7 +1970,7 @@ The first VoltTest engine release that reads each `schema_version`.
 | schema_version | Minimum engine release |
 |---|---|
 | `1` | any |
-| `2.0` | unreleased |
+| `2.0` | 2.0.0 |
 
 ## Usage
 

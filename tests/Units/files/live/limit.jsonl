@@ -1,0 +1,11 @@
+0.01 {"event":"started","time":"2027-01-01T20:23:55.974049Z","protocol_version":3,"engine_version":"2.0.0-beta.1","schema_version":"2.0","name":"Checkout","window_ms":1000,"load":{"mode":"constant","virtual_users":4,"duration_ms":20000,"ramp_up_ms":0,"stages":[],"stop_grace_ms":30000}}
+1.01 {"event":"log","time":"2027-01-01T20:23:56.975022Z","message":"Running teardown scenario \"Clean\""}
+2.01 {"event":"window","time":"2027-01-01T20:23:56Z","window_start":"2027-01-01T20:23:55.973205Z","window_end":"2027-01-01T20:23:56Z","phase":"load","active_virtual_users":4,"total_requests":4,"failed_requests":4,"requests_per_second":149.2815823847733,"error_rate":100}
+2.01 {"event":"threshold_breached","time":"2027-01-01T20:23:56.974717Z","threshold":{"scope":"test","expr":"error_rate < 10%","actual":100,"unit":"%","status":"failed","passed":false}}
+2.01 {"event":"aborting","time":"2027-01-01T20:23:56.974717Z","reason":"threshold"}
+3.01 {"event":"window","time":"2027-01-01T20:23:57Z","window_start":"2027-01-01T20:23:56Z","window_end":"2027-01-01T20:23:57Z","phase":"load","active_virtual_users":0,"total_requests":0,"failed_requests":0,"requests_per_second":0,"error_rate":0}
+3.52 {"event":"log","time":"2027-01-01T20:23:59.480145Z","message":"Run aborted: threshold error_rate < 10% (test) failed: actual 100% after 1s"}
+3.52 {"event":"window","time":"2027-01-01T20:23:58Z","window_start":"2027-01-01T20:23:57Z","window_end":"2027-01-01T20:23:58Z","phase":"load","active_virtual_users":0,"total_requests":0,"failed_requests":0,"requests_per_second":0,"error_rate":0}
+3.52 {"event":"window","time":"2027-01-01T20:23:59Z","window_start":"2027-01-01T20:23:58Z","window_end":"2027-01-01T20:23:59Z","phase":"load","active_virtual_users":0,"total_requests":0,"failed_requests":0,"requests_per_second":0,"error_rate":0}
+3.52 {"event":"window","time":"2027-01-01T20:23:59.480158Z","window_start":"2027-01-01T20:23:59Z","window_end":"2027-01-01T20:23:59.480158Z","phase":"load","active_virtual_users":0,"total_requests":1,"failed_requests":0,"requests_per_second":2.0826477951007796,"error_rate":0}
+3.52 {"event":"completed","time":"2027-01-01T20:23:59.480222Z","status":"aborted","total_requests":5,"late_requests":0,"drained":true}

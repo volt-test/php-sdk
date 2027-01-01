@@ -11,7 +11,7 @@ final class Platform
 {
     private const BINARY_NAME = 'volt-test';
 
-    private const ENGINE_CURRENT_VERSION = 'v2.0.0-preview.3';
+    private const ENGINE_CURRENT_VERSION = 'v2.0.0-beta.1';
     private const BASE_DOWNLOAD_URL = 'https://github.com/volt-test/binaries/releases/download';
     private const VERSION_FILE = '.volt-test-version';
     private const LOCK_FILE = '.volt-test.lock';
@@ -26,11 +26,11 @@ final class Platform
 
     /** SHA-256 of each ENGINE_CURRENT_VERSION release asset; update with the version. */
     private const ASSET_SHA256 = [
-        'linux-amd64' => '7911c4abf43c5fae49ad682287bad6430491d0c39fab1776a4705d43688ad383',
-        'linux-arm64' => '0e7e407fdb16506bf9c2b2ea53c8b8fc39836213aa55f8ecb9309b69734cc7b7',
-        'darwin-amd64' => 'dff7d98f19e724a915a7799a3aa061e9479e989baaa6ee6d0372ec0aa98589ec',
-        'darwin-arm64' => 'e4cdb764ef640009a9471798119dd5b058638cf94d3500c4990a281729d0f478',
-        'windows-amd64' => '372b4c48335ab336dc69e35b193243620ff161be8d02e22d48bb31d230f97362',
+        'linux-amd64' => '5c44fb29577cafbc7dd08e2efd7b0498b112a50077cc3e8f4936a00c59ef1979',
+        'linux-arm64' => 'ea6d45be6550a0cc9b74718c2ed76aa2bd3976253132539cf9e9feb2e6f52b42',
+        'darwin-amd64' => '82d36cd9aaaa8d6db84b60437b5736c5c37422a74cff818ad5e8a25df04bf274',
+        'darwin-arm64' => '4dd64aacf47ae376300cae5c093e632d77707ebb13baad8521e1ad5e9706d780',
+        'windows-amd64' => '186207dd9fd0338c0cad73af35f3d4c2e38b706439cc0916dd1d379902a850ab',
     ];
 
     /** @var (\Closure(string, string): void)|null */
@@ -203,7 +203,7 @@ final class Platform
      */
     public static function ensureInstalled(): string
     {
-        return self::install(null);
+        return self::install();
     }
 
     /**
@@ -218,9 +218,17 @@ final class Platform
     }
 
     /**
-     * @param (\Closure(string): void)|null $write
+     * As ensureInstalled(), for the SDK itself.
+     *
+     * @internal
+     *
+     * @param (\Closure(string): void)|null $write gets the lines Composer prints
+     * @param (\Closure(string, string, int, int): void)|null $onDownload gets the version, the platform, and the bytes
+     *                                                                   so far and in all, which are 0 until they are known
+     *
+     * @throws EngineInstallException as ensureInstalled() does
      */
-    private static function install(?\Closure $write): string
+    public static function install(?\Closure $write = null, ?\Closure $onDownload = null): string
     {
         $platform = self::detectPlatform();
         if (! array_key_exists($platform, self::SUPPORTED_PLATFORMS)) {
@@ -268,7 +276,12 @@ final class Platform
                 $write("Downloading the VoltTest engine $version for $platform");
             }
 
-            self::downloadVerified($url, self::ASSET_SHA256[$platform], $binDir, $binaryPath);
+            $onBytes = $onDownload === null ? null : static fn (int $done, int $total) => $onDownload($version, $platform, $done, $total);
+            if ($onBytes !== null) {
+                $onBytes(0, 0);
+            }
+
+            self::downloadVerified($url, self::ASSET_SHA256[$platform], $binDir, $binaryPath, $onBytes);
 
             error_clear_last();
             if (@file_put_contents($versionFile, $version) === false) {
@@ -301,15 +314,17 @@ final class Platform
 
     /**
      * Downloads $url to a temp file next to $target, checks its SHA-256 and renames it over $target.
+     *
+     * @param (\Closure(int, int): void)|null $onBytes
      */
-    private static function downloadVerified(string $url, string $expectedSha256, string $binDir, string $target): void
+    private static function downloadVerified(string $url, string $expectedSha256, string $binDir, string $target, ?\Closure $onBytes = null): void
     {
         // In the bin directory itself, so the rename stays on one filesystem.
         $tempFile = $binDir . '/.volt-test-download-' . bin2hex(random_bytes(8));
 
         try {
             try {
-                (self::$downloader ?? self::curlDownload(...))($url, $tempFile);
+                (self::$downloader ?? static fn () => self::curlDownload($url, $tempFile, $onBytes))($url, $tempFile);
             } catch (EngineInstallException $e) {
                 throw $e;
             } catch (\RuntimeException $e) {
@@ -350,7 +365,10 @@ final class Platform
         }
     }
 
-    private static function curlDownload(string $url, string $file): void
+    /**
+     * @param (\Closure(int, int): void)|null $onBytes called often, with the bytes so far and in all
+     */
+    private static function curlDownload(string $url, string $file, ?\Closure $onBytes = null): void
     {
         error_clear_last();
         $fp = @fopen($file, 'x');
@@ -373,6 +391,15 @@ final class Platform
                 CURLOPT_CONNECTTIMEOUT => 30,
                 CURLOPT_HTTPHEADER => ['User-Agent: volt-test-php-sdk'],
             ]);
+            if ($onBytes !== null) {
+                curl_setopt($ch, CURLOPT_NOPROGRESS, false);
+                curl_setopt($ch, CURLOPT_XFERINFOFUNCTION, static function (\CurlHandle $ch, int $total, int $done) use ($onBytes): int {
+                    $onBytes($done, $total);
+
+                    // Anything else ends the download.
+                    return 0;
+                });
+            }
 
             // curl_close() is a no-op since PHP 8.0 and deprecated in 8.5; the
             // handle is released when $ch goes out of scope.

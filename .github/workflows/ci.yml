@@ -70,6 +70,12 @@ jobs:
         run: vendor/bin/phpunit --group posix-signals --fail-on-skipped --fail-on-empty-test-suite
         shell: bash
 
+      # The live line in a real terminal; a PHP that can't open one skips these tests, which fails the job.
+      - name: Terminal tests
+        if: runner.os != 'Windows'
+        run: vendor/bin/phpunit --group terminal --fail-on-skipped --fail-on-empty-test-suite
+        shell: bash
+
       - name: Upload test artifacts
         if: always()
         uses: actions/upload-artifact@v7

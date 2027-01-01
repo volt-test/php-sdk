@@ -230,10 +230,10 @@ class CloudClientTest extends CloudTestCase
 
         $env = $this->submittedEnv(
             fn (VoltTest $test) => $test->cloud(self::KEY, env: ['X' => 'b']),
-            ['VOLT_TEST_ENV_X', 'VOLT_TEST_ENV_Y', 'VOLTTEST_SCHEMA_PREVIEW']
+            ['VOLT_TEST_ENV_X', 'VOLT_TEST_ENV_Y']
         );
 
-        $this->assertSame(['VOLT_TEST_ENV_X' => 'b', 'VOLT_TEST_ENV_Y' => 'ambient', 'VOLTTEST_SCHEMA_PREVIEW' => '2.0'], $env);
+        $this->assertSame(['VOLT_TEST_ENV_X' => 'b', 'VOLT_TEST_ENV_Y' => 'ambient'], $env);
         $this->assertSame('a', getenv('VOLT_TEST_ENV_X'));
     }
 

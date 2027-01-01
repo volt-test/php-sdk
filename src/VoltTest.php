@@ -15,6 +15,7 @@ use VoltTest\Exceptions\RunStoppedException;
 use VoltTest\Exceptions\UnsupportedByEngineException;
 use VoltTest\Exceptions\VoltTestException;
 use VoltTest\Load\Load;
+use VoltTest\Result\LiveLine;
 use VoltTest\Result\Progress;
 use VoltTest\Result\Result;
 use VoltTest\Result\ResultPrinter;
@@ -907,6 +908,12 @@ final class VoltTest
      * because cron mails what is printed, and in a long-running worker that writes messages of its own to
      * stdout.
      *
+     * While the test runs, one line on stderr says how it is going: the time, the virtual users, the
+     * requests per second and the failed requests. It is cleared before the result is printed. When
+     * stderr is not a terminal, or `CI` is set, a test of 30 seconds or more writes a plain line a
+     * minute instead. There is no line with `printResult: false`, with onProgress, in a web request, or
+     * in a PHPUnit or Pest test. `onProgress: fn () => null` prints only the result.
+     *
      * The printed text is for people, and its words can change in any version: read the Result in a
      * script. Addresses in it have no user name, password, query or fragment, and are only
      * "https://..." when it isn't clear where a password ends. A secret in the path of an address does
@@ -914,7 +921,8 @@ final class VoltTest
      * written, never its value, except that a connection error can show the real host. After a stop
      * signal the text comes before the exception or the call of your own signal handler. Nothing is
      * printed when the engine could not run the test or had to be killed, in a web request, or when the
-     * script has closed STDOUT.
+     * script has closed STDOUT. A request in Octane with Swoole or RoadRunner runs as a command line
+     * script, so use `printResult: false` there.
      *
      * A test that ends without passing, e.g. because of a failed limit (threshold), still returns its
      * Result: check $result->passed(). onProgress gets a Progress for each window of about a second while
@@ -932,18 +940,19 @@ final class VoltTest
      * Without `pcntl`, Ctrl-C ends PHP and the engine, without a result. A SIGTERM sent only to PHP then
      * leaves the engine running until the test ends. On Windows, Ctrl-C ends PHP.
      *
-     * The first run() can download the engine. Engine::locate() describes where run() looks for one.
+     * The first run() can download the engine, and the line on stderr says so. Engine::locate()
+     * describes where run() looks for one.
      *
      * Example: $result = $test->run(fn (Progress $p) => printf("%s  users: %d\n", $p->elapsed, $p->activeVirtualUsers));
      * Example: $result = $test->run(env: ['TOKEN' => $token]);
      * Example: $result = $test->run(printResult: false); echo $result->toJson();
      *
-     * @param (callable(Progress): void)|null $onProgress
+     * @param (callable(Progress): void)|null $onProgress Takes the place of the line on stderr.
      * @param array<array-key, mixed> $env Values for ${env.NAME} in the test, by NAME. They go to the
      *                                     engine as environment variables and are not part of the
      *                                     test. A name missing here is read from the
      *                                     VOLT_TEST_ENV_<NAME> environment variable.
-     * @param bool $printResult False prints nothing when the test ends.
+     * @param bool $printResult False prints nothing, while the test runs and when it ends.
      *
      * @throws ConfigException when cloud() was called and its client dropped before dispatch(), the test
      *                         is invalid, env is not valid, a data file, a tls() file
@@ -952,8 +961,8 @@ final class VoltTest
      *                         scenario or SharedSteps class, from the folder of the class file, which
      *                         can't be in a .phar), VOLTTEST_BINARY is not an executable file, or the
      *                         engine is missing, can't be started or doesn't report its version in time
-     * @throws UnsupportedByEngineException when the engine can't run 2.0 definitions, or is a 2.0
-     *                                      preview too old for this SDK
+     * @throws UnsupportedByEngineException when the engine is too old for this SDK or gives no version
+     *                                      report
      * @throws EngineException when the engine could not run the test, e.g. it refused the definition, or
      *                         a runOnce() scenario failed; the message is the engine's
      * @throws RunStoppedException when a signal stopped the test, or PHP got one while it ran; result()
@@ -975,15 +984,24 @@ final class VoltTest
         $name = $this->config->getName();
         $onResult = $printResult ? static fn (Result $result) => ResultPrinter::print($name, $result) : null;
 
-        return $this->processManager()->execute($config, $onProgress, $this->histograms, $this->scenarioClasses(), $variables, $onResult);
+        $live = $printResult && $onProgress === null ? LiveLine::open($name) : null;
+
+        try {
+            $live?->tick();
+
+            return $this->processManager($live)->execute($config, $onProgress, $this->histograms, $this->scenarioClasses(), $variables, $onResult, $live);
+        } finally {
+            // Here too, for an exception from before the engine started.
+            $live?->clear();
+        }
     }
 
     /**
      * A client that runs this test in VoltTest Cloud instead of on this machine. It holds the test
      * as it is now. Nothing is sent before CloudClient::dispatch(), which runs the engine that
      * engine() sets, looked up as run() describes. dispatch() throws UnsupportedByEngineException when
-     * that engine can't run 2.0 definitions, is a 2.0 preview too old for this SDK, or can't run cloud
-     * tests, which need protocol_version 3 or higher.
+     * that engine is too old for this SDK, gives no version report or can't run cloud tests, which need
+     * protocol_version 3 or higher.
      *
      * cloud() starts nothing and doesn't make run() a cloud run. When you drop the client before
      * dispatch() and then call run() on the same test, run() throws a ConfigException.
@@ -1075,10 +1093,13 @@ final class VoltTest
         return $classes;
     }
 
-    private function processManager(): ProcessManager
+    /**
+     * @param LiveLine|null $live shows the download, when the engine has to be installed first
+     */
+    private function processManager(?LiveLine $live = null): ProcessManager
     {
         if ($this->processManager === null) {
-            [$binaryPath, $foundIn] = ($this->engine ?? Engine::locate())->resolve();
+            [$binaryPath, $foundIn] = ($this->engine ?? Engine::locate())->resolve($live === null ? null : $live->download(...));
             $this->processManager = new ProcessManager($binaryPath, $foundIn);
         }
 

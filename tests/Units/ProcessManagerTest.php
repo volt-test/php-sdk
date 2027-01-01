@@ -41,7 +41,7 @@ class ProcessManagerTest extends TestCase
         $this->assertSame('completed', $result->status);
         $this->assertNull($result->abortReason);
         $this->assertSame(TestableProcessManager::PASSED_DOCUMENT, $result->toJson());
-        $this->assertSame('2.0.0-preview.1', $result->toArray()['engine_version']);
+        $this->assertSame('2.0.0', $result->toArray()['engine_version']);
     }
 
     public function testRunThatDoesNotPassIsAResultWhateverIsOnStderr(): void

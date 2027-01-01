@@ -1,0 +1,8 @@
+0.01 {"event":"started","time":"2027-01-01T20:23:55.974329Z","protocol_version":3,"engine_version":"2.0.0-beta.1","schema_version":"2.0","name":"Checkout","window_ms":1000,"load":{"mode":"constant","virtual_users":5,"duration_ms":4000,"ramp_up_ms":0,"stages":[],"stop_grace_ms":30000}}
+2.01 {"event":"window","time":"2027-01-01T20:23:56Z","window_start":"2027-01-01T20:23:55.973494Z","window_end":"2027-01-01T20:23:56Z","phase":"load","active_virtual_users":5,"total_requests":5,"failed_requests":0,"requests_per_second":188.63653512412284,"error_rate":0}
+3.01 {"event":"window","time":"2027-01-01T20:23:57Z","window_start":"2027-01-01T20:23:56Z","window_end":"2027-01-01T20:23:57Z","phase":"load","active_virtual_users":5,"total_requests":24,"failed_requests":1,"requests_per_second":24,"error_rate":4.166666666666666}
+3.01 {"event":"log","time":"2027-01-01T20:23:58.975716Z","message":"Received termination signal"}
+3.02 {"event":"aborting","time":"2027-01-01T20:23:58.97571Z","reason":"signal","grace_ms":10000}
+3.02 {"event":"window","time":"2027-01-01T20:23:58Z","window_start":"2027-01-01T20:23:57Z","window_end":"2027-01-01T20:23:58Z","phase":"load","active_virtual_users":5,"total_requests":22,"failed_requests":1,"requests_per_second":22,"error_rate":4.545454545454546}
+3.02 {"event":"window","time":"2027-01-01T20:23:58.982497Z","window_start":"2027-01-01T20:23:58Z","window_end":"2027-01-01T20:23:58.982497Z","phase":"load","active_virtual_users":0,"total_requests":22,"failed_requests":3,"requests_per_second":22.391925878654085,"error_rate":13.636363636363635}
+3.02 {"event":"completed","time":"2027-01-01T20:23:58.982653Z","status":"stopped","total_requests":73,"late_requests":0,"drained":true}

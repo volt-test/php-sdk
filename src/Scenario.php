@@ -48,8 +48,8 @@ abstract class Scenario
 
     /**
      * Runs this scenario alone on this machine, as a test with one scenario, and returns its result
-     * as VoltTest::run() does. It prints a short result too, under the name of the scenario. A weight
-     * the class sets is left out.
+     * as VoltTest::run() does. It shows the same line while the test runs and prints the same short
+     * result, under the name of the scenario. A weight the class sets is left out.
      *
      * The class must be creatable without constructor arguments. For one that needs them, or to run
      * in the cloud, use VoltTest::create() and scenarios(). Called on an object, run() still creates
