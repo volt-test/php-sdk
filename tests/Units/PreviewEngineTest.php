@@ -54,6 +54,7 @@ class PreviewEngineTest extends CloudTestCase
         return [
             '2.0.0' => ['"2.0.0"'],
             '2.0.1' => ['"2.0.1"'],
+            'a 2.0 beta' => ['"2.0.0-beta.1"'],
             'another suffix' => ['"2.0.0-rc.1"'],
             'a preview of a later version' => ['"2.1.0-preview.1"'],
             'a local dev build' => ['"1.2.2"'],
@@ -85,15 +86,15 @@ class PreviewEngineTest extends CloudTestCase
         return [
             'VOLTTEST_BINARY' => [
                 'VOLTTEST_BINARY',
-                ' It is the binary VOLTTEST_BINARY names. SDK 2.x needs the final 2.0 engine or a newer one: point VOLTTEST_BINARY or Engine::at() at one, or unset VOLTTEST_BINARY.',
+                ' It is the binary VOLTTEST_BINARY names. SDK 2.x needs an engine that is new enough: point VOLTTEST_BINARY or Engine::at() at one, or unset VOLTTEST_BINARY.',
             ],
             'PATH' => [
                 'PATH',
-                ' It was found on PATH. SDK 2.x needs the final 2.0 engine or a newer one: upgrade or remove the engine on PATH, or point VOLTTEST_BINARY or Engine::at() at one that works.',
+                ' It was found on PATH. SDK 2.x needs an engine that is new enough: upgrade or remove the engine on PATH, or point VOLTTEST_BINARY or Engine::at() at one that works.',
             ],
             'Engine::at()' => [
                 null,
-                ' SDK 2.x needs the final 2.0 engine or a newer one. If Engine::at() names this one, point it at one that works or leave engine() out, so the SDK finds or installs one. '
+                ' SDK 2.x needs an engine that is new enough. If Engine::at() names this one, point it at one that works or leave engine() out, so the SDK finds or installs one. '
                     . 'Otherwise the SDK installed it: delete the file and run your script again.',
             ],
         ];

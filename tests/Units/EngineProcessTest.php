@@ -176,7 +176,7 @@ class EngineProcessTest extends TestCase
             $this->fail('run() started an engine that only supports schema version 1');
         } catch (ConfigException $e) {
             $this->assertStringContainsString('(version 1.9.0) supports schema versions 1, not 2.0', $e->getMessage());
-            $this->assertStringContainsString('SDK 2.x needs the final 2.0 engine or a newer one', $e->getMessage());
+            $this->assertStringContainsString('SDK 2.x needs an engine that is new enough', $e->getMessage());
         }
         $this->assertSame(1, $processManager->engineVersionReads());
         $this->assertFalse($processManager->wasProcessStarted());
@@ -353,7 +353,7 @@ class EngineProcessTest extends TestCase
             $processManager->execute([]);
         } catch (ConfigException $e) {
             $message = $e->getMessage();
-            $this->assertStringContainsString('SDK 2.x needs the final 2.0 engine or a newer one', $message);
+            $this->assertStringContainsString('SDK 2.x needs an engine that is new enough', $message);
             $this->assertStringContainsString('If Engine::at() names this one, point it at one that works', $message);
             $this->assertStringContainsString('Otherwise the SDK installed it: delete the file and run your script again.', $message);
 

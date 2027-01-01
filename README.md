@@ -13,11 +13,13 @@ Coming from 1.x? Almost every method has a new name: see [UPGRADE.md](UPGRADE.md
 
 ## Install
 
+2.0 is a beta: try it out, but things can still change before 2.0.0. For everyone else, 1.x stays the version to use, and `composer require volt-test/php-sdk` installs it.
+
 ```bash
-composer require volt-test/php-sdk
+composer require "volt-test/php-sdk:^2.0@beta"
 ```
 
-Composer prints `Using version ^2.0 for volt-test/php-sdk`. If it prints `^1.2`, your project has an older `symfony/process`, or PHP below 8.3. For the first, run the command again with `-W`.
+If Composer stops because your project has an older `symfony/process`, run the command again with `-W`. If it stops because of your PHP version, you need PHP 8.3 or higher.
 
 The first `run()` downloads the engine into `vendor/bin`, so it needs internet access.
 

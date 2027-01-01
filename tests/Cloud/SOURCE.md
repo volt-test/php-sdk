@@ -6,7 +6,7 @@ modes. It last passed against:
 | | |
 |---|---|
 | Backend | commit `69931e7` |
-| Engine (`vendor/bin`, release `v2.0.0`) | commit `cb74159` |
+| Engine (`vendor/bin`) | commit `cb74159`, the commit of release `v2.0.0-beta.1` |
 | Load node image | `sha256:9fd10a5a44daa525c01346243f2db4784006f740ea54b3dcd234699b8938bee2` |
 
 Besides the engine, the test itself reads two endpoints of that API, both `GET`:
