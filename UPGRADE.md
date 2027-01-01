@@ -16,7 +16,7 @@ Other old names give an error such as `Call to undefined method VoltTest\VoltTes
 
 ## The same test in 1.x and 2.0
 
-Both read a `users.csv` with the columns `email` and `password`.
+Both read a `users.csv` with the columns `email` and `password`. To try them without an app of your own, start the small [practice app](https://volt-test.com/docs/php/practice-app). Its accounts are `user1@example.com` with `password1`, `user2@example.com` with `password2`, and so on.
 
 ```php
 <?php
@@ -34,13 +34,13 @@ $buyer->autoHandleCookies()->setThinkTime('1s');
 $buyer->setDataSourceConfiguration(new DataSourceConfiguration('users.csv', 'sequential', true));
 
 $buyer->step('Login')
-    ->post('http://localhost:8000/login', '{"email":"${email}","password":"${password}"}')
+    ->post('http://127.0.0.1:8000/api/login', '{"email":"${email}","password":"${password}"}')
     ->header('Content-Type', 'application/json')
     ->validateStatus('logged in', 200)
-    ->extractFromJson('token', 'data.token');
+    ->extractFromJson('token', 'token');
 
 $buyer->step('Orders')
-    ->get('http://localhost:8000/orders')
+    ->get('http://127.0.0.1:8000/orders')
     ->header('Authorization', 'Bearer ${token}')
     ->validateStatus('orders', 200);
 
@@ -60,7 +60,7 @@ use VoltTest\Load\Load;
 use VoltTest\VoltTest;
 
 $test = VoltTest::create('Orders')
-    ->target('http://localhost:8000')
+    ->target('http://127.0.0.1:8000') // the address of your app
     ->http(followRedirects: false)
     ->load(Load::constant(virtualUsers: 3, duration: '10s'));
 
@@ -69,10 +69,10 @@ $buyer = $test->scenario('Buyer')
     ->data(Csv::file('users.csv', mode: 'sequential', header: true));
 
 $buyer->step('Login')
-    ->post('/login')
+    ->post('/api/login')
     ->json(['email' => '${email}', 'password' => '${password}'])
     ->checkStatus(200, name: 'logged in')
-    ->extractJson('token', 'data.token', required: true);
+    ->extractJson('token', 'token', required: true);
 
 $buyer->step('Orders')
     ->get('/orders')
@@ -199,7 +199,7 @@ PHP does not stop these lines. The test runs, but it does something else.
 - **`$result->duration`** is the time from start to end, so it includes any stop grace. `->summary->rps` divides by that whole time.
 - **`toArray()` is the engine's result document**, with keys such as `summary.p95_latency_ms`. The 1.x keys, such as `responseTime.p95`, are gone.
 - **A Failed test** returns a `Result` with `passed()` false; `run()` does not throw for it. `failures()` lists the limits and checks that failed. It can be empty, so decide with `passed()`.
-- **`$result->errors`** says why requests failed. `run()` prints the most frequent errors, such as `1x [Orders] GET http://localhost:8000/orders: http_500`. The `message` of an error has the whole address, so it can hold a password or a token that `run()` does not print.
+- **`$result->errors`** says why requests failed. `run()` prints the most frequent errors, such as `1x [Orders] GET http://127.0.0.1:8000/orders: http_500`. The `message` of an error has the whole address, so it can hold a password or a token that `run()` does not print.
 
 ### What run() prints
 
@@ -247,7 +247,7 @@ To allow failed requests, set your own `error_rate` or `failed` limit on the tes
 
 1.x never followed a redirect, so a step saw the 302. 2.0 follows it, and checks and extractors see the last page. When a logged-out visitor is sent to a login page, that page answers 200 and `checkStatus(200)` passes. `$test->http(followRedirects: false)` keeps the 1.x behaviour, and `validateStatus('moved', 302)` is then `checkStatus(302, name: 'moved')`.
 
-Remove that line when you want the final page, or put `followRedirects()` on one step. Then also check a text that only the right page has: `checkBodyContains('Your orders', onFail: OnFail::Fail)`. A check on the address can miss a login page such as `/login?next=/orders`.
+Remove that line when you want the final page, or put `followRedirects()` on one step. Then also check a text that only the right page has: `checkBodyContains('Your orders', onFail: OnFail::Fail)`. If you know no such text, check the whole address with `checkFinalUrl()`. `checkFinalUrlContains('/orders')` isn't enough: it also accepts a login page at `/login?next=/orders`.
 
 ### Every iteration is a new visitor
 
@@ -260,8 +260,8 @@ An iteration is one pass of a virtual user through the steps of a scenario.
 **To log in once per virtual user**, put `oncePerVu()` on the login step:
 
 ```php
-$buyer->step('Login')->post('/login')->json(['email' => '${email}', 'password' => '${password}'])
-    ->checkStatus(200)->extractJson('token', 'data.token', required: true)->oncePerVu();
+$buyer->step('Login')->post('/api/login')->json(['email' => '${email}', 'password' => '${password}'])
+    ->checkStatus(200)->extractJson('token', 'token', required: true)->oncePerVu();
 ```
 
 Its scenario then keeps all cookies, and the values that `oncePerVu()` steps extract, for each virtual user. A condition can't replace it, and no error tells you why: with `onlyIf('iteration == 0')` later iterations are logged out, and with `skipIf('token != ""')` the login runs in every iteration.
