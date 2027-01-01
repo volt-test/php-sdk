@@ -2,5 +2,3 @@
 vendor/
 composer.json
 composer.lock
-count.txt
-orders.txt

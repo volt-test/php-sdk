@@ -11,16 +11,20 @@ use Tests\Support\Visitor;
 
 /**
  * Real runs of the examples in Examples/, on the engine Composer installed in vendor/bin. Each example
- * runs against its own app, which has to give Passed, and against the same app broken in each way the
- * example is about, which has to give Failed.
+ * runs on the practice app, which has to give Passed, and on the practice app broken in each way the
+ * example is about, which has to give Failed. fixtures/changed-practice-app.php breaks it.
  *
- * An example runs from a copy of its folder. Only the address, the duration and what breaks the app
- * are changed there. For a new example, add a test method named after its folder.
+ * An example runs from a copy of its folder, where only the address and the duration are changed. For
+ * a new example, add a test method named after its script.
  */
 #[Group('engine-smoke')]
 class EngineExamplesSmokeTest extends TestCase
 {
     private const EXAMPLES = __DIR__ . '/../Examples';
+
+    private const PRACTICE_APP = self::EXAMPLES . '/practice-app.php';
+
+    private const UNCHANGED = 'the practice app is unchanged';
 
     private string $dir;
 
@@ -52,190 +56,226 @@ class EngineExamplesSmokeTest extends TestCase
 
     public function testFirstTest(): void
     {
-        $visit = static fn (Visitor $visitor): string => $visitor->get('/') . ', ' . $visitor->get('/broken');
-        $sees = '200 <h1>Welcome to the shop</h1>, 500 Something went wrong';
+        $visit = static fn (Visitor $visitor): string => $visitor->get('/');
 
         $this->runExample(
             'first-test/first-test.php',
-            new ExampleApp($visit, $sees, prints: ', 0 failed'),
-            ['the page answers 500' => new ExampleApp(
+            passes: [self::UNCHANGED => new ExampleApp($visit, '200 <h1>Welcome to the shop</h1>')],
+            fails: ['the home page answers 500' => new ExampleApp(
                 $visit,
-                $sees,
+                '500 Something went wrong',
                 prints: 'http_500: check failed: status in [200]',
-                change: ['first-test.php', "->get('/')", "->get('/broken')"],
             )],
         );
     }
 
-    public function testLogInOncePerUser(): void
+    public function testAccountPage(): void
     {
-        $logIn = static fn (Visitor $visitor): string => $visitor->post('/api/login', '{"email":"user1@example.com","password":"password1"}');
-        $openAccount = static function (Visitor $visitor) use ($logIn): string {
-            $login = $logIn($visitor);
-            preg_match('/^200 {"token":"(.+)"}$/', $login, $match);
-
-            return isset($match[1]) ? $visitor->get('/api/account', ['Authorization: Bearer ' . $match[1]]) : $login;
-        };
+        $logIn = static fn (Visitor $visitor, int $user = 1): string => self::sendForm($visitor, '/login', [
+            'email' => "user{$user}@example.com",
+            'password' => "password{$user}",
+        ]);
+        $openAccount = static fn (Visitor $visitor): string => $logIn($visitor) . ', ' . $visitor->get('/account');
+        $account = '200 <h1>Your account</h1><p>user1@example.com</p>';
 
         $this->runExample(
             'log-in-once-per-user/account-page.php',
+            // Long enough for a second iteration, which uses the session of the first.
+            passes: [
+                self::UNCHANGED => new ExampleApp($openAccount, "{$account}, {$account}", duration: '3.5s'),
+                'each account can log in only once' => new ExampleApp(
+                    // Users 1 to 5 have to stay unused for the run.
+                    static fn (Visitor $visitor): string => substr($logIn($visitor, 9), 0, 25) . ', ' . $logIn($visitor, 9),
+                    '200 <h1>Your account</h1>, 200 <form method="post">',
+                    duration: '3.5s',
+                ),
+            ],
+            fails: [
+                'the login leads back to the form' => new ExampleApp(
+                    $logIn,
+                    '200 <form method="post">',
+                    prints: 'Customer/Log in: check "url equals "http',
+                ),
+                'the app forgets who is logged in' => new ExampleApp(
+                    $openAccount,
+                    $account . ', 200 <form method="post">',
+                    prints: 'Customer/Account: check "url equals "http',
+                ),
+            ],
+        );
+    }
+
+    public function testAccountApi(): void
+    {
+        $logIn = static fn (Visitor $visitor, int $user = 1): string => $visitor->post(
+            '/api/login',
+            "{\"email\":\"user{$user}@example.com\",\"password\":\"password{$user}\"}",
+        );
+        $openAccount = static function (Visitor $visitor) use ($logIn): string {
+            preg_match('/^200 {"token":"(.+)"}$/', $logIn($visitor), $match);
+
+            return $visitor->get('/api/account', ['Authorization: Bearer ' . ($match[1] ?? '')]);
+        };
+
+        $this->runExample(
+            'log-in-once-per-user/account-api.php',
             // Long enough for a second iteration, which uses the token of the first.
-            new ExampleApp($openAccount, '200 {"email":"user1@example.com"}', prints: ', 0 failed', duration: '3s'),
-            [
+            passes: [
+                self::UNCHANGED => new ExampleApp($openAccount, '200 {"email":"user1@example.com"}', duration: '2.5s'),
+                'each account can log in only once' => new ExampleApp(
+                    // Users 1 to 5 have to stay unused for the run.
+                    static fn (Visitor $visitor): string => $logIn($visitor, 9) . ', ' . $logIn($visitor, 9),
+                    '200 {"token":"token-9"}, 401 ',
+                    duration: '2.5s',
+                ),
+            ],
+            fails: [
                 'the login answers 500' => new ExampleApp(
                     $logIn,
                     '500 Something went wrong',
                     prints: 'Customer/Log in: check "status in [200]" failed',
-                    change: ['app.php', "if (\$path === '/api/login') {", "if (\$path === '/api/login') { http_response_code(500); exit('Something went wrong');"],
                 ),
-                'the app rejects the token' => new ExampleApp(
+                'the app refuses the token' => new ExampleApp(
                     $openAccount,
                     '401 {"error":"Please log in"}',
                     prints: 'Customer/Account: check "status in [200]" failed',
-                    change: ['app.php', 'base64_encode($email)', "'expired'"],
                 ),
             ],
         );
-
-        // This app takes each login once. The visit can't show it without using up a login.
-        $this->runExample(
-            'log-in-once-per-user/account-page.php',
-            new ExampleApp(
-                static fn (Visitor $visitor): string => $visitor->get('/api/account'),
-                '401 {"error":"Please log in"}',
-                prints: ', 0 failed',
-                change: ['app.php', '=== $password) {', '=== $password && ! is_file($email) && touch($email)) {'],
-                duration: '3s',
-            ),
-            [],
-        );
     }
 
-    public function testCsrfForm(): void
+    public function testContactForm(): void
     {
-        $sendForm = static function (Visitor $visitor): string {
-            preg_match('/name="_token" value="(\w+)"/', $visitor->get('/contact'), $match);
-
-            return $visitor->post('/contact', ['_token' => $match[1] ?? '', 'message' => 'Hello']);
-        };
+        $sendForm = static fn (Visitor $visitor): string => self::sendForm($visitor, '/contact', ['message' => 'Hello']);
 
         $this->runExample(
             'csrf-form/contact-form.php',
-            new ExampleApp($sendForm, '200 <h1>Thank you for your message</h1>', prints: ', 0 failed'),
-            [
-                'the app refuses the token' => new ExampleApp(
+            passes: [self::UNCHANGED => new ExampleApp($sendForm, '200 <h1>Thank you for your message</h1>')],
+            fails: [
+                'the app keeps no sessions' => new ExampleApp(
                     $sendForm,
                     '419 Page expired',
                     prints: 'Visitor/Send the form: check "status in [200]" failed',
-                    change: ['app.php', "hash_equals(\$_SESSION['token'],", "hash_equals('another token',"],
                 ),
                 'the app sends the visitor back to the form' => new ExampleApp(
                     $sendForm,
                     '200 <form method="post">',
                     prints: 'Visitor/Send the form: check "body contains "Thank you"" failed',
-                    change: ['app.php', 'Location: /thank-you', 'Location: /contact'],
                 ),
             ],
         );
     }
 
-    public function testTestData(): void
+    public function testProducts(): void
     {
         $openSecond = static fn (Visitor $visitor): string => $visitor->get('/api/products/2');
 
         $this->runExample(
             'test-data/products.php',
-            new ExampleApp($openSecond, '200 {"title":"Office chair"}', prints: ', 0 failed'),
-            ['every answer is the first product' => new ExampleApp(
+            passes: [self::UNCHANGED => new ExampleApp($openSecond, '200 {"id":2,"title":"Office chair"}')],
+            fails: ['every answer is the first product' => new ExampleApp(
                 $openSecond,
-                '200 {"title":"Desk lamp"}',
+                '200 {"id":1,"title":"Desk lamp"}',
                 prints: 'Visitor/Product: check "is the right product" failed',
-                change: ['app.php', "['title' => \$titles[\$path]]", "['title' => 'Desk lamp']"],
             )],
         );
     }
 
-    public function testBuiltInVariables(): void
+    public function testVariablesTest(): void
     {
         // Two orders with ids of their own, then the first one again.
         $order = static fn (Visitor $visitor): string => implode(' ', array_map(
-            static fn (string $id): string => substr($visitor->post('/orders', "{\"id\":\"{$id}\"}"), 0, 3),
+            static fn (string $id): string => substr($visitor->post('/api/orders', "{\"id\":\"{$id}\"}"), 0, 3),
             ['order-1', 'order-2', 'order-1'],
         ));
 
         $this->runExample(
-            'built-in-variables/orders-test.php',
-            new ExampleApp($order, '201 201 409', prints: ', 0 failed'),
-            ['the app reads the same empty id from every order' => new ExampleApp(
+            'built-in-variables/variables-test.php',
+            passes: [self::UNCHANGED => new ExampleApp($order, '201 201 409')],
+            fails: ['the app reads the same id from every order' => new ExampleApp(
                 $order,
                 '201 409 409',
                 prints: 'http_409: check failed: status in [201]',
-                change: ['app.php', "\$order['id']", "\$order['number']"],
             )],
         );
     }
 
-    public function testPassFailLimits(): void
+    public function testOffers(): void
     {
-        $search = static fn (int $times): \Closure => static function (Visitor $visitor) use ($times): string {
+        $open = static fn (int $times): \Closure => static function (Visitor $visitor) use ($times): string {
             $statuses = [];
             for ($i = 0; $i < $times; $i++) {
-                $statuses[] = substr($visitor->get('/search?q=lamp'), 0, 3);
+                $statuses[] = substr($visitor->get('/offers'), 0, 3);
             }
 
             return json_encode(array_count_values($statuses), JSON_THROW_ON_ERROR);
         };
 
         $this->runExample(
-            'pass-fail-limits/search.php',
-            // Request 200 fails here, so the next to fail is number 101 of the run: at least one request
-            // fails, and always fewer than 1%. That needs 101 requests; 3 seconds give almost 300.
-            new ExampleApp($search(299), '{"200":298,"500":1}', prints: ' failed (0.', duration: '3s'),
-            [
+            'pass-fail-limits/offers.php',
+            // The app fails request 200 here, and then number 101 of the run, or number 200 when the run
+            // starts more than 2 seconds later. 3 seconds give almost 300 requests, so exactly one fails.
+            passes: [self::UNCHANGED => new ExampleApp($open(299), '{"200":298,"500":1}', prints: ', 1 failed (0.', duration: '3s')],
+            fails: [
                 '5% of the answers are a 500' => new ExampleApp(
-                    $search(20),
+                    $open(20),
                     '{"200":19,"500":1}',
                     prints: 'error_rate < 1% (actual ',
-                    change: ['app.php', '% 200', '% 20'],
                 ),
-                'the app is too slow' => new ExampleApp(
-                    self::timed('/search?q=lamp'),
-                    '200 <h1>3 lamps found</h1> after more than 500 ms',
+                'every answer needs 600 ms' => new ExampleApp(
+                    self::timed('/offers'),
+                    '200 <h1>Offers of the day</h1> after more than 500 ms',
                     prints: 'p95 < 500ms (actual ',
-                    change: ['app.php', "echo '<h1>3 lamps", "usleep(600000); echo '<h1>3 lamps"],
                 ),
             ],
         );
     }
 
-    public function testLimitsInThreePlaces(): void
+    public function testLimits(): void
     {
         $this->runExample(
             'limits-in-three-places/limits.php',
-            // One second, so that rps >= 4 holds on a slow machine too: each of the 5 users has a whole
-            // second for one request. In a longer test, a slow answer also delays the requests after it.
-            new ExampleApp(static fn (Visitor $visitor): string => $visitor->get('/'), '200 <h1>Welcome to the shop</h1>', prints: ', 0 failed'),
-            ['every page needs 700 ms' => new ExampleApp(
+            // Less than one iteration, so that rps >= 4 holds on a slow machine too: each of the 5 users has
+            // 900 ms for one request. In a longer test, a slow answer also delays the requests after it.
+            passes: [self::UNCHANGED => new ExampleApp(self::timed('/'), '200 <h1>Welcome to the shop</h1> in time')],
+            fails: ['the home page needs 800 ms' => new ExampleApp(
                 self::timed('/'),
                 '200 <h1>Welcome to the shop</h1> after more than 500 ms',
-                // The app answers one request at a time, so a user waits for the others too. An iteration
-                // takes 3.2 seconds on average then.
+                // The app answers one request at a time, so the 5 users wait 0.8 to 4 seconds. With the
+                // pause, an iteration takes 3.4 seconds on average.
                 prints: ['p95 < 500ms (actual ', 'rps >= 4 (actual ', 'Visitor: iteration_duration < 3s (actual ', 'Visitor/Home page: p99 < 1s (actual '],
-                change: ['app.php', "echo '<h1>Welcome", "usleep(700000); echo '<h1>Welcome"],
-                duration: '3s',
             )],
         );
     }
 
     public function testEveryExampleHasATest(): void
     {
-        $folders = array_map(basename(...), self::foldersIn(self::EXAMPLES));
-
-        $this->assertNotSame([], $folders);
-        foreach ($folders as $folder) {
-            $test = 'test' . str_replace('-', '', ucwords($folder, '-'));
-            $this->assertTrue(method_exists($this, $test), "Examples/{$folder} needs a {$test}() here");
+        $tested = [];
+        foreach (self::foldersIn(self::EXAMPLES) as $folder) {
+            $scripts = glob($folder . '/*.php') ?: [];
+            $this->assertNotSame([], $scripts, basename($folder) . ' has no script');
+            foreach ($scripts as $script) {
+                $example = 'Examples/' . basename($folder) . '/' . basename($script);
+                $test = 'test' . str_replace('-', '', ucwords(basename($script, '.php'), '-'));
+                $this->assertTrue(method_exists($this, $test), "{$example} needs a {$test}() here");
+                $this->assertArrayNotHasKey($test, $tested, "{$example} needs a name that no other example has");
+                $tested[$test] = $example;
+            }
         }
+
+        $this->assertNotSame([], $tested);
+    }
+
+    public function testThePracticeAppRunsOnlyOnPhpsBuiltInServer(): void
+    {
+        $run = new Process(
+            [PHP_BINARY, '-r', 'register_shutdown_function(static fn () => print http_response_code()); require $argv[1];', self::PRACTICE_APP],
+            env: self::tempFolder($this->dir),
+        );
+        $run->mustRun();
+
+        $this->assertSame("Start it with: php -S 127.0.0.1:8000 practice-app.php\n404", $run->getOutput());
+        $this->assertSame([], self::foldersIn($this->dir), 'The practice app must not make its folder');
     }
 
     // --- helpers ---
@@ -254,26 +294,40 @@ class EngineExamplesSmokeTest extends TestCase
     }
 
     /**
-     * Runs the example against its working app and all broken ones at the same time.
+     * Opens the form at $path and sends it with its CSRF token.
      *
-     * @param array<string, ExampleApp> $broken by what is broken
+     * @param array<string, string> $fields
      */
-    private function runExample(string $example, ExampleApp $working, array $broken): void
+    private static function sendForm(Visitor $visitor, string $path, array $fields): string
     {
-        $apps = ['the app works' => $working] + $broken;
+        preg_match('/name="_token" value="(\w+)"/', $visitor->get($path), $match);
+
+        return $visitor->post($path, ['_token' => $match[1] ?? ''] + $fields);
+    }
+
+    /**
+     * Runs the example on all apps at the same time. The name of an app is its change in
+     * fixtures/changed-practice-app.php, or self::UNCHANGED.
+     *
+     * @param non-empty-array<string, ExampleApp> $passes
+     * @param non-empty-array<string, ExampleApp> $fails
+     */
+    private function runExample(string $example, array $passes, array $fails): void
+    {
         $scripts = [];
-        foreach ($apps as $name => $app) {
+        // The unchanged app comes last: it forgets its counts after 2 seconds without a request.
+        foreach (array_reverse($passes + $fails) as $name => $app) {
             $scripts[$name] = $this->prepare($example, $app, $name);
         }
         foreach ($scripts as $name => $script) {
             $this->runs[$name] = new Process([PHP_BINARY, $script], dirname($script), ['VOLTTEST_BINARY' => self::engine()], timeout: 60);
             $this->runs[$name]->start();
         }
-        foreach ($apps as $name => $app) {
+        foreach ($passes + $fails as $name => $app) {
             $run = $this->runs[$name];
             $run->wait();
             $output = $run->getOutput() . $run->getErrorOutput();
-            [$verdict, $exitCode] = $app === $working ? ['Passed', 0] : ['Failed', 1];
+            [$verdict, $exitCode] = isset($passes[$name]) ? ['Passed', 0] : ['Failed', 1];
 
             $this->assertMatchesRegularExpression('/\A\R.+: ' . $verdict . '\R/', $output, "{$example} must give {$verdict} when {$name}");
             foreach ((array) $app->prints as $text) {
@@ -284,7 +338,7 @@ class EngineExamplesSmokeTest extends TestCase
     }
 
     /**
-     * Copies the example, starts its app there, and checks that the app is in the expected state.
+     * Copies the example, starts an app for it, and checks that the app is in the expected state.
      *
      * @return string the script to run
      */
@@ -293,24 +347,23 @@ class EngineExamplesSmokeTest extends TestCase
         $folder = $this->dir . '/' . count($this->servers);
         mkdir($folder);
         mkdir($folder . '/vendor');
-        mkdir($folder . '/sessions');
-        // Files that .gitignore names are left from running the example in place.
-        $ignored = file(self::EXAMPLES . '/.gitignore', FILE_IGNORE_NEW_LINES) ?: [];
+        mkdir($folder . '/app');
         foreach (self::filesIn(self::EXAMPLES . '/' . dirname($example)) as $file) {
-            if (! in_array(basename($file), $ignored, true)) {
-                copy($file, $folder . '/' . basename($file));
-            }
+            copy($file, $folder . '/' . basename($file));
         }
         $autoload = var_export(dirname(__DIR__) . '/vendor/autoload.php', true);
         file_put_contents($folder . '/vendor/autoload.php', "<?php\n\nreturn require {$autoload};\n");
-        if ($app->change !== null) {
-            [$file, $from, $to] = $app->change;
-            self::replaceOnce($folder . '/' . $file, $from, $to);
-        }
 
-        $server = new LocalServer($folder . '/app.php', readyBody: null, ini: ['session.save_path' => 'sessions']);
+        // The app counts requests and keeps sessions in the temp folder, so each one gets its own.
+        $server = new LocalServer(
+            $name === self::UNCHANGED ? self::PRACTICE_APP : __DIR__ . '/fixtures/changed-practice-app.php',
+            readyBody: null,
+            env: self::tempFolder($folder . '/app') + ['PRACTICE_APP_CHANGE' => $name],
+        );
         $this->servers[] = $server;
         $server->start();
+        $this->assertSame('404 Not found', (new Visitor($server->url()))->get('/no-such-page'), "No practice app when {$name}");
+        $this->assertDirectoryExists($folder . '/app/volttest-practice-app', 'The app uses a temp folder that it shares with others');
         $this->assertStringStartsWith($app->sees, ($app->visit)(new Visitor($server->url())), "The app of {$example} is not in the state: {$name}");
 
         $script = $folder . '/' . basename($example);
@@ -321,6 +374,14 @@ class EngineExamplesSmokeTest extends TestCase
         file_put_contents($script, $code);
 
         return $script;
+    }
+
+    /**
+     * @return array<string, string> the variables that set PHP's temp folder: TMP is for Windows
+     */
+    private static function tempFolder(string $folder): array
+    {
+        return ['TMPDIR' => $folder, 'TMP' => $folder];
     }
 
     private static function replaceOnce(string $file, string $from, string $to): void

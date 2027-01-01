@@ -6,7 +6,7 @@ use VoltTest\Load\Load;
 use VoltTest\VoltTest;
 
 $test = VoltTest::create('First test')
-    ->target('http://127.0.0.1:8000')
+    ->target('http://127.0.0.1:8000') // the address of your app
     ->load(Load::constant(virtualUsers: 5, duration: '10s'))
     ->thresholds(['p95 < 500ms']);
 

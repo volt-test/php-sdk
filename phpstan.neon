@@ -12,9 +12,10 @@ parameters:
         - vendor/*
         - Examples/*/vendor/*
     ignoreErrors:
-        # The practice apps read the request as any small PHP script does, without checking types first.
+        # The practice app reads the request as any small PHP script does, without checking types first.
         -
             messages:
                 - '#\bmixed\b#'
-                - '#string>?\|false given#'
-            path: Examples/*/app.php
+                - '#string\|false given#'
+                - '#^Function send\(\) has parameter \$body with no value type#'
+            path: Examples/practice-app.php

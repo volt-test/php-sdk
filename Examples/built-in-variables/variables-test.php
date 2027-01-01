@@ -6,14 +6,13 @@ use VoltTest\Load\Load;
 use VoltTest\VoltTest;
 
 $test = VoltTest::create('Orders')
-    ->target('http://127.0.0.1:8000')
-    ->load(Load::constant(virtualUsers: 5, duration: '10s'))
-    ->thresholds(['p95 < 500ms']);
+    ->target('http://127.0.0.1:8000') // the address of your app
+    ->load(Load::constant(virtualUsers: 5, duration: '10s'));
 
 $test->scenario('Customer')
     ->thinkTime('1s')
     ->step('Place order')
-    ->post('/orders')
+    ->post('/api/orders')
     ->json([
         'id' => '${uuid}',
         'email' => '${fake.email}',

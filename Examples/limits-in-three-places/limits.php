@@ -8,7 +8,7 @@ use VoltTest\Threshold;
 use VoltTest\VoltTest;
 
 $test = VoltTest::create('Shop')
-    ->target('http://127.0.0.1:8000')
+    ->target('http://127.0.0.1:8000') // the address of your app
     ->load(Load::constant(virtualUsers: 5, duration: '10s'))
     ->expectedStatuses([200])
     ->thresholds([
