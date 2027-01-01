@@ -6,23 +6,21 @@ use VoltTest\Duration;
 use VoltTest\ThresholdExpression;
 
 /**
- * One threshold as the engine evaluated it. The verdict is the engine's: $passed is the
- * entry's own, never worked out again from the expression.
+ * One limit (threshold) with its measured value.
  *
  * Example: foreach ($result->thresholds as $t) { echo $t->describe(), "\n"; }
  */
 final readonly class ThresholdResult implements Failure
 {
     /**
-     * @param string $scope Where the threshold was declared: "test", "scenario" or "step".
+     * @param string $scope Where the limit was set: "test", "scenario" or "step".
      * @param string|null $scenario The scenario's name; null for the test scope.
      * @param string|null $step The step's name; null unless the scope is "step".
-     * @param string $expr The expression as written, e.g. "p95 < 500ms".
+     * @param string $expr The limit as written, e.g. "p95 < 500ms".
      * @param float|null $actual The measured value in $unit; null when nothing was measured.
-     * @param string $unit "ms" for durations, "%" for rates, "req/s" for rps, "bytes" for sizes
-     *                     and "" for counts.
-     * @param string|null $status "passed", "failed" or "no_data"; newer engines may add values.
-     * @param bool $passed True when the threshold held. A missing value counts as false.
+     * @param string $unit "ms" for durations, "%" for rates, "req/s" for rps and "" for counts.
+     * @param string|null $status "passed", "failed" or "no_data". A later version can add values.
+     * @param bool $passed True when the limit held.
      */
     private function __construct(
         public string $scope,
@@ -57,8 +55,15 @@ final readonly class ThresholdResult implements Failure
     }
 
     /**
-     * True when the scope had nothing to measure, e.g. a latency threshold on a step that never
-     * ran. The engine counts that as failed.
+     * True when there was nothing to measure, e.g. for `p95 < 500ms` on a step that never ran. The limit
+     * then counts as failed.
+     *
+     * Example:
+     * foreach ($result->thresholds as $threshold) {
+     *     if ($threshold->noData()) {
+     *         echo $threshold->expr, "\n";
+     *     }
+     * }
      */
     public function noData(): bool
     {
@@ -66,15 +71,14 @@ final readonly class ThresholdResult implements Failure
     }
 
     /**
-     * One line for a CI log: the scope's names, the expression and the measured value, with
-     * ", passed" at the end when the threshold held.
+     * One line for a CI log: where the limit was set, the limit and the measured value, with ", passed"
+     * at the end when it held.
      *
-     * A rate or rps value is rounded to 2 decimals away from passing, so a failed
-     * "error_rate < 0.01%" with 0.012 prints 0.02%, never 0.01%. A time from one second up is
-     * rounded in the same way and printed in seconds, e.g. 1.82s.
+     * Lines look like "Checkout/Pay: p95 < 500ms (actual 612.4ms)", "error_rate < 1% (actual 0.4%), passed"
+     * and "Buyer/Pay: p95 < 500ms (no data: nothing was measured)". The text can change in any 2.x version.
+     * In code, read the properties, such as `$expr`, `$actual` and `$passed`.
      *
-     * Example: "Checkout/Pay: p95 < 500ms (actual 612.4ms)",
-     * "error_rate < 1% (actual 0.4%), passed" or "Buyer/Pay: p95 < 500ms (no data: nothing was measured)"
+     * Example: foreach ($result->thresholds as $threshold) { echo $threshold->describe(), "\n"; }
      */
     public function describe(): string
     {

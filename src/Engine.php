@@ -25,6 +25,8 @@ final class Engine
     /**
      * The engine binary at the given path. The path is not checked until the test runs.
      *
+     * Example: $test->engine(Engine::at('/usr/local/bin/volt-test'))
+     *
      * @throws ConfigException when the path is blank
      */
     public static function at(string $path): self
@@ -39,19 +41,19 @@ final class Engine
     /**
      * The engine binary found when the test runs, not when locate() is called. The first match wins:
      *
-     * 1. VOLTTEST_BINARY, when set and not empty. It must name an executable file; otherwise the
-     *    run throws ConfigException and nothing else is tried. A relative path is read from the
-     *    working directory and run by its real path.
+     * 1. VOLTTEST_BINARY, when set and not empty. It must name an executable file; otherwise run() throws
+     *    a ConfigException and nothing else is tried. A relative path is read from the working directory
+     *    and run by its real path.
      * 2. The first `volt-test` (`volt-test.exe` on Windows) in a PATH directory. Empty PATH entries
      *    are skipped, so the working directory is never searched, and so is the engine in
-     *    Composer's bin directory, which step 3 handles.
-     * 3. The engine the SDK installs in Composer's bin directory. When it is missing or another
-     *    version, the run downloads it first, checks its SHA-256 and prints nothing; when that
-     *    fails, the run throws EngineInstallException.
+     *    `vendor/bin`, which step 3 handles.
+     * 3. The engine the SDK installs in `vendor/bin`. When it is missing or another version, run()
+     *    downloads it first, checks its SHA-256 and prints nothing; when that fails, run() throws an
+     *    EngineInstallException.
      *
-     * With an engine from VOLTTEST_BINARY or PATH that can't run 2.0 definitions, or is a 2.0 preview
-     * too old for this SDK, the run throws an UnsupportedByEngineException that names where it was
-     * found; the SDK never falls back to another engine.
+     * With an engine from VOLTTEST_BINARY or PATH that can't run 2.0 definitions, or is a 2.0 preview too
+     * old for this SDK, run() throws an UnsupportedByEngineException that names where it was found; the
+     * SDK never falls back to another engine.
      *
      * Example: $test->engine(Engine::locate())
      */
@@ -62,7 +64,7 @@ final class Engine
 
     /**
      * The binary path. For locate(), this looks the engine up as locate() describes and installs it
-     * when Composer's bin directory is used and holds no engine of the pinned version.
+     * when `vendor/bin` is used and holds no engine of the pinned version.
      *
      * @internal
      *
@@ -76,7 +78,7 @@ final class Engine
 
     /**
      * The binary path, and where locate() found it: 'VOLTTEST_BINARY', 'PATH', or null for
-     * Engine::at() and Composer's bin directory.
+     * Engine::at() and `vendor/bin`.
      *
      * @internal
      *
@@ -119,7 +121,7 @@ final class Engine
     }
 
     /**
-     * The first engine in a PATH directory other than the one in Composer's bin directory, or null.
+     * The first engine in a PATH directory other than the one in `vendor/bin`, or null.
      * Walked here rather than with a shell or Symfony's ExecutableFinder, which both treat an empty
      * entry as the working directory.
      */

@@ -6,33 +6,40 @@ use VoltTest\Duration;
 use VoltTest\Exceptions\VoltTestException;
 
 /**
- * The load model of a test. Build one with Load::constant(), Load::stages(), Load::rate() or
- * Load::rampingRate().
+ * How much load a test sends, and for how long. Make one with `Load::constant()`, `Load::stages()`,
+ * `Load::rate()` or `Load::rampingRate()`, and give it to `load()`.
  *
- * Durations are a Duration, such as Duration::minutes(5), or a Go duration string without a sign,
- * e.g. '0', '30s', '1h30m', '1.5h', '300ms'. Strings are sent unchanged.
- * An argument left out is left out of the test definition, so the engine default applies.
+ * An iteration is one pass of a virtual user through the steps of a scenario. A length of time is
+ * a string with a unit, such as `'300ms'`, `'30s'`, `'5m'` or `'1h30m'`, or a `Duration`, such as
+ * `Duration::minutes(5)`.
  *
  * @phpstan-sealed Constant|Stages|Rate|RampingRate
  */
 abstract readonly class Load
 {
     /**
-     * A fixed number of virtual users.
+     * Keeps a fixed number of virtual users busy. Each one starts its next iteration when the last
+     * one ends.
      *
-     * Example: Load::constant(virtualUsers: 100, duration: Duration::minutes(5), rampUp: '30s')
+     * Example: Load::constant(virtualUsers: 100, duration: '5m', rampUp: '30s')
      *
-     * @param int $virtualUsers Virtual users to run, at least 1.
-     * @param Duration|string|null $duration How long the test runs, greater than zero: a Duration or a
-     *                                       Go duration string such as '30s'. Leave it out to have
-     *                                       each virtual user run its scenario once.
-     * @param Duration|string|null $rampUp Time to start all virtual users, zero or more: a Duration or
-     *                                     a Go duration string such as '30s'.
-     * @param Duration|string|null $stopGrace How long each virtual user may finish its current iteration
-     *                                        once the load ends, zero or more (engine default '30s'):
-     *                                        a Duration or a Go duration string such as '30s'.
+     * @param int $virtualUsers How many virtual users run at the same time, 1 or more.
+     * @param Duration|string|null $duration How long virtual users start new iterations, greater than zero,
+     *                                       such as `'30s'`. The test can take up to `stopGrace` longer.
+     *                                       When left out, each virtual user makes one iteration. On a
+     *                                       scenario, `load()` throws a `ConfigException` without it.
+     * @param Duration|string|null $rampUp Time over which the virtual users start, zero or more, such as
+     *                                     `'30s'`. It is part of `duration`, so keep it shorter: a user whose
+     *                                     turn comes after the end never starts. When left out, all start at
+     *                                     once. On a scenario, `load()` throws a `ConfigException` with it;
+     *                                     use `Load::stages()` there.
+     * @param Duration|string|null $stopGrace How long virtual users get to finish their current iteration
+     *                                        after `duration` ends, zero or more; `'30s'` when left out. What
+     *                                        isn't finished by then is cut off. It counts as interrupted, not
+     *                                        as a failed request. Without `duration`, nothing is cut off.
      *
-     * @throws VoltTestException when an argument is out of range or not a valid duration
+     * @throws VoltTestException when `virtualUsers` is below 1, or a time can't be used, such as `'30'`
+     *                           without a unit or a `duration` of `'0s'`
      */
     public static function constant(
         int $virtualUsers,
@@ -44,20 +51,29 @@ abstract readonly class Load
     }
 
     /**
-     * Virtual users that change over time. Add steps with rampTo() and hold().
+     * Runs a number of virtual users that changes over time. Set the changes with `rampTo()` and `hold()`.
      *
      * Example: Load::stages(initialVirtualUsers: 10)->rampTo(50, over: '1m')->hold('3m')->rampTo(0, over: '30s')
      *
-     * @param int|null $initialVirtualUsers Virtual users when the load starts, zero or more (engine default 1).
-     * @param Duration|string|null $rampDownGrace How long a virtual user removed by a stage that lowers
-     *                                            the target may finish its current iteration, zero or
-     *                                            more (engine default '30s'): a Duration or a Go
-     *                                            duration string such as '30s'.
-     * @param Duration|string|null $stopGrace How long each virtual user may finish its current iteration
-     *                                        once the load ends, zero or more (engine default '30s'):
-     *                                        a Duration or a Go duration string such as '30s'.
+     * It needs at least one `rampTo()` or `hold()`, or `load()` throws a `VoltTestException`. The load
+     * ends after the last one. `rampTo()` and `hold()` don't change the object you call them on: they
+     * return a new one, so use the value they return.
      *
-     * @throws VoltTestException when an argument is out of range or not a valid duration
+     * @param int|null $initialVirtualUsers Virtual users at the start, 0 or more; 1 when left out.
+     * @param Duration|string|null $rampDownGrace How long a virtual user gets to finish its current
+     *                                            iteration when it has to stop because `rampTo()` lowers the
+     *                                            number, zero or more; `'30s'` when left out. When the load
+     *                                            ends, `stopGrace` can cut it off sooner. What isn't finished
+     *                                            by then is cut off. It counts as interrupted, not as a
+     *                                            failed request.
+     * @param Duration|string|null $stopGrace How long virtual users get to finish their current iteration
+     *                                        after the load ends, zero or more; `'30s'` when left out. The test
+     *                                        can take that much longer than its `rampTo()` and `hold()` times
+     *                                        together. What isn't finished by then is cut off. It counts as
+     *                                        interrupted, not as a failed request.
+     *
+     * @throws VoltTestException when `initialVirtualUsers` is below 0, or a time can't be used, such as
+     *                           `'30'` without a unit
      */
     public static function stages(
         ?int $initialVirtualUsers = null,
@@ -68,31 +84,43 @@ abstract readonly class Load
     }
 
     /**
-     * Iterations started at a fixed rate, however long each one takes: an arrival-rate load.
+     * Starts a fixed number of iterations per second, or per `timeUnit`, also when the app gets slow.
      *
-     * A rate counts iterations of a scenario started per time unit, not requests: an iteration
-     * that sends three requests counts once. A virtual user runs each iteration; when every
-     * virtual user is busy, an iteration that is due is dropped and counted in the result.
+     * Set either `rps`, or `rate` with an optional `timeUnit`, not both. `rps: 50` is the same as
+     * `rate: 50, timeUnit: '1s'`. Both count iterations, not requests: an iteration that sends three
+     * requests counts once.
      *
-     * Give either rate (with an optional timeUnit) or rps. rps: N is short for rate: N,
-     * timeUnit: '1s'; it is not the rps throughput metric of thresholds.
+     * When no virtual user is free and `maxVirtualUsers` are running, an iteration that should start is
+     * dropped. The printed result calls it `not started`. It doesn't make the result Failed. To change
+     * that, set a limit on the test: `->thresholds(['dropped_iterations < 1'])`.
      *
-     * Example: Load::rate(rate: 500, timeUnit: '1s', duration: '5m', preallocatedVirtualUsers: 200, maxVirtualUsers: 1000)
-     * Example: Load::rate(rps: 50, duration: '1m', preallocatedVirtualUsers: 10)
+     * Example: Load::rate(rps: 50, duration: '5m', preallocatedVirtualUsers: 30, maxVirtualUsers: 100)
+     * Example: Load::rate(rate: 30, timeUnit: '1m', duration: '10m', preallocatedVirtualUsers: 5)
      *
-     * @param int|float|null $rate Iterations started per timeUnit, a whole number of 1 or more. For less
-     *                             than one per second, use a longer timeUnit, such as rate: 30, timeUnit: '1m'.
-     * @param Duration|string|null $duration How long the load runs, greater than zero. Required.
-     * @param int|null $preallocatedVirtualUsers Virtual users started before the load begins, at least 1. Required.
-     * @param int|null $maxVirtualUsers Most virtual users the load may run, at least preallocatedVirtualUsers
-     *                                  (engine default: preallocatedVirtualUsers).
-     * @param Duration|string|null $timeUnit The period rate counts over, greater than zero (engine default '1s').
-     * @param Duration|string|null $stopGrace How long each virtual user may finish its current iteration
-     *                                        once the load ends, zero or more (engine default '30s').
-     * @param int|float|null $rps Iterations started per second, instead of rate and timeUnit.
+     * @param int|float|null $rate Iterations started per `timeUnit`, a whole number of 1 or more. For less
+     *                             than one per second, set a longer `timeUnit`: `rate: 30, timeUnit: '1m'`
+     *                             starts one every 2 seconds.
+     * @param Duration|string|null $duration How long the load starts new iterations, greater than zero, such as
+     *                                       `'30s'`. The test can take up to `stopGrace` longer. Required.
+     * @param int|null $preallocatedVirtualUsers Virtual users started before the load begins, 1 or more. You
+     *                                           need about iterations per second × seconds per iteration, think
+     *                                           time included, plus some spare: 50 per second × 0.5 s is
+     *                                           25 users, so take 30. Required.
+     * @param int|null $maxVirtualUsers The most virtual users that may run, at least
+     *                                  `preallocatedVirtualUsers`. When all are busy, more are started, up to
+     *                                  this number. When left out, no more are started.
+     * @param Duration|string|null $timeUnit The time that `rate` counts over, greater than zero, such as
+     *                                       `'1m'`; `'1s'` when left out.
+     * @param Duration|string|null $stopGrace How long virtual users get to finish their current iteration
+     *                                        after the load ends, zero or more; `'30s'` when left out. What
+     *                                        isn't finished by then is cut off. It counts as interrupted, not
+     *                                        as a failed request.
+     * @param int|float|null $rps Iterations started per second, a whole number of 1 or more. In a limit such
+     *                            as `rps > 100`, `rps` means something else: requests per second.
      *
-     * @throws VoltTestException when a required argument is missing, rate and rps are mixed, or an
-     *                           argument is out of range or not a valid duration
+     * @throws VoltTestException when `duration` or `preallocatedVirtualUsers` is left out, when `rate` and
+     *                           `rps` are both set or both left out, when `timeUnit` is set with `rps`, or
+     *                           when a value can't be used, such as `rps: 1.5`
      */
     public static function rate(
         int|float|null $rate = null,
@@ -128,23 +156,38 @@ abstract readonly class Load
     }
 
     /**
-     * Iterations started at a rate that changes over time. Add steps with rampTo() and hold().
+     * Starts a number of iterations per second, or per `timeUnit`, that changes over time. Set the
+     * changes with `rampTo()` and `hold()`.
      *
-     * The rate starts at 0, so a hold() before any rampTo() holds a rate of 0. A rate counts
-     * iterations started per timeUnit, not requests; when every virtual user is busy, an
-     * iteration that is due is dropped and counted in the result.
+     * It counts iterations, not requests. The number starts at 0, and at least one `rampTo()` must go
+     * above 0, or `load()` throws a `VoltTestException`. The load ends after the last `rampTo()` or
+     * `hold()`. They don't change the object you call them on: they return a new one, so use the value
+     * they return.
      *
-     * Example: Load::rampingRate(preallocatedVirtualUsers: 50, maxVirtualUsers: 400, timeUnit: '1m')->rampTo(600, over: '2m')->hold('5m')->rampTo(0, over: '1m')
+     * When no virtual user is free and `maxVirtualUsers` are running, an iteration that should start is
+     * dropped. The printed result calls it `not started`. It doesn't make the result Failed. To change
+     * that, set a limit on the test: `->thresholds(['dropped_iterations < 1'])`.
      *
-     * @param int $preallocatedVirtualUsers Virtual users started before the load begins, at least 1.
-     * @param int|null $maxVirtualUsers Most virtual users the load may run, at least preallocatedVirtualUsers
-     *                                  (engine default: preallocatedVirtualUsers).
-     * @param Duration|string|null $timeUnit The period each rampTo() rate counts over, greater than zero
-     *                                       (engine default '1s').
-     * @param Duration|string|null $stopGrace How long each virtual user may finish its current iteration
-     *                                        once the load ends, zero or more (engine default '30s').
+     * Example: Load::rampingRate(preallocatedVirtualUsers: 60, maxVirtualUsers: 200)->rampTo(100, over: '2m')->hold('5m')->rampTo(0, over: '1m')
      *
-     * @throws VoltTestException when an argument is out of range or not a valid duration
+     * @param int $preallocatedVirtualUsers Virtual users started before the load begins, 1 or more. Take the
+     *                                      highest number of iterations per second × seconds per iteration,
+     *                                      think time included, plus some spare: 100 per second × 0.5 s is
+     *                                      50 users, so take 60.
+     * @param int|null $maxVirtualUsers The most virtual users that may run, at least
+     *                                  `preallocatedVirtualUsers`. When all are busy, more are started, up to
+     *                                  this number. When left out, no more are started.
+     * @param Duration|string|null $timeUnit The time that the number in `rampTo()` counts over, greater than
+     *                                       zero, such as `'1m'`; `'1s'` when left out.
+     * @param Duration|string|null $stopGrace How long virtual users get to finish their current iteration
+     *                                        after the load ends, zero or more; `'30s'` when left out. The test
+     *                                        can take that much longer than its `rampTo()` and `hold()` times
+     *                                        together. What isn't finished by then is cut off. It counts as
+     *                                        interrupted, not as a failed request.
+     *
+     * @throws VoltTestException when `preallocatedVirtualUsers` is below 1, `maxVirtualUsers` is below
+     *                           `preallocatedVirtualUsers`, or a time can't be used, such as `'30'`
+     *                           without a unit
      */
     public static function rampingRate(
         int $preallocatedVirtualUsers,

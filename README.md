@@ -84,7 +84,7 @@ Redirects are followed. When a page sends visitors to a login page that answers 
 - **The text is for people**, and its words can change in any version. In code, read `$result`: `summary` has the numbers, `failures()` and `errors` say what went wrong, and `toJson()` gives all of it.
 - **Nothing is printed** in a web request, or when `run()` throws because the engine could not run the test.
 - **Secrets:** an address is printed without its user name and password, and without what follows `?` or `#`. The message of an exception shows it the same way. When it isn't clear where a password ends, only `https://...` is printed. In a user name or password, write `/`, `?` and `#` as `%2F`, `%3F` and `%23`: an address with a raw one doesn't work anyway. Two things can still show: a secret in the path, such as `/reset/abc123`, and the value that a check without a `name:` expects. So write a secret as `${env.NAME}` and pass its value with `run(env: ['NAME' => ...])`: then `${env.NAME}` is printed and not its value, except the host of an address, which some connection errors name. A secret never belongs in the host.
-- **Per second** is the number of requests divided by the whole time of the test, so it can differ a little from the `rps` that a limit such as `rps > 100` is checked against.
+- **Per second** is the number of all requests divided by the whole time of the test. A limit such as `rps > 100` counts only the requests of the load that finish within its duration, and divides them by that duration. When the app is slow, the two numbers can be far apart. For a load without a duration, both use the whole time.
 
 ## Scenarios as classes
 

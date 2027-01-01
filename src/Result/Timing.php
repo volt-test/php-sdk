@@ -3,19 +3,21 @@
 namespace VoltTest\Result;
 
 /**
- * Where the requests' time went, phase by phase, over a sample of the requests. A phase is null
- * when the engine left it out.
+ * Where the time of the requests went, phase by phase, for the requests that got an answer and could be
+ * timed. `connecting` and `tlsHandshaking` are 0 for a request that uses an open connection. Looking up
+ * the host name isn't in any phase. With redirects, only the last request is timed.
  *
- * Example: printf("ttfb avg %s, tls max %s\n", $timing->waiting?->avg, $timing->tlsHandshaking?->max);
+ * Example: $timing = $result->summary->timing; printf("ttfb avg %s, tls max %s\n", $timing?->waiting?->avg, $timing?->tlsHandshaking?->max);
  */
 final readonly class Timing
 {
     /**
-     * @param int $count The sampled requests every phase covers; at most the request count.
+     * @param int $count How many requests were timed; at most the number of requests.
      * @param PhaseTiming|null $connecting Opening the TCP connection.
      * @param PhaseTiming|null $tlsHandshaking The TLS handshake; zero on plain HTTP.
      * @param PhaseTiming|null $sending Writing the request.
-     * @param PhaseTiming|null $waiting Time to first byte, the only phase with percentiles.
+     * @param PhaseTiming|null $waiting The time to first byte: from sending the request until the answer
+     *                                  starts. The only phase with percentiles.
      * @param PhaseTiming|null $receiving Reading the response body.
      */
     private function __construct(
