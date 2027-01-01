@@ -1,0 +1,29 @@
+name: Mistake in the docs
+description: Something on volt-test.com/docs is wrong, missing or unclear
+title: 'Docs: '
+body:
+  - type: markdown
+    attributes:
+      value: Thank you for telling us. Everything you write here is public, so leave out passwords and API keys.
+  # "Report a mistake" on a docs page fills this field in by its id. Don't rename it.
+  - type: textarea
+    id: docs-page
+    attributes:
+      label: Which page
+      description: The name or the address of the page.
+    validations:
+      required: true
+  - type: textarea
+    id: docs-mistake
+    attributes:
+      label: What is wrong
+      description: Copy the sentence or the code, and say what you expected instead.
+    validations:
+      required: true
+  - type: textarea
+    id: docs-versions
+    attributes:
+      label: Your versions
+      description: 'Only if an example gave another result than the page shows: the SDK version (`composer show volt-test/php-sdk`), the PHP version (`php -v`) and your operating system.'
+    validations:
+      required: false
