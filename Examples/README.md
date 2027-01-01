@@ -17,7 +17,7 @@ Small load tests, one in each folder. A folder is complete: it has the test and 
 Copy the folder to your machine. In it, install the SDK and start the app:
 
 ```bash
-composer require volt-test/php-sdk
+composer require "volt-test/php-sdk:^2.0"
 php -S 127.0.0.1:8000 app.php
 ```
 
