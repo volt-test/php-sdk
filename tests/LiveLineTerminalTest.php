@@ -131,20 +131,38 @@ class LiveLineTerminalTest extends TestCase
         $this->assertSame(self::text(), Terminal::screen($output));
     }
 
-    public function testAStopSignal(): void
+    /**
+     * @return array<string, array{string, string, string}> the run, its last line before the signal and after it
+     */
+    public static function stoppedRuns(): array
     {
+        return [
+            'on this machine' => ['LiveRun::test(30, [["wait_signal_ms" => 20000]], signals: $dir)->run()', '1s of 30s', 'stopping'],
+            'in the cloud' => [
+                'LiveRun::cloud([["stderr" => LiveRun::log("run 7f3c2a9e is provisioning")], ["stderr" => LiveRun::log("run 7f3c2a9e is running")], ["wait_signal_ms" => 20000]], signals: $dir)->wait()',
+                'running in the cloud, 1s',
+                'stopping the cloud run',
+            ],
+        ];
+    }
+
+    #[DataProvider('stoppedRuns')]
+    public function testAStopSignal(string $run, string $before, string $after): void
+    {
+        if (! function_exists('pcntl_signal') || ! function_exists('posix_kill')) {
+            $this->markTestSkipped('Needs ext-pcntl and ext-posix');
+        }
         $sent = false;
-        $code = '$test = LiveRun::test(30, [["wait_signal_ms" => 20000]], signals: $dir);'
-            . 'try { $test->run(); } catch (VoltTest\Exceptions\RunStoppedException $e) { echo "stopped"; }';
-        [$output, $exitCode] = Terminal::run($this->script($code), watch: static function (string $output, int $pid) use (&$sent): void {
-            if (! $sent && str_contains($output, '1s of 30s')) {
+        $code = "try { {$run}; } catch (VoltTest\\Exceptions\\RunStoppedException) { echo 'stopped'; }";
+        [$output, $exitCode] = Terminal::run($this->script($code), watch: static function (string $output, int $pid) use (&$sent, $before): void {
+            if (! $sent && str_contains($output, $before)) {
                 $sent = posix_kill($pid, SIGINT);
             }
         });
 
         $this->assertSame(0, $exitCode, $output);
-        $this->assertSame(['Checkout: 1s of 30s', 'Checkout: stopping'], array_slice(Terminal::lines($output), -2));
-        $this->assertSame(self::text() . 'stopped', Terminal::screen($output));
+        $this->assertSame(["Checkout: {$before}", "Checkout: {$after}"], array_slice(Terminal::lines($output), -2));
+        $this->assertMatchesRegularExpression('~\A\nCheckout: Passed\n(?:  .+\n)+\nstopped\z~', Terminal::screen($output));
     }
 
     public function testACloudRun(): void

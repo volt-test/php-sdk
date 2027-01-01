@@ -14,9 +14,9 @@ final class LiveRun
     /** The fake engine's document for a run that passed, and the text run() prints for it. */
     public const DOCUMENT = __DIR__ . '/../Units/files/result/printed/passed.json';
 
-    private const CLOUD_FILES = __DIR__ . '/../Units/files/cloud/';
-
     public const TEXT = __DIR__ . '/../Units/files/result/printed/passed.txt';
+
+    private const CLOUD_FILES = __DIR__ . '/../Units/files/cloud/';
 
     /**
      * A test named Checkout, whose fake engine writes the started event of a load of $seconds, does
@@ -34,12 +34,7 @@ final class LiveRun
             ['stdout' => $exitCode === 2 ? '' : (string) file_get_contents(self::DOCUMENT)],
         ]);
         $manager->setMockExitCode($exitCode);
-        if ($signals !== null) {
-            $manager->setMockScript([
-                'signal_file' => $signals . '/signals',
-                'on_signal' => [['sleep_ms' => 500], ['stdout' => (string) file_get_contents(self::DOCUMENT)]],
-            ]);
-        }
+        self::stopsOnASignal($manager, $signals, self::DOCUMENT);
         $test = VoltTest::create('Checkout');
         $test->scenario('Buyer')->step('Home')->get('http://127.0.0.1:9/');
         // As Engine::at() would, for an engine that is a PHP script.
@@ -53,15 +48,27 @@ final class LiveRun
      * and then the document $file.
      *
      * @param list<array<string, string|int>> $steps see fake-engine.php
+     * @param string|null $signals a folder for the signal mode of fake-engine.php
      */
-    public static function cloud(array $steps, string $file = 'document-completed-passed.json', int $exitCode = 0): CloudRun
+    public static function cloud(array $steps, string $file = 'document-completed-passed.json', int $exitCode = 0, ?string $signals = null): CloudRun
     {
         [$test, $engine] = FakeCloud::test();
         $run = $test->cloud('vt_key')->dispatch();
         $engine->setMockSteps([...$steps, ['stdout' => (string) file_get_contents(self::CLOUD_FILES . $file)]]);
         $engine->setMockExitCode($exitCode);
+        self::stopsOnASignal($engine, $signals, self::CLOUD_FILES . $file);
 
         return $run;
+    }
+
+    private static function stopsOnASignal(TestableProcessManager $engine, ?string $signals, string $document): void
+    {
+        if ($signals !== null) {
+            $engine->setMockScript([
+                'signal_file' => $signals . '/signals',
+                'on_signal' => [['sleep_ms' => 500], ['stdout' => (string) file_get_contents($document)]],
+            ]);
+        }
     }
 
     /**
