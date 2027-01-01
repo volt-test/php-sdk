@@ -2,6 +2,7 @@
 
 namespace Tests\Support;
 
+use VoltTest\Cloud\CloudRun;
 use VoltTest\VoltTest;
 
 /**
@@ -12,6 +13,8 @@ final class LiveRun
 {
     /** The fake engine's document for a run that passed, and the text run() prints for it. */
     public const DOCUMENT = __DIR__ . '/../Units/files/result/printed/passed.json';
+
+    private const CLOUD_FILES = __DIR__ . '/../Units/files/cloud/';
 
     public const TEXT = __DIR__ . '/../Units/files/result/printed/passed.txt';
 
@@ -43,6 +46,22 @@ final class LiveRun
         (fn () => $this->processManager = $manager)->call($test);
 
         return $test;
+    }
+
+    /**
+     * A started cloud run of a test named Checkout. Its wait() reads what the fake engine writes: $steps,
+     * and then the document $file.
+     *
+     * @param list<array<string, string|int>> $steps see fake-engine.php
+     */
+    public static function cloud(array $steps, string $file = 'document-completed-passed.json', int $exitCode = 0): CloudRun
+    {
+        [$test, $engine] = FakeCloud::test();
+        $run = $test->cloud('vt_key')->dispatch();
+        $engine->setMockSteps([...$steps, ['stdout' => (string) file_get_contents(self::CLOUD_FILES . $file)]]);
+        $engine->setMockExitCode($exitCode);
+
+        return $run;
     }
 
     /**

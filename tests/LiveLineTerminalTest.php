@@ -147,6 +147,44 @@ class LiveLineTerminalTest extends TestCase
         $this->assertSame(self::text() . 'stopped', Terminal::screen($output));
     }
 
+    public function testACloudRun(): void
+    {
+        [$output] = Terminal::run($this->script(<<<'PHP'
+            LiveRun::cloud([
+                ['sleep_ms' => 300],
+                ['stderr' => LiveRun::log('run 7f3c2a9e is provisioning')],
+                ['sleep_ms' => 300],
+                ['stderr' => LiveRun::log('run 7f3c2a9e is running')],
+                ['sleep_ms' => 1300],
+                ['stderr' => LiveRun::log('run 7f3c2a9e is completed')],
+                ['sleep_ms' => 300],
+            ])->wait();
+            PHP));
+
+        $this->assertSame([
+            'Checkout: waiting for the cloud',
+            'Checkout: servers are starting',
+            'Checkout: running in the cloud',
+            'Checkout: running in the cloud, 1s',
+            'Checkout: the run has ended, reading the results',
+        ], Terminal::lines($output));
+        $this->assertStringStartsWith("\nCheckout: Passed\n  Errors", Terminal::screen($output));
+    }
+
+    public function testTheLineIsGoneBeforeTheExceptionOfACloudRun(): void
+    {
+        [$output] = Terminal::run($this->script(<<<'PHP'
+            try {
+                LiveRun::cloud([['stderr' => LiveRun::log('run 7f3c2a9e is running')], ['sleep_ms' => 300]], 'error-wait-timeout.json', 2)->wait();
+            } catch (VoltTest\Exceptions\CloudTimeoutException) {
+                echo 'timeout';
+            }
+            PHP));
+
+        $this->assertContains('Checkout: running in the cloud', Terminal::lines($output));
+        $this->assertSame('timeout', Terminal::screen($output));
+    }
+
     public function testAFullTerminalDoesNotHoldUpTheRun(): void
     {
         $script = $this->script(<<<'PHP'

@@ -121,6 +121,33 @@ class LiveLineOutputTest extends TestCase
         $this->assertSame('The engine could not run the test: Error: no', $process->getOutput());
     }
 
+    // --- a cloud run ---
+
+    private const CLOUD_STEPS = '[["stderr" => LiveRun::log("run 7f3c2a9e is provisioning")], ["sleep_ms" => 400]]';
+
+    public function testTheWaitForACloudRunSaysOnStderrWhereItIs(): void
+    {
+        $process = $this->runScript('LiveRun::cloud(' . self::CLOUD_STEPS . ')->wait();');
+
+        $this->assertSame("Checkout: servers are starting, see https://volt-test.com/runs/7f3c2a9e-4b1d-4e8a-9c2f-1a2b3c4d5e6f\n", $process->getErrorOutput());
+        $this->assertStringStartsWith("\nCheckout: Passed\n", $process->getOutput());
+    }
+
+    public function testOnlyAWaitThatPrintsSaysSomething(): void
+    {
+        $process = $this->runScript('$run = LiveRun::cloud(' . self::CLOUD_STEPS . '); $run->wait(printResult: false); $run->result();');
+
+        $this->assertSame('', $process->getOutput() . $process->getErrorOutput());
+    }
+
+    public function testAStatusSaysNothing(): void
+    {
+        $process = $this->runScript('echo LiveRun::cloud(' . self::CLOUD_STEPS . ', "status-running.json")->status();');
+
+        $this->assertSame('', $process->getErrorOutput());
+        $this->assertSame('running', $process->getOutput());
+    }
+
     // --- a stderr that can't be written to ---
 
     public function testAFullPipeDoesNotHoldUpTheRun(): void
