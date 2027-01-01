@@ -952,8 +952,8 @@ final class VoltTest
      *                         scenario or SharedSteps class, from the folder of the class file, which
      *                         can't be in a .phar), VOLTTEST_BINARY is not an executable file, or the
      *                         engine is missing, can't be started or doesn't report its version in time
-     * @throws UnsupportedByEngineException when the engine can't run 2.0 definitions, or is a 2.0
-     *                                      preview too old for this SDK
+     * @throws UnsupportedByEngineException when the engine is too old for this SDK or gives no version
+     *                                      report
      * @throws EngineException when the engine could not run the test, e.g. it refused the definition, or
      *                         a runOnce() scenario failed; the message is the engine's
      * @throws RunStoppedException when a signal stopped the test, or PHP got one while it ran; result()
@@ -982,8 +982,8 @@ final class VoltTest
      * A client that runs this test in VoltTest Cloud instead of on this machine. It holds the test
      * as it is now. Nothing is sent before CloudClient::dispatch(), which runs the engine that
      * engine() sets, looked up as run() describes. dispatch() throws UnsupportedByEngineException when
-     * that engine can't run 2.0 definitions, is a 2.0 preview too old for this SDK, or can't run cloud
-     * tests, which need protocol_version 3 or higher.
+     * that engine is too old for this SDK, gives no version report or can't run cloud tests, which need
+     * protocol_version 3 or higher.
      *
      * cloud() starts nothing and doesn't make run() a cloud run. When you drop the client before
      * dispatch() and then call run() on the same test, run() throws a ConfigException.

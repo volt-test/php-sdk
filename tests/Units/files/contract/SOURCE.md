@@ -1,7 +1,7 @@
 # Source
 
 Copied byte for byte from [volt-test/contract](https://github.com/volt-test/contract) at tag
-`v0.15.0` (commit `fa4a0f1`). Nothing was edited.
+`v0.15.2` (commit `63b8051`). Nothing was edited.
 
 | Here | In the contract |
 |---|---|
@@ -13,7 +13,7 @@ Copied byte for byte from [volt-test/contract](https://github.com/volt-test/cont
 To check a copy:
 
 ```sh
-git -C <contract checkout> show v0.15.0:samples/passed/result.json | cmp - samples/passed/result.json
+git -C <contract checkout> show v0.15.2:samples/passed/result.json | cmp - samples/passed/result.json
 ```
 
 The samples were recorded on engine 1.2.2, before the public preview; `samples/README.md` in the

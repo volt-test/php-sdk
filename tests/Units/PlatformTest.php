@@ -20,9 +20,9 @@ class PlatformTest extends TestCase
 {
     use EngineLookupEnvironment;
 
-    private const VERSION = 'v2.0.0-preview.3';
+    private const VERSION = 'v2.0.0-beta.1';
 
-    private const BASE_URL = 'https://github.com/volt-test/binaries/releases/download/v2.0.0-preview.3/';
+    private const BASE_URL = 'https://github.com/volt-test/binaries/releases/download/v2.0.0-beta.1/';
 
     private string $tempRoot;
 
@@ -92,18 +92,19 @@ class PlatformTest extends TestCase
     }
 
     /**
-     * Release asset digests, from `gh release view v2.0.0-preview.3 --repo volt-test/binaries --json assets`.
+     * The digests of the v2.0.0-beta.1 binaries. To compare them with the release:
+     * `gh release view v2.0.0-beta.1 --repo volt-test/binaries --json assets`.
      *
      * @return array<string, array{string, string, string, string, string}>
      */
     public static function releaseAssets(): array
     {
         return [
-            'linux-amd64' => ['Linux', 'x86_64', 'volt-test-linux-amd64', '7911c4abf43c5fae49ad682287bad6430491d0c39fab1776a4705d43688ad383', 'volt-test'],
-            'linux-arm64' => ['Linux', 'aarch64', 'volt-test-linux-arm64', '0e7e407fdb16506bf9c2b2ea53c8b8fc39836213aa55f8ecb9309b69734cc7b7', 'volt-test'],
-            'darwin-amd64' => ['Darwin', 'x86_64', 'volt-test-darwin-amd64', 'dff7d98f19e724a915a7799a3aa061e9479e989baaa6ee6d0372ec0aa98589ec', 'volt-test'],
-            'darwin-arm64' => ['Darwin', 'arm64', 'volt-test-darwin-arm64', 'e4cdb764ef640009a9471798119dd5b058638cf94d3500c4990a281729d0f478', 'volt-test'],
-            'windows-amd64' => ['Windows', 'AMD64', 'volt-test-windows-amd64.exe', '372b4c48335ab336dc69e35b193243620ff161be8d02e22d48bb31d230f97362', 'volt-test.exe'],
+            'linux-amd64' => ['Linux', 'x86_64', 'volt-test-linux-amd64', '5c44fb29577cafbc7dd08e2efd7b0498b112a50077cc3e8f4936a00c59ef1979', 'volt-test'],
+            'linux-arm64' => ['Linux', 'aarch64', 'volt-test-linux-arm64', 'ea6d45be6550a0cc9b74718c2ed76aa2bd3976253132539cf9e9feb2e6f52b42', 'volt-test'],
+            'darwin-amd64' => ['Darwin', 'x86_64', 'volt-test-darwin-amd64', '82d36cd9aaaa8d6db84b60437b5736c5c37422a74cff818ad5e8a25df04bf274', 'volt-test'],
+            'darwin-arm64' => ['Darwin', 'arm64', 'volt-test-darwin-arm64', '4dd64aacf47ae376300cae5c093e632d77707ebb13baad8521e1ad5e9706d780', 'volt-test'],
+            'windows-amd64' => ['Windows', 'AMD64', 'volt-test-windows-amd64.exe', '186207dd9fd0338c0cad73af35f3d4c2e38b706439cc0916dd1d379902a850ab', 'volt-test.exe'],
         ];
     }
 

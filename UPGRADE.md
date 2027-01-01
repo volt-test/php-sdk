@@ -8,7 +8,7 @@ Call to private VoltTest\VoltTest::__construct() from global scope
 
 Other old names give an error such as `Call to undefined method VoltTest\VoltTest::setVirtualUsers()`. Most old arguments give an error too: `post($url, $body)` gives `step 'Login': post() takes only a URL in 2.0; pass the body with json(), form() or body()`, and `run(true)` and `scenario('Buyer', 'Buys a lamp')` give a `TypeError`. To upgrade a test:
 
-1. Run `composer require volt-test/php-sdk:^2.0`. A `^1.2` in your `composer.json` never updates to 2.0. 2.0 also needs the package `symfony/process`: if Composer stops because your project has an older version, add `-W`. `volt-test/laravel-performance-testing` 1.x needs SDK 1.x, so Composer can't install it together with SDK 2.0. If you use that package, stay on SDK 1.x.
+1. Run `composer require "volt-test/php-sdk:^2.0@beta"`. Once 2.0.0 is out, leave `@beta` out. A `^1.2` in your `composer.json` never updates to 2.0. 2.0 also needs the package `symfony/process`: if Composer stops because your project has an older version, add `-W`. `volt-test/laravel-performance-testing` 1.x needs SDK 1.x, so Composer can't install it together with SDK 2.0. If you use that package, stay on SDK 1.x.
 2. Put `->http(followRedirects: false)` on the test. 2.0 follows redirects and 1.x did not. With this line your old status checks keep their meaning.
 3. Replace the old names with the tables in [New names](#new-names), [TestResult is now Result](#testresult-is-now-result) and, for cloud tests, [Cloud runs](#cloud-runs).
 4. End the script with `exit($result->passed() ? 0 : 1);`. `run()` prints Passed or Failed, but without this line the script ends with 0 also when the result is Failed.

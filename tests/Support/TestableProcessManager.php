@@ -11,7 +11,7 @@ use VoltTest\ProcessManager;
  */
 class TestableProcessManager extends ProcessManager
 {
-    public const PASSED_DOCUMENT = '{"schema_version":"2.0","protocol_version":2,"engine_version":"2.0.0-preview.1","passed":true,"status":"completed"}';
+    public const PASSED_DOCUMENT = '{"schema_version":"2.0","protocol_version":2,"engine_version":"2.0.0","passed":true,"status":"completed"}';
 
     private const FAKE_ENGINE = __DIR__ . '/../fixtures/fake-engine.php';
 

@@ -62,6 +62,7 @@ class RunEnvTest extends TestCase
     public function testEnvValuesAreGivenToTheEngine(): void
     {
         $this->phpEnv->set(self::OTHER, 'from-php');
+        $this->phpEnv->remove('VOLTTEST_SCHEMA_PREVIEW');
         $manager = self::reportingManager([self::TOKEN, 'VOLT_TEST_ENV_a_1', 'VOLTTEST_SCHEMA_PREVIEW', self::OTHER]);
 
         $result = self::testOn($manager)->run(env: ['TOKEN' => 'x', 'a_1' => 'a=b c']);
@@ -70,7 +71,7 @@ class RunEnvTest extends TestCase
         $this->assertSame([
             self::TOKEN => 'x',
             'VOLT_TEST_ENV_a_1' => 'a=b c',
-            'VOLTTEST_SCHEMA_PREVIEW' => '2.0',
+            'VOLTTEST_SCHEMA_PREVIEW' => false,
             self::OTHER => 'from-php',
         ], $manager->reportedEnv());
     }

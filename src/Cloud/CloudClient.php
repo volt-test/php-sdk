@@ -86,8 +86,8 @@ final class CloudClient
      * @throws ConfigException when the engine is missing, can't be started or doesn't report its
      *                         version in time, or it refuses the test, e.g. a ${env.NAME} has no
      *                         value or a file is missing
-     * @throws UnsupportedByEngineException when the engine can't run 2.0 definitions or cloud tests,
-     *                                      or is a 2.0 preview too old for this SDK
+     * @throws UnsupportedByEngineException when the engine is too old for this SDK, gives no version
+     *                                      report or can't run cloud tests
      * @throws AuthenticationException when the cloud refuses the API key
      * @throws PlanLimitException when the plan does not allow the run now
      * @throws CloudConnectionException when the cloud can't be reached
