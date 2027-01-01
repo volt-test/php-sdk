@@ -3,23 +3,23 @@
 namespace VoltTest\Result;
 
 /**
- * One check of one step, counted over the run.
+ * One check of one step, with how often it passed and failed in the whole test.
  *
  * Example: foreach ($result->checks as $check) { echo $check->describe(), "\n"; }
  */
 final readonly class CheckResult implements Failure
 {
     /**
-     * @param string $name The check's name, e.g. "status in [200]".
+     * @param string $name The check's name. A check without a `name:` gets one, such as "status in [200]",
+     *                     which can change in any 2.x version.
      * @param string $scenario The scenario of the step the check is on.
      * @param string $step The step the check is on; for a step group's repeat_max, the group's name.
-     * @param string|null $type The kind of check, e.g. "status" or "json"; null when the engine
-     *                          left it out. Newer engines may add values.
-     * @param string|null $onFail What a failure does: "record", "fail" or "abort"; null for a
-     *                            1.x validator.
-     * @param int $passes Evaluations that passed.
-     * @param int $fails Evaluations that failed.
-     * @param float $rate Passes in percent of all evaluations (0 to 100); 0 when never evaluated.
+     * @param string|null $type The kind of check, e.g. "status" or "json"; null when it isn't known. A
+     *                          later version can add values.
+     * @param string|null $onFail What a failure does: "record", "fail" or "abort".
+     * @param int $passes How often the check passed.
+     * @param int $fails How often the check failed.
+     * @param float $rate How often the check passed, in percent (0 to 100); 0 when it never ran.
      */
     private function __construct(
         public string $name,
@@ -55,8 +55,15 @@ final readonly class CheckResult implements Failure
     }
 
     /**
-     * True when the check failed at least once and that makes the result Failed. A "record" check
-     * never does that by itself, only through a check_rate threshold.
+     * True when the check failed at least once and that makes the result Failed. A check with
+     * `OnFail::Record` never does that by itself, only through a limit on `check_rate`.
+     *
+     * Example:
+     * foreach ($result->checks as $check) {
+     *     if ($check->failed()) {
+     *         echo $check->step, ': ', $check->name, "\n";
+     *     }
+     * }
      */
     public function failed(): bool
     {
@@ -64,11 +71,13 @@ final readonly class CheckResult implements Failure
     }
 
     /**
-     * One line for a CI log. The pass rate is rounded down to 2 decimals, so a check that
-     * failed once never prints 100%.
+     * One line for a CI log.
      *
-     * Example: 'Browse/Slow page: check "status in [200]" failed 3 of 197 (98.47% passed)' or
-     * 'Browse/Slow page: check "status in [200]" passed 196 of 196'
+     * Lines look like `Browse/Slow page: check "status in [200]" failed 3 of 197 (98.47% passed)` and
+     * `Browse/Slow page: check "status in [200]" passed 196 of 196`. The text can change in any 2.x version.
+     * In code, read the properties, such as `$step`, `$passes` and `$fails`.
+     *
+     * Example: foreach ($result->checks as $check) { echo $check->describe(), "\n"; }
      */
     public function describe(): string
     {

@@ -135,8 +135,8 @@ class RateTest extends TestCase
     {
         $doc = (string) (new \ReflectionMethod(Load::class, 'rate'))->getDocComment();
 
-        $this->assertStringContainsString('A rate counts iterations of a scenario started per time unit, not requests', $doc);
-        $this->assertStringContainsString('it is not the rps throughput metric of thresholds', $doc);
+        $this->assertStringContainsString('Both count iterations, not requests', $doc);
+        $this->assertStringContainsString('`rps` means something else: requests per second', $doc);
     }
 
     // --- numeric guards ---

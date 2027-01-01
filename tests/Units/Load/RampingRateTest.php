@@ -74,8 +74,8 @@ class RampingRateTest extends TestCase
 
     public function testTheDocblocksSayTheRateStartsAtZero(): void
     {
-        $this->assertStringContainsString('The rate starts at 0, so a hold() before any rampTo() holds a rate of 0', self::docText(Load::class, 'rampingRate'));
-        $this->assertStringContainsString('The rate starts at 0, so a hold() before any rampTo() holds a rate of 0', self::docText(RampingRate::class, 'hold'));
+        $this->assertStringContainsString('The number starts at 0, and at least one `rampTo()` must go above 0', self::docText(Load::class, 'rampingRate'));
+        $this->assertStringContainsString('The number starts at 0, so call it after a `rampTo()`', self::docText(RampingRate::class, 'hold'));
     }
 
     /**

@@ -22,6 +22,13 @@ class CloudException extends VoltTestException
 
     /**
      * The cloud's own code for the error, e.g. "START_IN_PROGRESS" or "NOT_FOUND"; '' when it has none.
+     *
+     * Example:
+     * try {
+     *     $run = $test->cloud()->dispatch();
+     * } catch (CloudException $e) {
+     *     echo $e->getMessage(), ' ', $e->errorCode();
+     * }
      */
     public function errorCode(): string
     {
@@ -30,6 +37,13 @@ class CloudException extends VoltTestException
 
     /**
      * The run the error is about; null when no run is known, e.g. none was started.
+     *
+     * Example:
+     * try {
+     *     $result = $test->cloud()->dispatch()->wait()->result();
+     * } catch (CloudException $e) {
+     *     echo $e->runId() ?? 'no run known';
+     * }
      */
     public function runId(): ?string
     {
@@ -40,6 +54,13 @@ class CloudException extends VoltTestException
      * The stored test the error is about; null when it is not known. After dispatch(), a test id
      * without a runId() means the test was stored, and a run started only if the message says it
      * may have.
+     *
+     * Example:
+     * try {
+     *     $run = $test->cloud()->dispatch();
+     * } catch (CloudException $e) {
+     *     echo $e->testId() ?? 'no test known';
+     * }
      */
     public function testId(): ?string
     {
@@ -48,6 +69,13 @@ class CloudException extends VoltTestException
 
     /**
      * The run's page on the dashboard; null when no run is known.
+     *
+     * Example:
+     * try {
+     *     $result = $test->cloud()->dispatch()->wait()->result();
+     * } catch (CloudException $e) {
+     *     echo $e->dashboardUrl() ?? $e->getMessage();
+     * }
      */
     public function dashboardUrl(): ?string
     {
