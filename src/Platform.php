@@ -203,7 +203,7 @@ final class Platform
      */
     public static function ensureInstalled(): string
     {
-        return self::install(null);
+        return self::install();
     }
 
     /**
@@ -218,9 +218,17 @@ final class Platform
     }
 
     /**
-     * @param (\Closure(string): void)|null $write
+     * As ensureInstalled(), for the SDK itself.
+     *
+     * @internal
+     *
+     * @param (\Closure(string): void)|null $write gets the lines Composer prints
+     * @param (\Closure(string, string, int, int): void)|null $onDownload gets the version, the platform, and the bytes
+     *                                                                   so far and in all, which are 0 until they are known
+     *
+     * @throws EngineInstallException as ensureInstalled() does
      */
-    private static function install(?\Closure $write): string
+    public static function install(?\Closure $write = null, ?\Closure $onDownload = null): string
     {
         $platform = self::detectPlatform();
         if (! array_key_exists($platform, self::SUPPORTED_PLATFORMS)) {
@@ -268,7 +276,12 @@ final class Platform
                 $write("Downloading the VoltTest engine $version for $platform");
             }
 
-            self::downloadVerified($url, self::ASSET_SHA256[$platform], $binDir, $binaryPath);
+            $onBytes = $onDownload === null ? null : static fn (int $done, int $total) => $onDownload($version, $platform, $done, $total);
+            if ($onBytes !== null) {
+                $onBytes(0, 0);
+            }
+
+            self::downloadVerified($url, self::ASSET_SHA256[$platform], $binDir, $binaryPath, $onBytes);
 
             error_clear_last();
             if (@file_put_contents($versionFile, $version) === false) {
@@ -301,15 +314,17 @@ final class Platform
 
     /**
      * Downloads $url to a temp file next to $target, checks its SHA-256 and renames it over $target.
+     *
+     * @param (\Closure(int, int): void)|null $onBytes
      */
-    private static function downloadVerified(string $url, string $expectedSha256, string $binDir, string $target): void
+    private static function downloadVerified(string $url, string $expectedSha256, string $binDir, string $target, ?\Closure $onBytes = null): void
     {
         // In the bin directory itself, so the rename stays on one filesystem.
         $tempFile = $binDir . '/.volt-test-download-' . bin2hex(random_bytes(8));
 
         try {
             try {
-                (self::$downloader ?? self::curlDownload(...))($url, $tempFile);
+                (self::$downloader ?? static fn () => self::curlDownload($url, $tempFile, $onBytes))($url, $tempFile);
             } catch (EngineInstallException $e) {
                 throw $e;
             } catch (\RuntimeException $e) {
@@ -350,7 +365,10 @@ final class Platform
         }
     }
 
-    private static function curlDownload(string $url, string $file): void
+    /**
+     * @param (\Closure(int, int): void)|null $onBytes called often, with the bytes so far and in all
+     */
+    private static function curlDownload(string $url, string $file, ?\Closure $onBytes = null): void
     {
         error_clear_last();
         $fp = @fopen($file, 'x');
@@ -373,6 +391,15 @@ final class Platform
                 CURLOPT_CONNECTTIMEOUT => 30,
                 CURLOPT_HTTPHEADER => ['User-Agent: volt-test-php-sdk'],
             ]);
+            if ($onBytes !== null) {
+                curl_setopt($ch, CURLOPT_NOPROGRESS, false);
+                curl_setopt($ch, CURLOPT_XFERINFOFUNCTION, static function (\CurlHandle $ch, int $total, int $done) use ($onBytes): int {
+                    $onBytes($done, $total);
+
+                    // Anything else ends the download.
+                    return 0;
+                });
+            }
 
             // curl_close() is a no-op since PHP 8.0 and deprecated in 8.5; the
             // handle is released when $ch goes out of scope.

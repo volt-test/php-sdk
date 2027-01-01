@@ -15,6 +15,7 @@ use VoltTest\Exceptions\RunStoppedException;
 use VoltTest\Exceptions\UnsupportedByEngineException;
 use VoltTest\Exceptions\VoltTestException;
 use VoltTest\Load\Load;
+use VoltTest\Result\LiveLine;
 use VoltTest\Result\Progress;
 use VoltTest\Result\Result;
 use VoltTest\Result\ResultPrinter;
@@ -975,7 +976,16 @@ final class VoltTest
         $name = $this->config->getName();
         $onResult = $printResult ? static fn (Result $result) => ResultPrinter::print($name, $result) : null;
 
-        return $this->processManager()->execute($config, $onProgress, $this->histograms, $this->scenarioClasses(), $variables, $onResult);
+        $live = $printResult && $onProgress === null ? LiveLine::open($name) : null;
+
+        try {
+            $live?->tick();
+
+            return $this->processManager($live)->execute($config, $onProgress, $this->histograms, $this->scenarioClasses(), $variables, $onResult, $live);
+        } finally {
+            // Here too, for an exception from before the engine started.
+            $live?->clear();
+        }
     }
 
     /**
@@ -1075,10 +1085,13 @@ final class VoltTest
         return $classes;
     }
 
-    private function processManager(): ProcessManager
+    /**
+     * @param LiveLine|null $live shows the download, when the engine has to be installed first
+     */
+    private function processManager(?LiveLine $live = null): ProcessManager
     {
         if ($this->processManager === null) {
-            [$binaryPath, $foundIn] = ($this->engine ?? Engine::locate())->resolve();
+            [$binaryPath, $foundIn] = ($this->engine ?? Engine::locate())->resolve($live === null ? null : $live->download(...));
             $this->processManager = new ProcessManager($binaryPath, $foundIn);
         }
 

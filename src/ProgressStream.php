@@ -2,6 +2,7 @@
 
 namespace VoltTest;
 
+use VoltTest\Result\LiveLine;
 use VoltTest\Result\Progress;
 
 /**
@@ -76,8 +77,9 @@ final class ProgressStream
     /**
      * @param bool $debug Whether the engine writes requests and responses to its log. They can hold
      *                    passwords and tokens, so only its own errors are kept then.
+     * @param LiveLine|null $live Gets every event.
      */
-    public function __construct(private readonly bool $debug = false)
+    public function __construct(private readonly bool $debug = false, private readonly ?LiveLine $live = null)
     {
     }
 
@@ -209,6 +211,10 @@ final class ProgressStream
             return;
         }
 
+        if ($name !== 'log') {
+            $this->live?->event($name, $event);
+        }
+
         switch ($name) {
             case 'started':
                 $this->started = true;
@@ -236,6 +242,10 @@ final class ProgressStream
             case 'log':
                 if (is_string($event->message ?? null)) {
                     $this->remember($event->message, isLog: true);
+                }
+                // Not from a block of the debug log: what an app answers can look like the engine's own words.
+                if ($this->blocks === 0) {
+                    $this->live?->event($name, $event);
                 }
 
                 break;

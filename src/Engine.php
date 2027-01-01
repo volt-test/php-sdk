@@ -82,12 +82,14 @@ final class Engine
      *
      * @internal
      *
+     * @param (\Closure(string, string, int, int): void)|null $onDownload as Platform::install() calls it
+     *
      * @return array{string, 'VOLTTEST_BINARY'|'PATH'|null}
      *
      * @throws ConfigException when VOLTTEST_BINARY is set but is not an executable file
      * @throws EngineInstallException when locate() has to install the engine and can't
      */
-    public function resolve(): array
+    public function resolve(?\Closure $onDownload = null): array
     {
         if ($this->path !== null) {
             return [$this->path, null];
@@ -117,7 +119,7 @@ final class Engine
             return [$onPath, self::FOUND_ON_PATH];
         }
 
-        return [Platform::ensureInstalled(), null];
+        return [Platform::install(onDownload: $onDownload), null];
     }
 
     /**

@@ -29,6 +29,14 @@ if (is_string($path) && preg_match('#^/status/([2-5][0-9]{2})$#', $path, $status
     return;
 }
 
+// /bytes/<n> answers n bytes, and says so before it sends them.
+if (is_string($path) && preg_match('#^/bytes/([0-9]{1,8})$#', $path, $bytes) === 1) {
+    header('Content-Length: ' . $bytes[1]);
+    echo str_repeat('x', (int) $bytes[1]);
+
+    return;
+}
+
 // /slow?ms=<n>&mark=<name> touches <temp dir>/volt-test-slow-<name> (when given), then answers
 // after n ms (at most 30 s). Every other path answers at once.
 // Any path with ?echo=<value> also returns the value as "echo", for a step to extract.

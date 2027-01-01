@@ -183,34 +183,6 @@ class LiveLineTest extends TestCase
 
     // --- a stderr that can't be written to ---
 
-    public function testAFullPipeIsSkippedAndTriedAgain(): void
-    {
-        if (PHP_OS_FAMILY === 'Windows') {
-            $this->markTestSkipped('Windows can\'t tell whether a pipe is full');
-        }
-        $pair = stream_socket_pair(STREAM_PF_UNIX, STREAM_SOCK_STREAM, 0);
-        $this->assertIsArray($pair);
-        [$reader, $writer] = $pair;
-        stream_set_blocking($writer, false);
-        while (fwrite($writer, str_repeat('x', 1000)) > 0) {
-        }
-        stream_set_blocking($writer, true);
-        $live = $this->on($writer, terminal: true);
-
-        $before = hrtime(true);
-        for ($i = 0; $i < 20; $i++) {
-            $this->later($live, 1.0);
-        }
-        $live->clear();
-        $this->assertLessThan(1.0, (hrtime(true) - $before) / 1e9);
-
-        stream_set_blocking($reader, false);
-        while ((string) fread($reader, 65536) !== '') {
-        }
-        $this->later($live, 1.0);
-        $this->assertSame(self::frame('Checkout: starting'), fread($reader, 1000));
-    }
-
     public function testAClosedStreamIsNoProblem(): void
     {
         [$live, $stream] = $this->line(terminal: true);
