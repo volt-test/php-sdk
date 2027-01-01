@@ -363,6 +363,8 @@ exit($result->passed() ? 0 : 1);
 | `$run->isSuccessful()` | `$run->wait()->result()->passed()` |
 
 - `dispatch()` does not wait for the end of the run. `wait()` does, for up to 30 minutes unless you pass a time. Then it prints the same short result as `run()`, with the link to the run in the last line. `wait(printResult: false)` turns that off. `result()` throws until `wait()` has returned.
+- Don't run one test with both versions. Once 2.0 has run it in the cloud, 1.x can't update it any more. Give the 1.x test another name.
+- If the stored test has regions, from `regions()` in 1.x or from the dashboard, name them in `cloud()` too. Without them, `dispatch()` refuses the test.
 - The cloud exceptions, such as `PlanLimitException`, keep their names. `dispatch()` and `wait()` throw them now.
 - A run stopped from the dashboard no longer throws. `wait()` returns, and the result has status `stopped` and `passed()` false. When the run had no result yet, `wait()` throws a `RunStoppedException`.
 - `cloud()` no longer changes what `run()` does. If you call `cloud()`, don't keep what it returns, and then call `run()`, you get a `ConfigException`.
