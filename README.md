@@ -14,8 +14,10 @@ Coming from 1.x? Almost every method has a new name: see [UPGRADE.md](UPGRADE.md
 ## Install
 
 ```bash
-composer require "volt-test/php-sdk:^2.0"
+composer require volt-test/php-sdk
 ```
+
+Composer prints `Using version ^2.0 for volt-test/php-sdk`. If it prints `^1.2`, your project has an older `symfony/process`, or PHP below 8.3. For the first, run the command again with `-W`.
 
 The first `run()` downloads the engine into `vendor/bin`, so it needs internet access.
 
@@ -148,7 +150,7 @@ $result = BuyerScenario::run(
     target: 'https://shop.example.com',
     load: Load::constant(virtualUsers: 10, duration: '1m'),
     thresholds: ['p95 < 500ms'],
-    env: ['SHOP_PASSWORD' => getenv('SHOP_PASSWORD') ?: ''],
+    env: ['SHOP_PASSWORD' => getenv('SHOP_PASSWORD')],
 );
 
 exit($result->passed() ? 0 : 1);
@@ -171,7 +173,7 @@ $test = VoltTest::create('Shop')
     ->scenarios([BuyerScenario::class => 30]);
 $test->scenario('Visitor', weight: 70)->thinkTime('1s-3s')->step('Home')->get('/')->checkStatus(200);
 
-$result = $test->run(env: ['SHOP_PASSWORD' => getenv('SHOP_PASSWORD') ?: '']);
+$result = $test->run(env: ['SHOP_PASSWORD' => getenv('SHOP_PASSWORD')]);
 
 echo $result->scenario(BuyerScenario::class)->step('Auth: Login')->p95, "\n";
 exit($result->passed() ? 0 : 1);
@@ -192,7 +194,7 @@ $cloud = VoltTest::create('Buyer')
     ->target('https://shop.example.com')
     ->load(Load::constant(virtualUsers: 500, duration: '5m'))
     ->scenarios([BuyerScenario::class])
-    ->cloud(env: ['SHOP_PASSWORD' => getenv('SHOP_PASSWORD') ?: '']);
+    ->cloud(env: ['SHOP_PASSWORD' => getenv('SHOP_PASSWORD')]);
 ```
 
 - **`run()`** needs `load:` unless `configure()` calls `load()`, and leaves the class's weight out. It also takes `http:`, such as `['followRedirects' => false]`, `tls:`, `onProgress:` and `printResult:`. A class that calls `runOnce()` (it runs once, before the load) or `teardown()` (once, after it) can't run alone. An error limit in `configure()` belongs to the scenario and doesn't replace the added `failed < 1`, so pass it in `thresholds:` ([When the result is Failed](#when-the-result-is-failed)).
@@ -255,7 +257,7 @@ $test->scenario('Browse')->thinkTime('1s-3s')->step('Home')->get('/')->header('X
 
 $run = $test->cloud(
     regions: ['us-east-1' => 70, 'eu-west-1' => 30],
-    env: ['TOKEN' => getenv('SHOP_TOKEN') ?: ''],
+    env: ['TOKEN' => getenv('SHOP_TOKEN')],
 )->dispatch();
 
 echo $run->dashboardUrl(), "\n"; // to watch the run while it goes on
