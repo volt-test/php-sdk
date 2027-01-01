@@ -321,7 +321,7 @@ A response time now includes the download of the answer. 1.x stopped the clock w
 
 - `header()` replaces an earlier header of the same name, also when upper and lower case differ. In 1.x, two spellings of one name could send either value.
 - `header('Host', 'shop.example.com')` is now sent; 1.x ignored it.
-- Checks and extractors read the first 1 MiB of a response, about one million bytes. For a larger one, use `$test->http(maxBodySize: '5MB')`.
+- When a response is larger than 1 MiB, about one million bytes, every check of its content fails and every extractor finds nothing, also for text at the start. 1.x read all of it. For such a page, use `$test->http(maxBodySize: '5MB')`.
 
 ### PHP warnings no longer stop the script
 
