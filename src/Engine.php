@@ -51,9 +51,9 @@ final class Engine
      *    downloads it first, checks its SHA-256 and prints nothing; when that fails, run() throws an
      *    EngineInstallException.
      *
-     * With an engine from VOLTTEST_BINARY or PATH that can't run 2.0 definitions, or is a 2.0 preview too
-     * old for this SDK, run() throws an UnsupportedByEngineException that names where it was found; the
-     * SDK never falls back to another engine.
+     * With an engine from VOLTTEST_BINARY or PATH that is too old for this SDK or gives no version
+     * report, run() throws an UnsupportedByEngineException that names where it was found; with one that
+     * doesn't answer in time, a ConfigException. The SDK never falls back to another engine.
      *
      * Example: $test->engine(Engine::locate())
      */

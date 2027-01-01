@@ -1733,7 +1733,7 @@
         },
         "auto_handle_cookies": {
           "type": "boolean",
-          "description": "Keep cookies between the steps of a run. On by default for\nschema_version 2.x, where false opts out; off by default in v1. An\nexplicit false is kept when the definition is written back."
+          "description": "Keep cookies from step to step. In schema_version 2.x they last one\niteration, or as long as the virtual user runs when a step of the\nscenario has once_per_vu; in v1 they always last that long. On by\ndefault for schema_version 2.x, where false opts out; off by default\nin v1. An explicit false is kept when the definition is written back."
         },
         "steps": {
           "items": {
@@ -1910,7 +1910,7 @@
         },
         "once_per_vu": {
           "type": "boolean",
-          "description": "Run the step only on a virtual user's first iteration of this\nscenario, and again on the next iteration while it fails or any of\nits extractors misses. The variables it extracts stay set for later\niterations, which skip the step. Not allowed in a run_once or\nteardown scenario."
+          "description": "Run the step only on a virtual user's first iteration of this\nscenario, and again on the next iteration while it fails or any of\nits extractors misses. Later iterations skip the step and keep the\nvariables it extracted and the scenario's cookies; other variables,\nsetup globals aside, start unset in each iteration. Not allowed in a\nrun_once or teardown scenario."
         },
         "discard_body": {
           "type": "boolean",
@@ -1944,7 +1944,7 @@
         },
         "clear_cookies": {
           "type": "boolean",
-          "description": "Drop the cookies the virtual user kept from earlier responses before\nthis step's request (default false). Not allowed when the scenario's\nauto_handle_cookies is false, where it has no effect."
+          "description": "Drop the scenario's cookies from earlier responses before this\nstep's request (default false). Each iteration already starts with\nnone, unless the scenario has a once_per_vu step. Not allowed when\nthe scenario's auto_handle_cookies is false, where it has no effect."
         },
         "skip_if": {
           "type": "string",

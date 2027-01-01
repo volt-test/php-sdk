@@ -20,7 +20,7 @@ class EngineProcessTest extends TestCase
 {
     private const VERSION_2_0 = '{"engine_version":"2.0.0","protocol_version":2,"supported_schema_versions":["1","2.0"]}';
 
-    private const VERSION_1_ONLY = '{"engine_version":"2.0.0-preview.1","protocol_version":2,"supported_schema_versions":["1"]}';
+    private const VERSION_1_ONLY = '{"engine_version":"1.9.0","protocol_version":2,"supported_schema_versions":["1"]}';
 
     /** @var list<string> */
     private array $tempPaths = [];
@@ -69,7 +69,7 @@ class EngineProcessTest extends TestCase
 
         $message = $this->versionCheckError($processManager);
 
-        $this->assertStringContainsString('2.0.0-preview.1', $message);
+        $this->assertStringContainsString('1.9.0', $message);
         $this->assertStringContainsString('supports schema versions 1', $message);
         $this->assertFalse($processManager->wasProcessStarted());
     }
@@ -175,8 +175,8 @@ class EngineProcessTest extends TestCase
             $test->run();
             $this->fail('run() started an engine that only supports schema version 1');
         } catch (ConfigException $e) {
-            $this->assertStringContainsString('(version 2.0.0-preview.1) supports schema versions 1, not 2.0', $e->getMessage());
-            $this->assertStringContainsString('SDK 2.x needs the 2.0 preview engine', $e->getMessage());
+            $this->assertStringContainsString('(version 1.9.0) supports schema versions 1, not 2.0', $e->getMessage());
+            $this->assertStringContainsString('SDK 2.x needs the final 2.0 engine or a newer one', $e->getMessage());
         }
         $this->assertSame(1, $processManager->engineVersionReads());
         $this->assertFalse($processManager->wasProcessStarted());
@@ -230,16 +230,15 @@ class EngineProcessTest extends TestCase
         $this->assertLessThan(5.0, microtime(true) - $started);
     }
 
-    public function testVersionCheckSeesThePreviewVariable(): void
+    public function testVersionCheckSeesVariablesSetWithPutenv(): void
     {
         $this->skipOnWindows();
-        $this->setEnv('VOLTTEST_SCHEMA_PREVIEW', 'bogus');
-        // Answers like the preview engine: 2.0 only with VOLTTEST_SCHEMA_PREVIEW=2.0.
+        $this->setEnv('VOLTTEST_TEST_SWITCH', 'on');
+        // Supports 2.0 only when it gets the variable.
         $script = $this->tempDir() . '/engine';
         file_put_contents($script, "#!/bin/sh\n"
             . "if [ \"\$1\" = '--version' ]; then\n"
-            . "  if [ \"\$VOLTTEST_SCHEMA_PREVIEW\" = '2.0' ]; then echo '" . self::VERSION_2_0 . "';"
-            . " else echo '{\"supported_schema_versions\":[\"1\"]}'; fi\n"
+            . "  if [ \"\$VOLTTEST_TEST_SWITCH\" = 'on' ]; then echo '" . self::VERSION_2_0 . "'; else echo '" . self::VERSION_1_ONLY . "'; fi\n"
             . "  exit 0\n"
             . "fi\n"
             . "cat > /dev/null\necho '{\"passed\":true,\"status\":\"completed\"}'\n");
@@ -251,7 +250,7 @@ class EngineProcessTest extends TestCase
 
     // --- the engine's environment ---
 
-    public function testEngineGetsThePreviewVariableAndTheInheritedEnvironment(): void
+    public function testEngineGetsTheInheritedEnvironment(): void
     {
         $this->setEnv('VOLTTEST_SCHEMA_PREVIEW', 'bogus');
         $this->setEnv('VOLTTEST_PASSTHRU', 'x');
@@ -261,7 +260,7 @@ class EngineProcessTest extends TestCase
         $processManager->execute([]);
 
         $env = $processManager->reportedEnv();
-        $this->assertSame('2.0', $env['VOLTTEST_SCHEMA_PREVIEW']);
+        $this->assertSame('bogus', $env['VOLTTEST_SCHEMA_PREVIEW'], 'The SDK set the preview switch');
         $this->assertSame('x', $env['VOLTTEST_PASSTHRU']);
         $this->assertSame(getenv('PATH'), $env['PATH']);
     }
@@ -284,17 +283,6 @@ class EngineProcessTest extends TestCase
             $expected['VOLT_TEST_ENV_Y'] = false;
         }
         $this->assertSame($expected, $processManager->reportedEnv());
-    }
-
-    public function testRunLeavesThisProcessEnvironmentAlone(): void
-    {
-        $this->setEnv('VOLTTEST_SCHEMA_PREVIEW', 'bogus');
-        (new TestableProcessManager())->execute([]);
-        $this->assertSame('bogus', getenv('VOLTTEST_SCHEMA_PREVIEW', true));
-
-        putenv('VOLTTEST_SCHEMA_PREVIEW');
-        (new TestableProcessManager())->execute([]);
-        $this->assertFalse(getenv('VOLTTEST_SCHEMA_PREVIEW', true));
     }
 
     // --- a definition the engine refuses ---
@@ -365,8 +353,8 @@ class EngineProcessTest extends TestCase
             $processManager->execute([]);
         } catch (ConfigException $e) {
             $message = $e->getMessage();
-            $this->assertStringContainsString('SDK 2.x needs the 2.0 preview engine', $message);
-            $this->assertStringContainsString('If Engine::at() names this one, point it at a 2.0 preview binary', $message);
+            $this->assertStringContainsString('SDK 2.x needs the final 2.0 engine or a newer one', $message);
+            $this->assertStringContainsString('If Engine::at() names this one, point it at one that works', $message);
             $this->assertStringContainsString('Otherwise the SDK installed it: delete the file and run your script again.', $message);
 
             return $message;

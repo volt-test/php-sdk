@@ -23,12 +23,6 @@ class ProcessManager
 {
     private const SCHEMA_VERSION = '2.0';
 
-    // The first 2.0 preview that starts every iteration as a new visitor. An older one takes the
-    // same tests, but keeps cookies and extracted values between iterations.
-    private const OLDEST_PREVIEW = 3;
-
-    private const PREVIEW_ENV = 'VOLTTEST_SCHEMA_PREVIEW';
-
     // The engine's exit codes: the run did not pass, an error, a signal stopped it.
     private const EXIT_NOT_PASSED = 1;
 
@@ -128,8 +122,8 @@ class ProcessManager
      *
      * @throws ConfigException when the definition can't be encoded, or the engine is missing,
      *                         can't be started or doesn't report its version in time
-     * @throws UnsupportedByEngineException when the engine can't run 2.0 definitions, or is a 2.0
-     *                                      preview too old for this SDK
+     * @throws UnsupportedByEngineException when the engine is too old for this SDK or gives no version
+     *                                      report
      * @throws EngineException when the engine could not run the test or wrote no complete result
      * @throws RunStoppedException when a signal stopped the run (exit code 130), PHP got a stop
      *                             signal during it, or the engine had to be killed
@@ -235,10 +229,10 @@ class ProcessManager
     }
 
     /**
-     * Checks once per instance that the engine can run 2.0 definitions, and that it has the cloud modes.
+     * Checks once per instance that the engine works with this SDK, and that it has the cloud modes.
      *
-     * @throws UnsupportedByEngineException when it can't run 2.0 definitions or cloud tests, or is a
-     *                                      2.0 preview too old for this SDK
+     * @throws UnsupportedByEngineException when it is too old for this SDK, gives no version report or
+     *                                      can't run cloud tests
      * @throws ConfigException when it is missing, can't be started or doesn't report its version in time
      *
      * @internal
@@ -542,20 +536,18 @@ class ProcessManager
     }
 
     /**
-     * The engine's environment: this process's, read now so variables set with putenv() count,
-     * plus the 2.0 preview switch. Passed in full because Symfony's default drops variables that
-     * were set after PHP started.
+     * The engine's environment: this process's, read now so variables set with putenv() count.
+     * Passed in full because Symfony's default drops variables that were set after PHP started.
      *
      * @return array<string, string>
      */
     private static function environment(): array
     {
-        return [self::PREVIEW_ENV => self::SCHEMA_VERSION] + getenv();
+        return getenv();
     }
 
     /**
-     * Runs `<binary> --version --json` with the preview variable set, waiting at most
-     * $engineVersionTimeout.
+     * Runs `<binary> --version --json`, waiting at most $engineVersionTimeout.
      *
      * @return array{0: int, 1: string} the exit code, and stdout (stderr when stdout is blank)
      *
@@ -613,8 +605,8 @@ class ProcessManager
     }
 
     /**
-     * @throws UnsupportedByEngineException when the engine can't run 2.0 definitions, or is a 2.0
-     *                                      preview too old for this SDK
+     * @throws UnsupportedByEngineException when the engine is too old for this SDK or gives no version
+     *                                      report
      * @throws ConfigException when it is missing, can't be started or doesn't report its version in time
      */
     private function checkEngineVersion(): void
@@ -647,6 +639,15 @@ class ProcessManager
         $protocol = $report->protocol_version ?? null;
         $this->protocolVersion = is_int($protocol) ? $protocol : null;
 
+        // A 2.0 preview can say that it runs 2.0 definitions, but its results differ from the release's.
+        if (is_string($version) && preg_match('/\A2\.0\.0-preview\./', $version) === 1) {
+            throw new UnsupportedByEngineException(self::withOldestVersion($this->engineVersionMessage(sprintf(
+                'The engine at %s (version %s) is a 2.0 preview, which is too old for this SDK.',
+                $this->binaryPath,
+                $this->engineVersion
+            ))));
+        }
+
         $supported = $report->supported_schema_versions ?? null;
         if (! is_array($supported) || ! in_array(self::SCHEMA_VERSION, $supported, true)) {
             throw new UnsupportedByEngineException(self::withOldestVersion($this->engineVersionMessage(sprintf(
@@ -658,42 +659,19 @@ class ProcessManager
             ))));
         }
 
-        if (is_string($version)
-            && preg_match('/\A2\.0\.0-preview\.([0-9]+)\z/', $version, $preview) === 1
-            && (int) $preview[1] < self::OLDEST_PREVIEW) {
-            throw new UnsupportedByEngineException(self::withOldestVersion($this->oldPreviewMessage()));
-        }
-
         $this->engineChecked = true;
-    }
-
-    private function oldPreviewMessage(): string
-    {
-        return sprintf(
-            'The engine at %s (version %s) is too old for this SDK: it keeps cookies and extracted values from one '
-            . 'iteration to the next, and 2.0 tests start every iteration as a new visitor.',
-            $this->binaryPath,
-            $this->engineVersion
-        ) . match ($this->foundIn) {
-            'VOLTTEST_BINARY' => ' It is the binary VOLTTEST_BINARY names: point VOLTTEST_BINARY or Engine::at() at a '
-                . 'newer engine, or unset VOLTTEST_BINARY.',
-            'PATH' => ' It was found on PATH: replace or remove it there, or point VOLTTEST_BINARY or Engine::at() at a '
-                . 'newer engine.',
-            null => ' If Engine::at() names this one, point it at a newer engine or leave engine() out, so the SDK '
-                . 'finds or installs one. Otherwise the SDK installed it: delete the file and run your script again.',
-        };
     }
 
     private function engineVersionMessage(string $problem): string
     {
         return $problem . match ($this->foundIn) {
-            'VOLTTEST_BINARY' => ' It is the binary VOLTTEST_BINARY names. SDK 2.x needs the 2.0 preview engine: point '
-                . 'VOLTTEST_BINARY or Engine::at() at a 2.0 preview binary, or unset VOLTTEST_BINARY.',
-            'PATH' => ' It was found on PATH. SDK 2.x needs the 2.0 preview engine: upgrade or remove the engine on '
-                . 'PATH, or point VOLTTEST_BINARY or Engine::at() at a 2.0 preview binary.',
-            null => ' SDK 2.x needs the 2.0 preview engine. If Engine::at() names this one, point it at a 2.0 '
-                . 'preview binary or leave engine() out, so the SDK finds or installs one. Otherwise the SDK '
-                . 'installed it: delete the file and run your script again.',
+            'VOLTTEST_BINARY' => ' It is the binary VOLTTEST_BINARY names. SDK 2.x needs the final 2.0 engine or a '
+                . 'newer one: point VOLTTEST_BINARY or Engine::at() at one, or unset VOLTTEST_BINARY.',
+            'PATH' => ' It was found on PATH. SDK 2.x needs the final 2.0 engine or a newer one: upgrade or remove '
+                . 'the engine on PATH, or point VOLTTEST_BINARY or Engine::at() at one that works.',
+            null => ' SDK 2.x needs the final 2.0 engine or a newer one. If Engine::at() names this one, point '
+                . 'it at one that works or leave engine() out, so the SDK finds or installs one. Otherwise '
+                . 'the SDK installed it: delete the file and run your script again.',
         };
     }
 

@@ -80,9 +80,8 @@ final class CloudRun
      * @throws CloudException when the cloud refuses the request or fails
      * @throws ConfigException when the engine is missing, can't be started or doesn't report its
      *                         version in time
-     * @throws UnsupportedByEngineException when the engine can't run 2.0 definitions or cloud tests,
-     *                                      or is a 2.0 preview too old for this SDK; the run is not
-     *                                      stopped
+     * @throws UnsupportedByEngineException when the engine is too old for this SDK, gives no version
+     *                                      report or can't run cloud tests; the run is not stopped
      * @throws RunStoppedException when a signal ended the engine first; the run is not stopped
      * @throws EngineException when the engine wrote no status
      */
@@ -125,9 +124,8 @@ final class CloudRun
      * @throws CloudException when the cloud refuses a request or fails; the run is not stopped
      * @throws ConfigException when the timeout is not valid, or the engine is missing, can't be
      *                         started or doesn't report its version in time
-     * @throws UnsupportedByEngineException when the engine can't run 2.0 definitions or cloud tests,
-     *                                      or is a 2.0 preview too old for this SDK; the run is not
-     *                                      stopped
+     * @throws UnsupportedByEngineException when the engine is too old for this SDK, gives no version
+     *                                      report or can't run cloud tests; the run is not stopped
      * @throws EngineException when the engine ended without a complete result
      */
     public function wait(Duration|string|int $timeout = '30m', bool $printResult = true): self

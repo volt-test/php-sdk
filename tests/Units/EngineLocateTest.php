@@ -26,22 +26,22 @@ class EngineLocateTest extends TestCase
 {
     use EngineLookupEnvironment;
 
-    private const VERSION = 'v2.0.0-preview.3';
+    private const VERSION = 'v2.0.0';
 
     private const ENGINE_20 = '{"engine_version":"2.0.0","protocol_version":2,"supported_schema_versions":["1","2.0"]}';
 
     private const ENGINE_1 = '{"engine_version":"1.2.0","supported_schema_versions":["1"]}';
 
-    /** Says it supports 2.0, but keeps cookies and extracted values between iterations. */
-    private const ENGINE_OLD_PREVIEW = '{"engine_version":"2.0.0-preview.2","protocol_version":3,"supported_schema_versions":["1","2.0"]}';
+    /** Says it supports 2.0, as a preview does when VOLTTEST_SCHEMA_PREVIEW is set. */
+    private const ENGINE_PREVIEW = '{"engine_version":"2.0.0-preview.3","protocol_version":3,"supported_schema_versions":["1","2.0"]}';
 
     private const OLDEST = ' The oldest engine version that works is ' . self::VERSION . '.';
 
-    private const PATH_FIX = ' It was found on PATH. SDK 2.x needs the 2.0 preview engine: upgrade or remove the engine on '
-        . 'PATH, or point VOLTTEST_BINARY or Engine::at() at a 2.0 preview binary.' . self::OLDEST;
+    private const PATH_FIX = ' It was found on PATH. SDK 2.x needs the final 2.0 engine or a newer one: upgrade or '
+        . 'remove the engine on PATH, or point VOLTTEST_BINARY or Engine::at() at one that works.' . self::OLDEST;
 
-    private const ENV_FIX = ' It is the binary VOLTTEST_BINARY names. SDK 2.x needs the 2.0 preview engine: point '
-        . 'VOLTTEST_BINARY or Engine::at() at a 2.0 preview binary, or unset VOLTTEST_BINARY.' . self::OLDEST;
+    private const ENV_FIX = ' It is the binary VOLTTEST_BINARY names. SDK 2.x needs the final 2.0 engine or a newer '
+        . 'one: point VOLTTEST_BINARY or Engine::at() at one, or unset VOLTTEST_BINARY.' . self::OLDEST;
 
     private string $tempRoot;
 
@@ -322,7 +322,7 @@ class EngineLocateTest extends TestCase
      */
     public static function replacedEngines(): array
     {
-        return ['1.x' => ['v1.2.0', self::ENGINE_1], 'an older 2.0 preview' => ['v2.0.0-preview.2', self::ENGINE_OLD_PREVIEW]];
+        return ['1.x' => ['v1.2.0', self::ENGINE_1], 'a 2.0 preview' => ['v2.0.0-preview.3', self::ENGINE_PREVIEW]];
     }
 
     #[Group('engine-smoke')]
@@ -467,21 +467,22 @@ class EngineLocateTest extends TestCase
     /**
      * @return array<string, array{string, string}>
      */
-    public static function placesOfAnOldPreview(): array
+    public static function placesOfAPreview(): array
     {
         return [
-            'PATH' => ['PATH', ' It was found on PATH: replace or remove it there'],
-            'VOLTTEST_BINARY' => ['VOLTTEST_BINARY', ' It is the binary VOLTTEST_BINARY names: point'],
-            'Engine::at()' => ['Engine::at()', ' If Engine::at() names this one, point it at a newer engine'],
+            'PATH' => ['PATH', self::PATH_FIX],
+            'VOLTTEST_BINARY' => ['VOLTTEST_BINARY', self::ENV_FIX],
+            'Engine::at()' => ['Engine::at()', ' SDK 2.x needs the final 2.0 engine or a newer one. If Engine::at() names this one, point it at one that works or '
+                . 'leave engine() out, so the SDK finds or installs one. Otherwise the SDK installed it: delete the file and run your script again.' . self::OLDEST],
         ];
     }
 
-    #[DataProvider('placesOfAnOldPreview')]
-    public function testRunAndDispatchRefuseAnOlderPreviewBeforeTheRun(string $place, string $fix): void
+    #[DataProvider('placesOfAPreview')]
+    public function testRunAndDispatchRefuseAPreviewBeforeTheRun(string $place, string $fix): void
     {
         $this->skipOnWindows('The fake engine is a POSIX sh script');
         $marker = $this->tempRoot . '/ran';
-        $path = $this->fakeEngine($this->dir('found'), versionReport: self::ENGINE_OLD_PREVIEW, runMarker: $marker);
+        $path = $this->fakeEngine($this->dir('found'), versionReport: self::ENGINE_PREVIEW, runMarker: $marker);
         $this->installComposerEngine();
         $engine = Engine::locate();
         match ($place) {
@@ -494,11 +495,9 @@ class EngineLocateTest extends TestCase
         foreach ([$test->run(...), $test->cloud('vt_' . str_repeat('a', 32))->dispatch(...)] as $call) {
             try {
                 $call();
-                $this->fail('An older 2.0 preview was started');
+                $this->fail('A 2.0 preview was started');
             } catch (UnsupportedByEngineException $e) {
-                $this->assertStringStartsWith("The engine at {$path} (version 2.0.0-preview.2) is too old for this SDK", $e->getMessage());
-                $this->assertStringContainsString($fix, $e->getMessage());
-                $this->assertStringEndsWith(self::OLDEST, $e->getMessage());
+                $this->assertSame("The engine at {$path} (version 2.0.0-preview.3) is a 2.0 preview, which is too old for this SDK." . $fix, $e->getMessage());
             }
         }
         $this->assertFileDoesNotExist($marker);
