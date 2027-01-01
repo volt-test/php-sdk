@@ -653,7 +653,7 @@ class EngineSmokeTest extends TestCase
         $this->assertSame(0, $process->getExitCode());
     }
 
-    public function testRunWithoutEngineInstallsTheEngineFirstAndPrintsOnlyTheResult(): void
+    public function testRunWithoutEngineSaysThatItDownloadsTheEngineFirst(): void
     {
         $root = sys_get_temp_dir() . '/volt-test-locate-run-' . bin2hex(random_bytes(6));
         mkdir($root . '/vendor', 0755, true);
@@ -679,7 +679,7 @@ class EngineSmokeTest extends TestCase
 
             $process->run();
 
-            $this->assertSame('', $process->getErrorOutput());
+            $this->assertMatchesRegularExpression('~\ADownloading the VoltTest engine v[\w.-]+ for [a-z]+-[a-z0-9]+\n\z~', $process->getErrorOutput());
             $this->assertMatchesRegularExpression('~\A' . self::printed('Located: Passed') . '\z~', $process->getOutput());
             $this->assertSame(0, $process->getExitCode());
             $this->assertSame(1, count(file($root . '/downloads.log') ?: []), 'run() did not download the engine exactly once');

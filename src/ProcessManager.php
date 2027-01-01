@@ -11,6 +11,7 @@ use VoltTest\Exceptions\ConfigException;
 use VoltTest\Exceptions\EngineException;
 use VoltTest\Exceptions\RunStoppedException;
 use VoltTest\Exceptions\UnsupportedByEngineException;
+use VoltTest\Result\LiveLine;
 use VoltTest\Result\Progress;
 use VoltTest\Result\Result;
 
@@ -119,6 +120,7 @@ class ProcessManager
      * @param array<string, list<string>> $classes The scenario names of each class, for Result::scenario().
      * @param array<string, string> $env Variables for this run that win over PHP's own of the same name.
      * @param (\Closure(Result): void)|null $onResult Called once with the result, as handOver() does.
+     * @param LiveLine|null $live Shows that the test runs, and is cleared before $onResult is called.
      *
      * @throws ConfigException when the definition can't be encoded, or the engine is missing,
      *                         can't be started or doesn't report its version in time
@@ -139,6 +141,7 @@ class ProcessManager
         #[\SensitiveParameter]
         array $env = [],
         ?\Closure $onResult = null,
+        ?LiveLine $live = null,
     ): Result {
         // Encoded first, so a definition that can't be written never starts a process.
         $input = self::encodeDefinition($config);
@@ -162,7 +165,7 @@ class ProcessManager
                 throw new ConfigException(sprintf('Could not start the engine at %s: %s', $this->binaryPath, $e->getMessage()));
             }
 
-            $stream = new ProgressStream(debug: ($config['http_debug'] ?? false) === true);
+            $stream = new ProgressStream(debug: ($config['http_debug'] ?? false) === true, live: $live);
             // Seconds on the monotonic clock: when the started event was read, when we sent SIGTERM.
             $startedAt = null;
             $forwardAt = null;
@@ -179,6 +182,7 @@ class ProcessManager
                         $this->stopEngine($process, $stream, $signalAt, $startedAt, $forwardAt);
                     }
                     $this->dispatchProgress($stream, $onProgress);
+                    $live?->tick($signalAt !== null);
                     if (! $read) {
                         usleep($stream->hasReadAny() ? self::IDLE_SLEEP : self::IDLE_SLEEP_BEFORE_OUTPUT);
                     }
@@ -192,6 +196,7 @@ class ProcessManager
                     $process->stop(0);
                 }
                 ShutdownStop::disarm($process);
+                $live?->clear();
             }
 
             $signalled = $signalAt !== null;

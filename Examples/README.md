@@ -33,7 +33,7 @@ Run the test in a second terminal, in the same folder. For `first-test`:
 php first-test.php
 ```
 
-The test runs for 10 seconds and prints nothing until it ends. The first run takes longer: it also downloads the engine, the program that sends the requests, so it needs internet access.
+The test runs for 10 seconds. One line says how it is going, and when the test ends, the result takes its place. The first run takes longer: it also downloads the engine, the program that sends the requests, so it needs internet access.
 
 To test your own app instead, put its address in `target()`. Only test a site you own or have permission to test.
 

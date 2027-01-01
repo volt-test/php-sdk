@@ -7,6 +7,7 @@ use PHPUnit\Framework\Attributes\Group;
 use PHPUnit\Framework\TestCase;
 use Symfony\Component\Process\Process;
 use Tests\Support\EngineLookupEnvironment;
+use Tests\Support\LocalServer;
 use VoltTest\Engine;
 use VoltTest\Exceptions\EngineInstallException;
 use VoltTest\Exceptions\VoltTestException;
@@ -219,6 +220,46 @@ class PlatformTest extends TestCase
         } catch (EngineInstallException $e) {
             $this->assertStringStartsWith('Could not download the engine from file:///nonexistent/volt-test: ', $e->getMessage());
         }
+    }
+
+    public function testCurlDownloadSaysHowFarItIs(): void
+    {
+        $server = new LocalServer();
+        $server->start();
+        /** @var list<array{int, int}> $calls */
+        $calls = [];
+
+        try {
+            (new \ReflectionMethod(Platform::class, 'curlDownload'))->invoke(
+                null,
+                $server->url() . '/bytes/3000000',
+                $this->tempRoot . '/download',
+                static function (int $done, int $total) use (&$calls): void {
+                    $calls[] = [$done, $total];
+                }
+            );
+        } finally {
+            $server->stop();
+        }
+
+        $this->assertSame(3_000_000, filesize($this->tempRoot . '/download'));
+        $this->assertDownloadProgress($calls, 3_000_000);
+    }
+
+    public function testOnlyADownloadIsReported(): void
+    {
+        $this->serveRealEngine();
+        /** @var list<array<mixed>> $reported */
+        $reported = [];
+        $onDownload = static function (string $version, string $platform, int $done, int $total) use (&$reported): void {
+            $reported[] = [$version, $platform, $done, $total];
+        };
+
+        Engine::locate()->resolve($onDownload);
+        $this->assertSame([[self::VERSION, self::hostPlatform(), 0, 0]], $reported);
+
+        Engine::locate()->resolve($onDownload);
+        $this->assertCount(1, $reported, 'The engine was there');
     }
 
     public function testRenameFailureIsAnInstallException(): void
@@ -471,9 +512,14 @@ class PlatformTest extends TestCase
     public function testDownloadsTheRealAssetFromGitHub(): void
     {
         $this->expectOutputString('');
+        /** @var list<array{int, int}> $calls */
+        $calls = [];
 
-        $path = Platform::ensureInstalled();
+        $path = Platform::install(onDownload: static function (string $version, string $platform, int $done, int $total) use (&$calls): void {
+            $calls[] = [$done, $total];
+        });
 
+        $this->assertDownloadProgress($calls, (int) filesize($path));
         $this->assertSame(self::hostPin(), hash_file('sha256', $path));
         $this->assertSame(self::VERSION, file_get_contents($this->binDir . '/.volt-test-version'));
         if (PHP_OS_FAMILY !== 'Windows') {
@@ -494,6 +540,19 @@ class PlatformTest extends TestCase
     }
 
     // --- helpers ---
+
+    /**
+     * @param list<array{int, int}> $calls the bytes so far and in all
+     */
+    private function assertDownloadProgress(array $calls, int $size): void
+    {
+        $this->assertNotSame([], $calls);
+        $this->assertSame([$size, $size], $calls[count($calls) - 1]);
+        $done = array_column($calls, 0);
+        $sorted = $done;
+        sort($sorted);
+        $this->assertSame($sorted, $done);
+    }
 
     private function installer(string $mode, string $barrier = '', int $workers = 0): Process
     {

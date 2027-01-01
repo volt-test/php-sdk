@@ -1,0 +1,7 @@
+0.02 {"event":"log","time":"2027-01-01T20:38:01.644949Z","message":"run 7f3c2a9e-4b1d-4e8a-9c2f-1a2b3c4d5e6f is provisioning"}
+6.02 {"event":"log","time":"2027-01-01T20:38:07.648872Z","message":"run 7f3c2a9e-4b1d-4e8a-9c2f-1a2b3c4d5e6f is starting"}
+9.02 {"event":"log","time":"2027-01-01T20:38:10.650971Z","message":"run 7f3c2a9e-4b1d-4e8a-9c2f-1a2b3c4d5e6f is running"}
+10.01 {"event":"aborting","time":"2027-01-01T20:38:11.637897Z","reason":"signal","grace_ms":35000}
+10.01 {"event":"log","time":"2027-01-01T20:38:11.638085Z","message":"Stopping cloud run 7f3c2a9e-4b1d-4e8a-9c2f-1a2b3c4d5e6f; waiting up to 35s for its results"}
+10.01 {"event":"log","time":"2027-01-01T20:38:11.640981Z","message":"run 7f3c2a9e-4b1d-4e8a-9c2f-1a2b3c4d5e6f is stopped"}
+10.01 {"event":"completed","time":"2027-01-01T20:38:11.642459Z","status":"stopped","total_requests":100}

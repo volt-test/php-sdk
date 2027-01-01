@@ -81,12 +81,22 @@ Redirects are followed. When a page sends visitors to a login page that answers 
 
 ### What run() prints
 
-- **To turn it off**, use `$test->run(printResult: false)`. Do that in:
+While the test runs, one line says how it is going:
+
+```
+First test: 7s of 10s, 5 users, 5 requests per second, 0 failed
+```
+
+- **The line** goes to stderr and is gone before the result is printed, so `php load-test.php > result.txt` saves only the result. In a CI log or a file, a test of 30 seconds or more gets one such line a minute instead. The first run also says that it downloads the engine.
+- **Only the result, without the line:** `$test->run(onProgress: fn () => null)`. A function of your own there takes the place of the line.
+- **To turn it all off**, use `$test->run(printResult: false)`. Do that in:
   - a script whose output another program reads, such as JSON
-  - a cron job, because cron mails what is printed
+  - a cron job, because cron mails what is printed, the line on stderr too
+  - a tool that treats any text on stderr as a failure, such as a CI step with "fail on stderr"
   - a worker that runs for a long time and writes its own messages
+  - a request in Octane with Swoole or RoadRunner, which PHP runs as a command line script
 - **The text is for people**, and its words can change in any version. In code, read `$result`: `summary` has the numbers, `failures()` and `errors` say what went wrong, and `toJson()` gives all of it.
-- **Nothing is printed** in a web request, or when `run()` throws because the engine could not run the test.
+- **Nothing is printed** in a web request under PHP-FPM, Apache or FrankenPHP. In a PHPUnit or Pest test there is no line. When `run()` throws because the engine could not run the test, there is no result to print.
 - **Secrets:** an address is printed without its user name and password, and without what follows `?` or `#`. The message of an exception shows it the same way. When it isn't clear where a password ends, only `https://...` is printed. In a user name or password, write `/`, `?` and `#` as `%2F`, `%3F` and `%23`: an address with a raw one doesn't work anyway. Two things can still show: a secret in the path, such as `/reset/abc123`, and the value that a check without a `name:` expects. So write a secret as `${env.NAME}` and pass its value with `run(env: ['NAME' => ...])`: then `${env.NAME}` is printed and not its value, except the host of an address, which some connection errors name. A secret never belongs in the host.
 - **Per second** is the number of all requests divided by the whole time of the test. A limit such as `rps > 100` counts only the requests of the load that finish within its duration, and divides them by that duration. When the app is slow, the two numbers can be far apart. For a load without a duration, both use the whole time.
 
@@ -277,7 +287,7 @@ Checkout: Passed
 
 - **API key:** set `VOLTTEST_API_KEY`, or pass `apiKey:`. Create a key at <https://volt-test.com/settings?tab=api_keys>.
 - **`dispatch()`** returns as soon as the run has started. `$run->status()` asks for its status now, and `$run->wait()` waits for its end, 30 minutes unless you pass another timeout.
-- **The printed result** is the same text `run()` prints, and [What run() prints](#what-run-prints) applies to it too. `$run->wait(printResult: false)` turns it off. `dispatch()`, `status()` and `result()` print nothing, and neither does a `wait()` that throws, unless Ctrl-C stopped it and there are results. When the cloud has no numbers for a run, the text says so.
+- **The printed result** is the same text `run()` prints, and [What run() prints](#what-run-prints) applies to it too. While `wait()` waits, its line says whether servers are starting or the run is going, without users or requests. `$run->wait(printResult: false)` turns both off; `wait()` has no `onProgress`, so it can't turn off only the line. `dispatch()`, `status()` and `result()` print nothing, and a `wait()` that throws prints no result, unless Ctrl-C stopped it and there are results. When the cloud has no numbers for a run, the text says so.
 - **`regions:`** is a list of region codes, which share the users evenly, or a map of region code to percent that adds up to 100, such as `regions: ['us-east-1' => 70, 'eu-west-1' => 30]`. Your plan says how many regions a test can have, and how many users each region needs at least. Without `regions:`, the run uses the default region.
 - **`env:`** holds the values of `${env.NAME}` in the test. They are sent with the run and not stored with the test. A local run takes them too: `$test->run(env: [...])`.
 - **The result** is the same `Result` a local run returns. Its verdict covers all load nodes together. `p75` and `p999` can be null for a run on several nodes.

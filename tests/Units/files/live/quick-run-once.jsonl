@@ -1,0 +1,9 @@
+0.01 {"event":"log","time":"2027-01-01T20:23:55.973563Z","message":"Running run_once scenario \"Seed\""}
+0.01 {"event":"started","time":"2027-01-01T20:23:55.973545Z","protocol_version":3,"engine_version":"2.0.0-beta.1","schema_version":"2.0","name":"Checkout","window_ms":1000,"load":{"mode":"constant","virtual_users":2,"duration_ms":2000,"ramp_up_ms":0,"stages":[],"stop_grace_ms":30000}}
+0.01 {"event":"log","time":"2027-01-01T20:23:55.974198Z","message":"run_once scenarios done; starting the load"}
+2.01 {"event":"log","time":"2027-01-01T20:23:57.974861Z","message":"Load duration reached: 2 virtual users finishing their iterations, for up to 30s (stop_grace)"}
+2.01 {"event":"window","time":"2027-01-01T20:23:56Z","window_start":"2027-01-01T20:23:55.97302Z","window_end":"2027-01-01T20:23:56Z","phase":"load","active_virtual_users":0,"total_requests":1,"failed_requests":0,"requests_per_second":37.064492216456635,"error_rate":0}
+2.06 {"event":"window","time":"2027-01-01T20:23:57Z","window_start":"2027-01-01T20:23:56Z","window_end":"2027-01-01T20:23:57Z","phase":"load","active_virtual_users":2,"total_requests":10,"failed_requests":0,"requests_per_second":10,"error_rate":0}
+2.06 {"event":"window","time":"2027-01-01T20:23:58Z","window_start":"2027-01-01T20:23:57Z","window_end":"2027-01-01T20:23:58Z","phase":"load","active_virtual_users":2,"total_requests":13,"failed_requests":0,"requests_per_second":13,"error_rate":0}
+2.06 {"event":"window","time":"2027-01-01T20:23:58.021013Z","window_start":"2027-01-01T20:23:58Z","window_end":"2027-01-01T20:23:58.021013Z","phase":"grace","active_virtual_users":0,"total_requests":2,"failed_requests":0,"requests_per_second":95.1791747965545,"error_rate":0}
+2.06 {"event":"completed","time":"2027-01-01T20:23:58.021299Z","status":"completed","total_requests":26,"late_requests":0,"drained":true}

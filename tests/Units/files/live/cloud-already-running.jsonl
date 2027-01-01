@@ -1,0 +1,3 @@
+0.01 {"event":"log","time":"2027-01-01T20:38:01.644665Z","message":"run 7f3c2a9e-4b1d-4e8a-9c2f-1a2b3c4d5e6f is running"}
+6.02 {"event":"log","time":"2027-01-01T20:38:07.64889Z","message":"run 7f3c2a9e-4b1d-4e8a-9c2f-1a2b3c4d5e6f is completed"}
+6.02 {"event":"completed","time":"2027-01-01T20:38:07.655179Z","status":"completed","total_requests":100}
