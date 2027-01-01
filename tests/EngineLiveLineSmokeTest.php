@@ -34,10 +34,10 @@ class EngineLiveLineSmokeTest extends TestCase
     {
         $slow = $this->serve('server.php') . '/slow?ms=';
         $test = VoltTest::create('Smoke')->load(Load::constant(virtualUsers: 1, duration: '4s', stopGrace: '20s'));
-        $test->scenario('Seed')->runOnce()->step('Seed')->get($slow . '1400');
+        $test->scenario('Seed')->runOnce()->step('Seed')->get($slow . '1600');
         // Two requests of the load, and the second one ends after it.
         $test->scenario('Buyer')->step('Page')->get($slow . '2800');
-        $test->scenario('Clean up')->teardown()->step('Clean up')->get($slow . '1400');
+        $test->scenario('Clean up')->teardown()->step('Clean up')->get($slow . '1600');
 
         $this->assertInOrder([
             '~^starting$~',

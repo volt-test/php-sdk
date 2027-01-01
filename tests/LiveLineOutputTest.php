@@ -34,7 +34,7 @@ class LiveLineOutputTest extends TestCase
 
     public function testALongTestSaysOnStderrThatItRuns(): void
     {
-        $process = $this->runScript('LiveRun::test(60, [["sleep_ms" => 300]])->run();');
+        $process = $this->runScript('LiveRun::test(60, [["sleep_ms" => 600]])->run();');
 
         $this->assertSame(self::LINE, $process->getErrorOutput());
         $this->assertSame(self::text(), $process->getOutput());
@@ -46,10 +46,10 @@ class LiveLineOutputTest extends TestCase
     public static function silent(): array
     {
         return [
-            'a short test' => ['LiveRun::test(29, [["sleep_ms" => 300]])->run();', true],
-            'printResult: false' => ['LiveRun::test(60, [["sleep_ms" => 300]])->run(printResult: false);', false],
-            'onProgress' => ['LiveRun::test(60, [["sleep_ms" => 300]])->run(fn () => null);', true],
-            'the flag of this suite' => ['VoltTest\Result\ResultPrinter::$muted = true; LiveRun::test(60, [["sleep_ms" => 300]])->run();', false],
+            'a short test' => ['LiveRun::test(29, [["sleep_ms" => 600]])->run();', true],
+            'printResult: false' => ['LiveRun::test(60, [["sleep_ms" => 600]])->run(printResult: false);', false],
+            'onProgress' => ['LiveRun::test(60, [["sleep_ms" => 600]])->run(fn () => null);', true],
+            'the flag of this suite' => ['VoltTest\Result\ResultPrinter::$muted = true; LiveRun::test(60, [["sleep_ms" => 600]])->run();', false],
         ];
     }
 
@@ -87,13 +87,13 @@ class LiveLineOutputTest extends TestCase
             {
                 public function testHere(): void
                 {
-                    $this->assertTrue(LiveRun::test(60, [['sleep_ms' => 300]])->run()->passed());
+                    $this->assertTrue(LiveRun::test(60, [['sleep_ms' => 600]])->run()->passed());
                 }
 
                 #[RunInSeparateProcess]
                 public function testInAProcessOfItsOwn(): void
                 {
-                    $this->assertTrue(LiveRun::test(60, [['sleep_ms' => 300]])->run()->passed());
+                    $this->assertTrue(LiveRun::test(60, [['sleep_ms' => 600]])->run()->passed());
                 }
             }
             PHP);
@@ -114,7 +114,7 @@ class LiveLineOutputTest extends TestCase
 
     public function testARunThatFailsLeavesItsExceptionAsItWas(): void
     {
-        $code = 'try { LiveRun::test(60, [["sleep_ms" => 300], ["stderr" => "Error: no\n"]], 2)->run(); } catch (VoltTest\Exceptions\EngineException $e) { echo $e->getMessage(); }';
+        $code = 'try { LiveRun::test(60, [["sleep_ms" => 600], ["stderr" => "Error: no\n"]], 2)->run(); } catch (VoltTest\Exceptions\EngineException $e) { echo $e->getMessage(); }';
         $process = $this->runScript($code);
 
         $this->assertSame(self::LINE, $process->getErrorOutput());
@@ -123,7 +123,7 @@ class LiveLineOutputTest extends TestCase
 
     // --- a cloud run ---
 
-    private const CLOUD_STEPS = '[["stderr" => LiveRun::log("run 7f3c2a9e is provisioning")], ["sleep_ms" => 400]]';
+    private const CLOUD_STEPS = '[["stderr" => LiveRun::log("run 7f3c2a9e is provisioning")], ["sleep_ms" => 600]]';
 
     public function testTheWaitForACloudRunSaysOnStderrWhereItIs(): void
     {
@@ -183,7 +183,7 @@ class LiveLineOutputTest extends TestCase
         $script = $this->script(<<<'PHP'
             set_error_handler(static fn (int $level, string $message): never => throw new ErrorException($message));
             fgets(STDIN);
-            $passed = LiveRun::test(60, [['sleep_ms' => 300]])->run()->passed();
+            $passed = LiveRun::test(60, [['sleep_ms' => 600]])->run()->passed();
             file_put_contents($report, json_encode($passed));
             PHP);
         $process = proc_open([PHP_BINARY, $script], [['pipe', 'r'], ['file', $this->dir . '/stdout', 'w'], ['pipe', 'w']], $pipes);
@@ -204,7 +204,7 @@ class LiveLineOutputTest extends TestCase
         }
         // A file opened now can get the number that stderr had.
         $process = $this->runScript(
-            '$file = fopen($dir . "/other", "w"); LiveRun::test(60, [["sleep_ms" => 300]])->run();',
+            '$file = fopen($dir . "/other", "w"); LiveRun::test(60, [["sleep_ms" => 600]])->run();',
             ['/bin/sh', '-c', 'exec "$@" 2>&-', 'sh', PHP_BINARY]
         );
 
@@ -214,7 +214,7 @@ class LiveLineOutputTest extends TestCase
 
     public function testAFileOpenedAfterStderrWasClosedGetsNoLine(): void
     {
-        $process = $this->runScript('fclose(STDERR); $file = fopen($dir . "/other", "w"); LiveRun::test(60, [["sleep_ms" => 300]])->run();');
+        $process = $this->runScript('fclose(STDERR); $file = fopen($dir . "/other", "w"); LiveRun::test(60, [["sleep_ms" => 600]])->run();');
 
         $this->assertSame(self::text(), $process->getOutput());
         $this->assertSame('', file_get_contents($this->dir . '/other'));
@@ -233,7 +233,7 @@ class LiveLineOutputTest extends TestCase
                 ['stderr' => LiveRun::event('aborting', ['reason' => [], 'grace_ms' => 'x'])],
                 ['stderr' => LiveRun::event('log', ['message' => [1]])],
                 ['stderr' => LiveRun::event('moon', [])],
-                ['sleep_ms' => 300],
+                ['sleep_ms' => 600],
             ])->run();
             PHP);
 
@@ -251,7 +251,7 @@ class LiveLineOutputTest extends TestCase
                 ['stderr' => LiveRun::log('Running run_once scenario "x"')],
                 ['stderr' => LiveRun::log('===================')],
                 ['stderr' => LiveRun::event('started', ['load' => ['duration_ms' => 60000]])],
-                ['sleep_ms' => 300],
+                ['sleep_ms' => 600],
             ])->http(debug: true)->run();
             PHP);
 

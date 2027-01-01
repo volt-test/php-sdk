@@ -20,9 +20,9 @@ class LiveLineTerminalTest extends TestCase
     // A load of 3 s that says something after a second.
     private const RUN = <<<'PHP'
         $test = LiveRun::test(3, [
-            ['sleep_ms' => 400],
+            ['sleep_ms' => 500],
             ['stderr' => LiveRun::window(5, 48, 2)],
-            ['sleep_ms' => 1000],
+            ['sleep_ms' => 1100],
         ]);
         PHP;
 
@@ -73,7 +73,7 @@ class LiveLineTerminalTest extends TestCase
 
     public function testTheLineIsGoneBeforeAnException(): void
     {
-        $code = 'try { LiveRun::test(3, [["sleep_ms" => 300], ["stderr" => "Error: no\n"]], 2)->run(); } catch (Exception $e) { echo $e->getMessage(); }';
+        $code = 'try { LiveRun::test(3, [["sleep_ms" => 600], ["stderr" => "Error: no\n"]], 2)->run(); } catch (Exception $e) { echo $e->getMessage(); }';
         [$output] = Terminal::run($this->script($code));
 
         $this->assertContains('Checkout: 0s of 3s', Terminal::lines($output));
@@ -106,7 +106,7 @@ class LiveLineTerminalTest extends TestCase
     #[DataProvider('environments')]
     public function testWhereTheLineMoves(array $env, bool $moves): void
     {
-        $code = 'LiveRun::test(60, [["sleep_ms" => 300]])->run();';
+        $code = 'LiveRun::test(60, [["sleep_ms" => 600]])->run();';
         [$output] = Terminal::run($this->script($code), $env);
 
         $this->assertSame($moves ? ['Checkout: starting', 'Checkout: 0s of 1m'] : [], Terminal::lines($output));
@@ -171,11 +171,11 @@ class LiveLineTerminalTest extends TestCase
             LiveRun::cloud([
                 ['sleep_ms' => 300],
                 ['stderr' => LiveRun::log('run 7f3c2a9e is provisioning')],
-                ['sleep_ms' => 300],
+                ['sleep_ms' => 600],
                 ['stderr' => LiveRun::log('run 7f3c2a9e is running')],
-                ['sleep_ms' => 1300],
+                ['sleep_ms' => 1500],
                 ['stderr' => LiveRun::log('run 7f3c2a9e is completed')],
-                ['sleep_ms' => 300],
+                ['sleep_ms' => 600],
             ])->wait();
             PHP));
 
@@ -193,7 +193,7 @@ class LiveLineTerminalTest extends TestCase
     {
         [$output] = Terminal::run($this->script(<<<'PHP'
             try {
-                LiveRun::cloud([['stderr' => LiveRun::log('run 7f3c2a9e is running')], ['sleep_ms' => 300]], 'error-wait-timeout.json', 2)->wait();
+                LiveRun::cloud([['stderr' => LiveRun::log('run 7f3c2a9e is running')], ['sleep_ms' => 600]], 'error-wait-timeout.json', 2)->wait();
             } catch (VoltTest\Exceptions\CloudTimeoutException) {
                 echo 'timeout';
             }
