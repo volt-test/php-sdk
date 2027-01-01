@@ -18,7 +18,7 @@ Small load tests, one topic in each folder, and the practice app: a small shop i
 Save [practice-app.php](practice-app.php) and the files of one example in a folder of your own. In this folder, install the SDK:
 
 ```bash
-composer require volt-test/php-sdk
+composer require "volt-test/php-sdk:^2.0@beta"
 ```
 
 Start the practice app and leave it running:
