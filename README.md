@@ -14,7 +14,7 @@ Coming from 1.x? Almost every method has a new name: see [UPGRADE.md](UPGRADE.md
 ## Install
 
 ```bash
-composer require volt-test/php-sdk
+composer require "volt-test/php-sdk:^2.0"
 ```
 
 The first `run()` downloads the engine into `vendor/bin`, so it needs internet access.
