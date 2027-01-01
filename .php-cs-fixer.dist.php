@@ -2,6 +2,7 @@
 
 $finder = PhpCsFixer\Finder::create()
     ->in([
+        __DIR__ . '/Examples',
         __DIR__ . '/src',
         __DIR__ . '/tests',
     ])

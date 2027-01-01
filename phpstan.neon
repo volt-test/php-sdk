@@ -5,7 +5,17 @@ parameters:
     level: max
     phpVersion: 80300
     paths:
+        - Examples
         - src
         - tests
     excludePaths:
         - vendor/*
+        - Examples/*/vendor/*
+    ignoreErrors:
+        # The practice app reads the request as any small PHP script does, without checking types first.
+        -
+            messages:
+                - '#\bmixed\b#'
+                - '#string\|false given#'
+                - '#^Function send\(\) has parameter \$body with no value type#'
+            path: Examples/practice-app.php

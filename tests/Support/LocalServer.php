@@ -18,10 +18,16 @@ class LocalServer
     private ?string $log = null;
 
     /**
-     * @param string $script the router script, which must answer "/" as fixtures/server.php does
+     * @param string $script the router script; it runs in its own folder
+     * @param string|null $readyBody what the script answers to "/"; null when it answers something else,
+     *                               and then start() sends it no request
+     * @param array<string, string> $env environment variables by name, next to the ones of this process
      */
-    public function __construct(private readonly string $script = __DIR__ . '/../fixtures/server.php')
-    {
+    public function __construct(
+        private readonly string $script = __DIR__ . '/../fixtures/server.php',
+        private readonly ?string $readyBody = self::READY_BODY,
+        private readonly array $env = [],
+    ) {
     }
 
     /**
@@ -52,7 +58,9 @@ class LocalServer
         $process = proc_open(
             [PHP_BINARY, '-S', '127.0.0.1:' . $this->port, $this->script],
             [['pipe', 'r'], ['file', $log, 'a'], ['file', $log, 'a']],
-            $pipes
+            $pipes,
+            dirname($this->script),
+            $this->env === [] ? null : [...getenv(), ...$this->env]
         );
 
         if (! is_resource($process)) {
@@ -166,7 +174,7 @@ class LocalServer
             }
 
             if (str_contains((string) @file_get_contents($log, false, null, 0, 4096), $started)
-                && @file_get_contents($this->url(), false, $context) === self::READY_BODY) {
+                && ($this->readyBody === null || @file_get_contents($this->url(), false, $context) === $this->readyBody)) {
                 return;
             }
 
