@@ -17,7 +17,9 @@ Coming from 1.x? Almost every method has a new name: see [UPGRADE.md](UPGRADE.md
 composer require volt-test/php-sdk
 ```
 
-The first `run()` downloads the engine into Composer's bin directory, so it needs internet access.
+Composer prints `Using version ^2.0 for volt-test/php-sdk`. If it prints `^1.2`, your project has an older `symfony/process`, or PHP below 8.3. For the first, run the command again with `-W`.
+
+The first `run()` downloads the engine into `vendor/bin`, so it needs internet access.
 
 ## First test
 
@@ -83,8 +85,8 @@ Redirects are followed. When a page sends visitors to a login page that answers 
   - a worker that runs for a long time and writes its own messages
 - **The text is for people**, and its words can change in any version. In code, read `$result`: `summary` has the numbers, `failures()` and `errors` say what went wrong, and `toJson()` gives all of it.
 - **Nothing is printed** in a web request, or when `run()` throws because the engine could not run the test.
-- **Secrets:** an address is printed without its user name and password, and without what follows `?` or `#`. The message of an exception shows it the same way. When it isn't clear where a password ends, only `https://...` is printed. In a user name or password, write `/`, `?` and `#` as `%2F`, `%3F` and `%23`: an address with a raw one doesn't work anyway. Two things can still show: a secret in the path, such as `/reset/abc123`, and the value that a check without a `name:` expects. So write a secret as `${env.NAME}` and pass its value with `run(env: ['NAME' => ...])`: then only `${env.NAME}` is printed.
-- **Per second** is the number of requests divided by the whole time of the test, so it can differ a little from the `rps` that a limit such as `rps > 100` is checked against.
+- **Secrets:** an address is printed without its user name and password, and without what follows `?` or `#`. The message of an exception shows it the same way. When it isn't clear where a password ends, only `https://...` is printed. In a user name or password, write `/`, `?` and `#` as `%2F`, `%3F` and `%23`: an address with a raw one doesn't work anyway. Two things can still show: a secret in the path, such as `/reset/abc123`, and the value that a check without a `name:` expects. So write a secret as `${env.NAME}` and pass its value with `run(env: ['NAME' => ...])`: then `${env.NAME}` is printed and not its value, except the host of an address, which some connection errors name. A secret never belongs in the host.
+- **Per second** is the number of all requests divided by the whole time of the test. A limit such as `rps > 100` counts only the requests of the load that finish within its duration, and divides them by that duration. When the app is slow, the two numbers can be far apart. For a load without a duration, both use the whole time.
 
 ## Scenarios as classes
 
@@ -148,7 +150,7 @@ $result = BuyerScenario::run(
     target: 'https://shop.example.com',
     load: Load::constant(virtualUsers: 10, duration: '1m'),
     thresholds: ['p95 < 500ms'],
-    env: ['SHOP_PASSWORD' => getenv('SHOP_PASSWORD') ?: ''],
+    env: ['SHOP_PASSWORD' => getenv('SHOP_PASSWORD')],
 );
 
 exit($result->passed() ? 0 : 1);
@@ -171,7 +173,7 @@ $test = VoltTest::create('Shop')
     ->scenarios([BuyerScenario::class => 30]);
 $test->scenario('Visitor', weight: 70)->thinkTime('1s-3s')->step('Home')->get('/')->checkStatus(200);
 
-$result = $test->run(env: ['SHOP_PASSWORD' => getenv('SHOP_PASSWORD') ?: '']);
+$result = $test->run(env: ['SHOP_PASSWORD' => getenv('SHOP_PASSWORD')]);
 
 echo $result->scenario(BuyerScenario::class)->step('Auth: Login')->p95, "\n";
 exit($result->passed() ? 0 : 1);
@@ -192,7 +194,7 @@ $cloud = VoltTest::create('Buyer')
     ->target('https://shop.example.com')
     ->load(Load::constant(virtualUsers: 500, duration: '5m'))
     ->scenarios([BuyerScenario::class])
-    ->cloud(env: ['SHOP_PASSWORD' => getenv('SHOP_PASSWORD') ?: '']);
+    ->cloud(env: ['SHOP_PASSWORD' => getenv('SHOP_PASSWORD')]);
 ```
 
 - **`run()`** needs `load:` unless `configure()` calls `load()`, and leaves the class's weight out. It also takes `http:`, such as `['followRedirects' => false]`, `tls:`, `onProgress:` and `printResult:`. A class that calls `runOnce()` (it runs once, before the load) or `teardown()` (once, after it) can't run alone. An error limit in `configure()` belongs to the scenario and doesn't replace the added `failed < 1`, so pass it in `thresholds:` ([When the result is Failed](#when-the-result-is-failed)).
@@ -253,10 +255,7 @@ $test = VoltTest::create('Checkout')
     ->thresholds(['p95 < 500ms']);
 $test->scenario('Browse')->thinkTime('1s-3s')->step('Home')->get('/')->header('X-Token', '${env.TOKEN}');
 
-$run = $test->cloud(
-    regions: ['us-east-1' => 70, 'eu-west-1' => 30],
-    env: ['TOKEN' => getenv('SHOP_TOKEN') ?: ''],
-)->dispatch();
+$run = $test->cloud(env: ['TOKEN' => getenv('SHOP_TOKEN')])->dispatch();
 
 echo $run->dashboardUrl(), "\n"; // to watch the run while it goes on
 
@@ -277,7 +276,7 @@ Checkout: Passed
 - **API key:** set `VOLTTEST_API_KEY`, or pass `apiKey:`. Create a key at <https://volt-test.com/settings?tab=api_keys>.
 - **`dispatch()`** returns as soon as the run has started. `$run->status()` asks for its status now, and `$run->wait()` waits for its end, 30 minutes unless you pass another timeout.
 - **The printed result** is the same text `run()` prints, and [What run() prints](#what-run-prints) applies to it too. `$run->wait(printResult: false)` turns it off. `dispatch()`, `status()` and `result()` print nothing, and neither does a `wait()` that throws, unless Ctrl-C stopped it and there are results. When the cloud has no numbers for a run, the text says so.
-- **`regions:`** is a list of region codes, which share the users evenly, or a map of region code to percent that adds up to 100. Without it, the run uses the default region.
+- **`regions:`** is a list of region codes, which share the users evenly, or a map of region code to percent that adds up to 100, such as `regions: ['us-east-1' => 70, 'eu-west-1' => 30]`. Your plan says how many regions a test can have, and how many users each region needs at least. Without `regions:`, the run uses the default region.
 - **`env:`** holds the values of `${env.NAME}` in the test. They are sent with the run and not stored with the test. A local run takes them too: `$test->run(env: [...])`.
 - **The result** is the same `Result` a local run returns. Its verdict covers all load nodes together. `p75` and `p999` can be null for a run on several nodes.
 

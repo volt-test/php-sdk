@@ -7,9 +7,9 @@ use VoltTest\DurationArgument;
 use VoltTest\Exceptions\VoltTestException;
 
 /**
- * Iterations started at a rate that changes over time. Build it with Load::rampingRate(), then add steps.
- *
- * Each step returns a new object and leaves the one it was called on unchanged.
+ * A number of iterations started per second that changes over time. Make it with
+ * `Load::rampingRate()`, then call `rampTo()` and `hold()`. They don't change the object you call
+ * them on: they return a new one.
  */
 final readonly class RampingRate extends Load
 {
@@ -41,16 +41,19 @@ final readonly class RampingRate extends Load
     }
 
     /**
-     * Returns a new load whose rate moves linearly to $rate over the given time.
+     * Raises or lowers the number of iterations started per second, or per `timeUnit`, to `rate`,
+     * evenly over the time `over`. Returns a new object.
      *
-     * Example: Load::rampingRate(preallocatedVirtualUsers: 10)->rampTo(100, over: '2m')
+     * Example: Load::rampingRate(preallocatedVirtualUsers: 60)->rampTo(100, over: '2m')->hold('5m')
      *
-     * @param int|float $rate Iterations started per timeUnit at the end of the step, a whole number
-     *                        of 0 or more.
-     * @param Duration|string $over How long the step takes, greater than zero: a Duration or a Go
-     *                              duration string such as '30s'.
+     * The load ends after the last `rampTo()` or `hold()`, so add a `hold()` to keep the new number.
      *
-     * @throws VoltTestException when an argument is out of range or not a valid duration
+     * @param int|float $rate Iterations started per second, or per `timeUnit`, at the end of `over`, a
+     *                        whole number of 0 or more.
+     * @param Duration|string $over How long the change takes, greater than zero, such as `'30s'`.
+     *
+     * @throws VoltTestException when `rate` is below 0 or not a whole number, or `over` is zero or not
+     *                           a time such as `'30s'`
      */
     public function rampTo(int|float $rate, Duration|string $over): self
     {
@@ -61,15 +64,16 @@ final readonly class RampingRate extends Load
     }
 
     /**
-     * Returns a new load that keeps the current rate for $duration. The rate starts at 0, so a
-     * hold() before any rampTo() holds a rate of 0.
+     * Keeps the number of iterations started per second, or per `timeUnit`, as it is for `duration`.
+     * Returns a new object.
      *
-     * Example: Load::rampingRate(preallocatedVirtualUsers: 10)->rampTo(100, over: '1m')->hold('5m')
+     * Example: Load::rampingRate(preallocatedVirtualUsers: 60)->rampTo(50, over: '1m')->hold('3m')->rampTo(100, over: '1m')->hold('3m')
      *
-     * @param Duration|string $duration How long to hold, greater than zero: a Duration or a Go
-     *                                  duration string such as '30s'.
+     * The number starts at 0, so call it after a `rampTo()`.
      *
-     * @throws VoltTestException when the duration is not valid
+     * @param Duration|string $duration How long to keep it, greater than zero, such as `'30s'`.
+     *
+     * @throws VoltTestException when `duration` is zero or not a time such as `'30s'`
      */
     public function hold(Duration|string $duration): self
     {

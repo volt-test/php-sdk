@@ -7,10 +7,10 @@ use VoltTest\Exceptions\ConfigException;
 use VoltTest\Exceptions\VoltTestException;
 
 /**
- * A pass/fail rule for thresholds(), on the test, a scenario or a step. It writes the same
- * definition as its string: Threshold::p95(below: '500ms') is "p95 < 500ms".
+ * A pass/fail limit (threshold) for thresholds(), on the test, a scenario or a step. It writes the
+ * same definition as its string: Threshold::p95(below: '500ms') is "p95 < 500ms".
  *
- * Each metric factory takes exactly one of five named words: below: (<), atMost: (<=),
+ * Each method for a metric takes exactly one of five named words: below: (<), atMost: (<=),
  * above: (>), atLeast: (>=) or exactly: (==). A value without a word means below:, but atLeast: for
  * checkRate(), requests(), iterations() and rps(). Durations are a Duration or a string such as
  * '500ms' or '1.5s' (us, ms, s or m); rates a percentage string such as '1%'; counts a whole
@@ -34,13 +34,14 @@ final readonly class Threshold
     }
 
     /**
-     * A rule from a threshold string such as 'p95 < 500ms', kept exactly as written. A metric name
-     * the SDK doesn't know is passed to the engine, which decides on it.
+     * A limit from a string such as 'p95 < 500ms', kept exactly as written. A metric that doesn't exist
+     * is only found when the test runs: `run()` then throws an EngineException, and `dispatch()` a
+     * ConfigException.
      *
-     * Example: Threshold::make('rps >= 50')->abortOnFail()
+     * Example: Threshold::make('error_rate < 1%')->abortOnFail(delay: '30s')
      *
-     * @throws ConfigException when the string is not a valid threshold, or uses bytes_sent or
-     *                         bytes_received, which the 2.0 engine doesn't measure yet
+     * @throws ConfigException when the string is not a valid limit, or uses bytes_sent or bytes_received,
+     *                         which the 2.0 engine doesn't measure yet
      */
     public static function make(string $expression): self
     {
@@ -53,7 +54,10 @@ final readonly class Threshold
     }
 
     /**
-     * The average request duration.
+     * A limit on the average request time. An average can hide a few very slow requests; `p95()` and
+     * `p99()` show them.
+     *
+     * Example: Threshold::avg('300ms')
      *
      * @throws ConfigException when not exactly one word is given, or the value is not a duration
      *                         such as '500ms' or is below: zero
@@ -71,7 +75,9 @@ final readonly class Threshold
     }
 
     /**
-     * The shortest request duration.
+     * A limit on the shortest request time. With a plain value, it fails when no request was faster.
+     *
+     * Example: Threshold::min('100ms')
      *
      * @throws ConfigException when not exactly one word is given, or the value is not a duration
      *                         such as '500ms' or is below: zero
@@ -89,7 +95,9 @@ final readonly class Threshold
     }
 
     /**
-     * The longest request duration.
+     * A limit on the longest request time. One slow request is enough to break it.
+     *
+     * Example: Threshold::max(atMost: '5s')
      *
      * @throws ConfigException when not exactly one word is given, or the value is not a duration
      *                         such as '500ms' or is below: zero
@@ -107,7 +115,10 @@ final readonly class Threshold
     }
 
     /**
-     * The 50th percentile request duration.
+     * A limit on p50, the request time that 50 of 100 requests don't go over. It is also called the
+     * median.
+     *
+     * Example: Threshold::p50('200ms')
      *
      * @throws ConfigException when not exactly one word is given, or the value is not a duration
      *                         such as '500ms' or is below: zero
@@ -125,7 +136,9 @@ final readonly class Threshold
     }
 
     /**
-     * The 75th percentile request duration.
+     * A limit on p75, the request time that 75 of 100 requests don't go over.
+     *
+     * Example: Threshold::p75(below: '300ms')
      *
      * @throws ConfigException when not exactly one word is given, or the value is not a duration
      *                         such as '500ms' or is below: zero
@@ -143,7 +156,9 @@ final readonly class Threshold
     }
 
     /**
-     * The 90th percentile request duration.
+     * A limit on p90, the request time that 90 of 100 requests don't go over.
+     *
+     * Example: Threshold::p90(atMost: '400ms')
      *
      * @throws ConfigException when not exactly one word is given, or the value is not a duration
      *                         such as '500ms' or is below: zero
@@ -161,7 +176,9 @@ final readonly class Threshold
     }
 
     /**
-     * The 95th percentile request duration.
+     * A limit on p95, the request time that 95 of 100 requests don't go over.
+     *
+     * Example: Threshold::p95('500ms')
      *
      * @throws ConfigException when not exactly one word is given, or the value is not a duration
      *                         such as '500ms' or is below: zero
@@ -179,7 +196,9 @@ final readonly class Threshold
     }
 
     /**
-     * The 99th percentile request duration.
+     * A limit on p99, the request time that 99 of 100 requests don't go over.
+     *
+     * Example: Threshold::p99(below: '1s')
      *
      * @throws ConfigException when not exactly one word is given, or the value is not a duration
      *                         such as '500ms' or is below: zero
@@ -197,7 +216,9 @@ final readonly class Threshold
     }
 
     /**
-     * The 99.9th percentile request duration.
+     * A limit on p99.9, the request time that 999 of 1,000 requests don't go over.
+     *
+     * Example: Threshold::p999(atMost: '2s')
      *
      * @throws ConfigException when not exactly one word is given, or the value is not a duration
      *                         such as '500ms' or is below: zero
@@ -215,7 +236,10 @@ final readonly class Threshold
     }
 
     /**
-     * The average time to first byte, the same as ttfbAvg().
+     * A limit on the average time to first byte, the same as `ttfbAvg()`: how long a request waits,
+     * once it is sent, for the first byte of the answer.
+     *
+     * Example: Threshold::ttfb('200ms')
      *
      * @throws ConfigException when not exactly one word is given, or the value is not a duration
      *                         such as '500ms' or is below: zero
@@ -233,7 +257,9 @@ final readonly class Threshold
     }
 
     /**
-     * The average time to first byte.
+     * A limit on the average time to first byte, see `ttfb()`.
+     *
+     * Example: Threshold::ttfbAvg(atMost: '200ms')
      *
      * @throws ConfigException when not exactly one word is given, or the value is not a duration
      *                         such as '500ms' or is below: zero
@@ -251,7 +277,10 @@ final readonly class Threshold
     }
 
     /**
-     * The shortest time to first byte.
+     * A limit on the shortest time to first byte, see `ttfb()`. With a plain value, it fails when no
+     * request was faster.
+     *
+     * Example: Threshold::ttfbMin('50ms')
      *
      * @throws ConfigException when not exactly one word is given, or the value is not a duration
      *                         such as '500ms' or is below: zero
@@ -269,7 +298,9 @@ final readonly class Threshold
     }
 
     /**
-     * The longest time to first byte.
+     * A limit on the longest time to first byte, see `ttfb()`.
+     *
+     * Example: Threshold::ttfbMax(atMost: '2s')
      *
      * @throws ConfigException when not exactly one word is given, or the value is not a duration
      *                         such as '500ms' or is below: zero
@@ -287,7 +318,9 @@ final readonly class Threshold
     }
 
     /**
-     * The 50th percentile time to first byte.
+     * A limit on p50 of the time to first byte, see `ttfb()`: 50 of 100 requests don't go over it.
+     *
+     * Example: Threshold::ttfbP50('100ms')
      *
      * @throws ConfigException when not exactly one word is given, or the value is not a duration
      *                         such as '500ms' or is below: zero
@@ -305,7 +338,9 @@ final readonly class Threshold
     }
 
     /**
-     * The 75th percentile time to first byte.
+     * A limit on p75 of the time to first byte, see `ttfb()`: 75 of 100 requests don't go over it.
+     *
+     * Example: Threshold::ttfbP75('150ms')
      *
      * @throws ConfigException when not exactly one word is given, or the value is not a duration
      *                         such as '500ms' or is below: zero
@@ -323,7 +358,9 @@ final readonly class Threshold
     }
 
     /**
-     * The 90th percentile time to first byte.
+     * A limit on p90 of the time to first byte, see `ttfb()`: 90 of 100 requests don't go over it.
+     *
+     * Example: Threshold::ttfbP90(below: '250ms')
      *
      * @throws ConfigException when not exactly one word is given, or the value is not a duration
      *                         such as '500ms' or is below: zero
@@ -341,7 +378,9 @@ final readonly class Threshold
     }
 
     /**
-     * The 95th percentile time to first byte.
+     * A limit on p95 of the time to first byte, see `ttfb()`: 95 of 100 requests don't go over it.
+     *
+     * Example: Threshold::ttfbP95('300ms')
      *
      * @throws ConfigException when not exactly one word is given, or the value is not a duration
      *                         such as '500ms' or is below: zero
@@ -359,7 +398,9 @@ final readonly class Threshold
     }
 
     /**
-     * The 99th percentile time to first byte.
+     * A limit on p99 of the time to first byte, see `ttfb()`: 99 of 100 requests don't go over it.
+     *
+     * Example: Threshold::ttfbP99(below: '600ms')
      *
      * @throws ConfigException when not exactly one word is given, or the value is not a duration
      *                         such as '500ms' or is below: zero
@@ -377,7 +418,10 @@ final readonly class Threshold
     }
 
     /**
-     * The 99.9th percentile time to first byte.
+     * A limit on p99.9 of the time to first byte, see `ttfb()`: 999 of 1,000 requests don't go over
+     * it.
+     *
+     * Example: Threshold::ttfbP999(atMost: '1s')
      *
      * @throws ConfigException when not exactly one word is given, or the value is not a duration
      *                         such as '500ms' or is below: zero
@@ -395,8 +439,12 @@ final readonly class Threshold
     }
 
     /**
-     * The average time of one scenario iteration, the same as iterationDurationAvg(). Not on a
-     * step.
+     * A limit on the average time of an iteration, the same as `iterationDurationAvg()`. An iteration
+     * is one pass of a virtual user through the steps of a scenario, with its pauses (think time).
+     *
+     * Use it on the test or a scenario. On a step, `thresholds()` throws a `ConfigException`.
+     *
+     * Example: Threshold::iterationDuration('10s')
      *
      * @throws ConfigException when not exactly one word is given, or the value is not a duration
      *                         such as '500ms' or is below: zero
@@ -414,7 +462,9 @@ final readonly class Threshold
     }
 
     /**
-     * The average time of one scenario iteration. Not on a step.
+     * A limit on the average time of an iteration, see `iterationDuration()`. Not on a step.
+     *
+     * Example: Threshold::iterationDurationAvg(atMost: '10s')
      *
      * @throws ConfigException when not exactly one word is given, or the value is not a duration
      *                         such as '500ms' or is below: zero
@@ -432,7 +482,10 @@ final readonly class Threshold
     }
 
     /**
-     * The shortest time of one scenario iteration. Not on a step.
+     * A limit on the shortest time of an iteration, see `iterationDuration()`. With a plain value, it
+     * fails when no iteration was faster. Not on a step.
+     *
+     * Example: Threshold::iterationDurationMin('5s')
      *
      * @throws ConfigException when not exactly one word is given, or the value is not a duration
      *                         such as '500ms' or is below: zero
@@ -450,7 +503,9 @@ final readonly class Threshold
     }
 
     /**
-     * The longest time of one scenario iteration. Not on a step.
+     * A limit on the longest time of an iteration, see `iterationDuration()`. Not on a step.
+     *
+     * Example: Threshold::iterationDurationMax(atMost: '30s')
      *
      * @throws ConfigException when not exactly one word is given, or the value is not a duration
      *                         such as '500ms' or is below: zero
@@ -468,7 +523,10 @@ final readonly class Threshold
     }
 
     /**
-     * The 50th percentile time of one scenario iteration. Not on a step.
+     * A limit on p50 of the time of an iteration, see `iterationDuration()`: 50 of 100 iterations
+     * don't go over it. Not on a step.
+     *
+     * Example: Threshold::iterationDurationP50('8s')
      *
      * @throws ConfigException when not exactly one word is given, or the value is not a duration
      *                         such as '500ms' or is below: zero
@@ -486,7 +544,10 @@ final readonly class Threshold
     }
 
     /**
-     * The 75th percentile time of one scenario iteration. Not on a step.
+     * A limit on p75 of the time of an iteration, see `iterationDuration()`: 75 of 100 iterations
+     * don't go over it. Not on a step.
+     *
+     * Example: Threshold::iterationDurationP75(below: '9s')
      *
      * @throws ConfigException when not exactly one word is given, or the value is not a duration
      *                         such as '500ms' or is below: zero
@@ -504,7 +565,10 @@ final readonly class Threshold
     }
 
     /**
-     * The 90th percentile time of one scenario iteration. Not on a step.
+     * A limit on p90 of the time of an iteration, see `iterationDuration()`: 90 of 100 iterations
+     * don't go over it. Not on a step.
+     *
+     * Example: Threshold::iterationDurationP90(atMost: '12s')
      *
      * @throws ConfigException when not exactly one word is given, or the value is not a duration
      *                         such as '500ms' or is below: zero
@@ -522,7 +586,10 @@ final readonly class Threshold
     }
 
     /**
-     * The 95th percentile time of one scenario iteration. Not on a step.
+     * A limit on p95 of the time of an iteration, see `iterationDuration()`: 95 of 100 iterations
+     * don't go over it. Not on a step.
+     *
+     * Example: Threshold::iterationDurationP95('15s')
      *
      * @throws ConfigException when not exactly one word is given, or the value is not a duration
      *                         such as '500ms' or is below: zero
@@ -540,7 +607,10 @@ final readonly class Threshold
     }
 
     /**
-     * The 99th percentile time of one scenario iteration. Not on a step.
+     * A limit on p99 of the time of an iteration, see `iterationDuration()`: 99 of 100 iterations
+     * don't go over it. Not on a step.
+     *
+     * Example: Threshold::iterationDurationP99(below: '20s')
      *
      * @throws ConfigException when not exactly one word is given, or the value is not a duration
      *                         such as '500ms' or is below: zero
@@ -558,7 +628,10 @@ final readonly class Threshold
     }
 
     /**
-     * The 99.9th percentile time of one scenario iteration. Not on a step.
+     * A limit on p99.9 of the time of an iteration, see `iterationDuration()`: 999 of 1,000
+     * iterations don't go over it. Not on a step.
+     *
+     * Example: Threshold::iterationDurationP999(atMost: '25s')
      *
      * @throws ConfigException when not exactly one word is given, or the value is not a duration
      *                         such as '500ms' or is below: zero
@@ -576,10 +649,13 @@ final readonly class Threshold
     }
 
     /**
-     * The share of requests that failed, as a percentage such as '1%'.
+     * A limit on the share of requests that failed, as a percentage such as '1%'. On the test, it
+     * replaces the limit `failed < 1` that the SDK adds, see `VoltTest::thresholds()`.
+     *
+     * Example: Threshold::errorRate('1%')
      *
      * @throws ConfigException when not exactly one word is given, or the value is not a percentage
-     *                         from 0% to 100% with its "%", is below: zero or is above: 100%
+     *                         from 0% to 100% with its "%", is below: zero or is `above: 100%`
      */
     public static function errorRate(
         ?string $below = null,
@@ -594,11 +670,13 @@ final readonly class Threshold
     }
 
     /**
-     * The share of checks that passed, as a percentage such as '99.5%'. A plain value means at
-     * least: Threshold::checkRate('99%') is "check_rate >= 99%".
+     * A limit on the share of checks that passed, as a percentage such as '99.5%'. A plain value
+     * means at least: Threshold::checkRate('99%') is "check_rate >= 99%". It fails when no check ran.
+     *
+     * Example: Threshold::checkRate(above: '95%')
      *
      * @throws ConfigException when not exactly one word is given, or the value is not a percentage
-     *                         from 0% to 100% with its "%", is below: zero or is above: 100%
+     *                         from 0% to 100% with its "%", is below: zero or is `above: 100%`
      */
     public static function checkRate(
         ?string $atLeast = null,
@@ -613,8 +691,11 @@ final readonly class Threshold
     }
 
     /**
-     * The number of requests sent. A plain number means at least: Threshold::requests(1000) is
-     * "requests >= 1000".
+     * A limit on the number of requests. A plain number means at least: Threshold::requests(1000) is
+     * "requests >= 1000". Use it to catch a test, a scenario or a step that sent far fewer than
+     * you expect.
+     *
+     * Example: Threshold::requests(1000)
      *
      * @throws ConfigException when not exactly one word is given, or the value is negative or is
      *                         below: 0
@@ -632,7 +713,10 @@ final readonly class Threshold
     }
 
     /**
-     * The number of requests that failed.
+     * A limit on the number of requests that failed. On the test, it replaces the limit `failed < 1`
+     * that the SDK adds, see `VoltTest::thresholds()`.
+     *
+     * Example: Threshold::failed(atMost: 5)
      *
      * @throws ConfigException when not exactly one word is given, or the value is negative or is
      *                         below: 0
@@ -650,8 +734,12 @@ final readonly class Threshold
     }
 
     /**
-     * The number of scenario iterations. A plain number means at least: Threshold::iterations(1000)
-     * is "iterations >= 1000". Not on a step.
+     * A limit on the number of finished iterations. An iteration is one pass of a virtual user through
+     * the steps of a scenario. A plain number means at least: Threshold::iterations(1000) is
+     * `iterations >= 1000`. On the test, the iterations of runOnce() and teardown() scenarios count too.
+     * Not on a step.
+     *
+     * Example: Threshold::iterations(atLeast: 500)
      *
      * @throws ConfigException when not exactly one word is given, or the value is negative or is
      *                         below: 0
@@ -669,7 +757,11 @@ final readonly class Threshold
     }
 
     /**
-     * The number of iterations that were due but could not start. Not on a step.
+     * A limit on the number of iterations that should have started but were dropped, because no
+     * virtual user was free. Only `Load::rate()` and `Load::rampingRate()` drop iterations. Not on a
+     * step.
+     *
+     * Example: Threshold::droppedIterations(below: 1)
      *
      * @throws ConfigException when not exactly one word is given, or the value is negative or is
      *                         below: 0
@@ -687,7 +779,11 @@ final readonly class Threshold
     }
 
     /**
-     * The number of iterations cut off when a stop grace ran out. Not on a step.
+     * A limit on the number of iterations that were cut off, because the time of `stopGrace` or
+     * `rampDownGrace` was over. A request that was still waiting then doesn't count as failed, but
+     * this limit finds it. Not on a step.
+     *
+     * Example: Threshold::interruptedIterations(exactly: 0)
      *
      * @throws ConfigException when not exactly one word is given, or the value is negative or is
      *                         below: 0
@@ -705,8 +801,11 @@ final readonly class Threshold
     }
 
     /**
-     * Requests per second over the whole run, a number such as 50 or 0.5. Without a word it means at
-     * least: Threshold::rps(50) is "rps >= 50".
+     * A limit on the requests per second, a number such as 50 or 0.5: the requests of the load that
+     * finish within its duration, divided by that duration. For a load without a duration, the whole
+     * time counts. Without a word it means at least: Threshold::rps(50) is "rps >= 50".
+     *
+     * Example: Threshold::rps(atLeast: 100)
      *
      * @throws ConfigException when not exactly one word is given, or the value is negative, not
      *                         finite or below: 0
@@ -724,9 +823,8 @@ final readonly class Threshold
     }
 
     /**
-     * Bytes sent.
-     *
-     * The 2.0 engine does not measure this metric yet, so this always throws.
+     * Always throws: the 2.0 engine does not measure the bytes sent yet, so it can't check a limit on
+     * them.
      *
      * @throws ConfigException always: for a missing or bad value first, else because the metric is
      *                         not measured
@@ -744,9 +842,9 @@ final readonly class Threshold
     }
 
     /**
-     * Bytes received.
-     *
-     * The 2.0 engine does not measure this metric yet, so this always throws.
+     * Always throws: the 2.0 engine does not measure the bytes received yet, so it can't check a
+     * limit on them. To limit the size of one response, use `checkBodySize()` with `onFail:
+     * OnFail::Fail` on its step.
      *
      * @throws ConfigException always: for a missing or bad value first, else because the metric is
      *                         not measured
@@ -764,16 +862,25 @@ final readonly class Threshold
     }
 
     /**
-     * A copy of this rule that stops the run as soon as it fails. With a delay, failures in the
-     * first part of the run don't stop it, which gives the app time to warm up; the rule still
-     * decides the result. A later call replaces an earlier one, so abortOnFail() clears a delay.
+     * Returns a copy of this limit that stops the test as soon as the limit fails. The result is
+     * then Failed.
      *
      * Example: Threshold::p99(below: '2s')->abortOnFail(delay: '30s')
      *
-     * @param Duration|string|null $delay How long after the start a failure can stop the run,
-     *                                    such as '30s' or Duration::minutes(1); null for at once.
+     * The limit is checked on everything since the start, also on what happened during `delay`. So when
+     * an app answers many errors while it warms up, a limit on errors can still stop the test at the
+     * end of `delay`.
      *
-     * @throws VoltTestException when the delay is not a duration of zero or more
+     * Don't use it on a limit that only holds near the end, such as `requests >= 1000`. It stops a
+     * healthy test in its first seconds.
+     *
+     * A later call replaces an earlier one, so `abortOnFail()` clears a delay.
+     *
+     * @param Duration|string|null $delay How long after the start the limit can first stop the test, zero
+     *                                    or more, such as `'30s'`. When left out, it can stop the test in
+     *                                    its first seconds.
+     *
+     * @throws VoltTestException when `delay` is not a time such as `'30s'`
      */
     public function abortOnFail(Duration|string|null $delay = null): self
     {
@@ -783,7 +890,9 @@ final readonly class Threshold
     }
 
     /**
-     * The threshold string, such as "p95 < 500ms".
+     * Returns the limit as a string, such as "p95 < 500ms".
+     *
+     * Example: echo Threshold::p95('500ms')->expression();
      */
     public function expression(): string
     {
@@ -791,7 +900,10 @@ final readonly class Threshold
     }
 
     /**
-     * Whether a failure stops the run.
+     * Whether the test stops as soon as this limit fails: true after `abortOnFail()`, false
+     * without it.
+     *
+     * Example: $limit = Threshold::p99('2s')->abortOnFail(); var_dump($limit->abortsOnFail());
      */
     public function abortsOnFail(): bool
     {
@@ -799,7 +911,9 @@ final readonly class Threshold
     }
 
     /**
-     * The abort delay, such as "30s", or null for none.
+     * Returns the `delay` given to `abortOnFail()`, such as "30s", or null when there is none.
+     *
+     * Example: echo Threshold::p99('2s')->abortOnFail(delay: '30s')->delayAbort();
      */
     public function delayAbort(): ?string
     {

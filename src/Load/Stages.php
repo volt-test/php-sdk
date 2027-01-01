@@ -7,9 +7,8 @@ use VoltTest\DurationArgument;
 use VoltTest\Exceptions\VoltTestException;
 
 /**
- * Virtual users that change over time. Build it with Load::stages(), then add steps.
- *
- * Each step returns a new object and leaves the one it was called on unchanged.
+ * A number of virtual users that changes over time. Make it with `Load::stages()`, then call
+ * `rampTo()` and `hold()`. They don't change the object you call them on: they return a new one.
  */
 final readonly class Stages extends Load
 {
@@ -45,15 +44,17 @@ final readonly class Stages extends Load
     }
 
     /**
-     * Returns a new load that moves to $virtualUsers over the given time.
+     * Raises or lowers the number of virtual users to `virtualUsers`, evenly over the time `over`.
+     * Returns a new object.
      *
-     * Example: Load::stages()->rampTo(100, over: '2m')
+     * Example: Load::stages()->rampTo(100, over: '2m')->hold('5m')
      *
-     * @param int $virtualUsers Virtual users at the end of the step, zero or more.
-     * @param Duration|string $over How long the step takes, greater than zero: a Duration or a Go
-     *                              duration string such as '30s'.
+     * The load ends after the last `rampTo()` or `hold()`, so add a `hold()` to keep the new number.
      *
-     * @throws VoltTestException when an argument is out of range or not a valid duration
+     * @param int $virtualUsers Virtual users at the end of `over`, 0 or more.
+     * @param Duration|string $over How long the change takes, greater than zero, such as `'30s'`.
+     *
+     * @throws VoltTestException when `virtualUsers` is below 0, or `over` is zero or not a time such as `'30s'`
      */
     public function rampTo(int $virtualUsers, Duration|string $over): self
     {
@@ -66,16 +67,15 @@ final readonly class Stages extends Load
     }
 
     /**
-     * Returns a new load that keeps the current virtual users for $duration.
+     * Keeps the number of virtual users as it is for `duration`. Returns a new object.
      *
-     * Before any rampTo(), the current count is initialVirtualUsers, or 1 when it was not set.
+     * Example: Load::stages(initialVirtualUsers: 10)->hold('3m')->rampTo(50, over: '1m')->hold('3m')
      *
-     * Example: Load::stages(initialVirtualUsers: 10)->hold('5m')
+     * Before the first `rampTo()`, that number is `initialVirtualUsers`, or 1 when it was left out.
      *
-     * @param Duration|string $duration How long to hold, greater than zero: a Duration or a Go
-     *                                  duration string such as '30s'.
+     * @param Duration|string $duration How long to keep it, greater than zero, such as `'30s'`.
      *
-     * @throws VoltTestException when the duration is not valid
+     * @throws VoltTestException when `duration` is zero or not a time such as `'30s'`
      */
     public function hold(Duration|string $duration): self
     {

@@ -5,7 +5,7 @@ namespace VoltTest;
 use VoltTest\Exceptions\EngineInstallException;
 
 /**
- * Installs the engine binary in Composer's bin directory.
+ * Installs the engine binary in `vendor/bin`.
  */
 final class Platform
 {
@@ -163,12 +163,16 @@ final class Platform
     }
 
     /**
-     * Composer script entry point (post-install-cmd, post-update-cmd).
+     * Installs the engine like ensureInstalled(), as a script that Composer runs. To download the engine
+     * with `composer install` or `composer update`, and not in the first run(), add
+     * `VoltTest\Platform::installBinary` to `post-install-cmd` and `post-update-cmd` under `scripts` in
+     * your own composer.json. Write the backslash twice there, as JSON needs.
      *
-     * Installs the engine like ensureInstalled(). Progress goes to $event->getIO()->write() when
-     * $event has getIO(), and is not printed otherwise.
+     * Composer then prints the progress. A call from your own code prints nothing.
      *
-     * @param object|null $event the Composer\Script\Event Composer passes, or null
+     * Example: Platform::installBinary();
+     *
+     * @param object|null $event The event that Composer passes; leave it out in your own code.
      *
      * @throws EngineInstallException when the platform is unsupported or the download or install fails
      */
@@ -188,9 +192,9 @@ final class Platform
     }
 
     /**
-     * Installs the engine in Composer's bin directory unless the pinned version is already there,
-     * and returns its path. The download is checked against a pinned SHA-256. Safe to call from
-     * parallel processes. Prints nothing.
+     * Installs the engine in `vendor/bin` unless the pinned version is already there, and returns its
+     * path. The download is checked against a pinned SHA-256. Safe to call from parallel processes.
+     * Prints nothing.
      *
      * Example: $path = Platform::ensureInstalled();
      *

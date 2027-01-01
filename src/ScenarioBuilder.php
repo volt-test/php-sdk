@@ -12,7 +12,7 @@ use VoltTest\Load\Load;
 use VoltTest\Load\Stages;
 
 /**
- * The inline form of a scenario, which VoltTest::scenario() returns.
+ * What `$test->scenario()` returns: a scenario written in the test file.
  */
 final class ScenarioBuilder
 {
@@ -136,7 +136,7 @@ final class ScenarioBuilder
     }
 
     /**
-     * Adds a step after the earlier steps.
+     * Adds a step after the earlier steps. An empty name throws an `InvalidStepException`.
      *
      * Example: $scenario->step('Home')->get('https://example.com/')
      *
@@ -265,7 +265,10 @@ final class ScenarioBuilder
      * Steps::repeat() adds a step group: several steps that run again until an expression is true.
      * Steps::include() adds the steps of a class that several scenarios share.
      *
-     * Example: $scenario->steps(function (Steps $s) { $s->step('Home')->get('https://example.com/'); })
+     * Example: $scenario->steps(function (Steps $s) {
+     *     $s->step('Home')->get('/');
+     *     $s->step('Cart')->get('/cart');
+     * })
      *
      * @param \Closure(Steps): mixed $build
      */
@@ -281,7 +284,8 @@ final class ScenarioBuilder
      * between the two. A later call replaces it. With $max, the pause is random between $thinkTime
      * and $max, and each of the two is one duration, not a range.
      *
-     * Example: $scenario->thinkTime('1s-3s') or $scenario->thinkTime(Duration::seconds(2))
+     * Example: $scenario->thinkTime('1s-3s')
+     * Example: $scenario->thinkTime(Duration::seconds(2))
      * Example: $scenario->thinkTime(Duration::seconds(1), Duration::seconds(3))
      *
      * @throws ConfigException naming think_time when the value is not a duration or a range, or
@@ -300,9 +304,9 @@ final class ScenarioBuilder
     }
 
     /**
-     * With a bool, turns off or on keeping the cookies that responses set and sending them back; it
-     * is on by default. Every iteration starts without them, as a new visitor, unless the scenario has
-     * a oncePerVu() step: then each virtual user keeps them. Scenarios never share them.
+     * With false, the scenario doesn't keep the cookies that responses set. With true, the default, it
+     * keeps them and sends them back. Every iteration starts without them, as a new visitor, unless the
+     * scenario has a oncePerVu() step: then each virtual user keeps them. Scenarios never share them.
      *
      * With an array, sets cookies every request of this scenario sends, by name, as
      * VoltTest::cookies() does: one of the same name replaces the test's, and a step's cookies()
@@ -362,22 +366,21 @@ final class ScenarioBuilder
     }
 
     /**
-     * Gives this scenario its own load: virtual users (Load::constant(), Load::stages()) or an
-     * arrival rate (Load::rate(), Load::rampingRate()) that run only this scenario, alongside the
-     * test's load and independent of it. The scenario is then never picked by weight, so it takes
-     * no weight, and stopGrace applies to this load only. A later call replaces it. A runOnce()
-     * or teardown() scenario takes no load. When every load scenario has its own load, the test
-     * takes no load() of its own.
+     * Gives this scenario a load of its own, which sets a number of virtual users (Load::constant(),
+     * Load::stages()) or of iterations started per second (Load::rate(), Load::rampingRate()). It runs
+     * only this scenario, alongside the test's load and independent of it. The scenario is then never
+     * picked by weight, so it takes no weight, and stopGrace applies to this load only. A later call
+     * replaces it. A runOnce() or teardown() scenario takes no load. When every load scenario has its
+     * own load, the test takes no load() of its own.
      *
      * Example: $test->scenario('Admin dashboard')->load(Load::constant(virtualUsers: 5, duration: '4m', stopGrace: '10s'))->startAt('1m')
-     * Example: $test->scenario('API')->load(Load::rate(rps: 50, duration: '5m', preallocatedVirtualUsers: 20))
+     * Example: $test->scenario('API')->load(Load::rate(rps: 50, duration: '5m', preallocatedVirtualUsers: 30, maxVirtualUsers: 100))
      *
      * @throws ConfigException naming the scenario when a Load::constant() has no duration or has a
      *                         rampUp, which a scenario's load does not take, or a Load::stages() or
      *                         Load::rampingRate() has no rampTo() or hold() step, or a
      *                         Load::rampingRate() never goes above a rate of 0, or a Load::stages()
      *                         never goes above 0 virtual users; nothing is changed then
-     * @throws \LogicException when the Load writes a key a scenario's load does not list, a bug in the SDK
      */
     public function load(Load $load): self
     {
@@ -441,12 +444,12 @@ final class ScenarioBuilder
     }
 
     /**
-     * Starts this scenario's own load() this long after the test starts, instead of with it. A
-     * later call replaces it. The run lasts until the last load ends.
+     * Starts this scenario's own load() this long after the test starts, instead of with it. A later call
+     * replaces it. The test lasts until the last load ends.
      *
      * Example: $scenario->load(Load::constant(virtualUsers: 5, duration: '4m'))->startAt('1m')
      *
-     * @param Duration|string $startAt Greater than zero: a Duration or a Go duration string such as '30s'.
+     * @param Duration|string $startAt How long after the start of the test, greater than zero, such as `'30s'`.
      *
      * @throws ConfigException naming the scenario when the value is not a duration greater than zero;
      *                         toArray(), run() and cloud() also throw when the scenario has no load()
@@ -464,14 +467,18 @@ final class ScenarioBuilder
 
     /**
      * Makes this a setup scenario: one virtual user runs it once before the load starts, and every
-     * iteration starts with the values it extracts, readable as ${name}. No other scenario may extract
-     * a name this one extracts, or use it as a forEach() variable: the engine refuses the test. A data
-     * column of the same name is not refused, and its value is used instead. Its cookies are not
-     * shared: extract one with extractCookie() and send it with cookies() on the other scenarios. It
-     * takes no weight, no oncePerVu(), repeat() or forEach() step, and no step group. VoltTest Cloud
-     * refuses run_once scenarios for now; run() runs them.
+     * iteration starts with the values it extracts, readable as ${name}. No other scenario may extract a
+     * name this one extracts, or use it as a forEach() variable: the engine refuses the test. A data
+     * column of the same name is not refused, and its value is used instead. Its cookies are not shared:
+     * extract one with extractCookie() and send it with cookies() on the other scenarios. It takes no
+     * weight, no oncePerVu(), repeat() or forEach() step, and no step group. VoltTest Cloud refuses
+     * run_once scenarios for now; run() runs them.
      *
-     * Example: $test->scenario('Seed')->runOnce()->step('Create')->post('/products')->json(['name' => 'Load test'])
+     * When one of its requests fails, the load doesn't start, and run() throws an `EngineException`
+     * instead of returning a result. To run a step once for each virtual user, such as a login, use
+     * oncePerVu().
+     *
+     * Example: $test->scenario('Seed')->runOnce()->step('Create')->post('/products')->json(['name' => 'Load test'])->extractJson('product_id', 'id', required: true)
      */
     public function runOnce(): static
     {
@@ -481,10 +488,13 @@ final class ScenarioBuilder
     }
 
     /**
-     * Makes this a teardown scenario: it runs once after every virtual user has stopped, with the
-     * setup variables readable, e.g. to delete seeded data. It takes no weight, no oncePerVu(),
-     * repeat() or forEach() step, and no step group. VoltTest Cloud refuses teardown scenarios for
-     * now; run() runs them.
+     * Makes this a teardown scenario: it runs once after every virtual user has stopped, with the setup
+     * variables readable, e.g. to delete seeded data. It takes no weight, no oncePerVu(), repeat() or
+     * forEach() step, and no step group. VoltTest Cloud refuses teardown scenarios for now; run() runs
+     * them.
+     *
+     * A failed request here counts as a failed request of the test. So the result is Failed, unless the
+     * test has an error limit of its own that allows it.
      *
      * Example: $test->scenario('Cleanup')->teardown()->step('Delete')->delete('/products/${product_id}')
      */
@@ -510,17 +520,17 @@ final class ScenarioBuilder
     }
 
     /**
-     * Sets pass/fail rules for this scenario. An empty list clears them; a later call replaces them.
+     * Sets pass/fail limits (thresholds) for this scenario. An empty list clears them; a later call
+     * replaces them.
      *
      * Example: $scenario->thresholds(['p95 < 800ms', 'iteration_duration < 10s'])
      * Example: $scenario->thresholds([Threshold::p95(below: '500ms'), Threshold::errorRate(below: '1%')->abortOnFail()])
      *
-     * @param array<array-key, mixed> $thresholds A list of threshold strings and Threshold rules.
+     * @param array<array-key, mixed> $thresholds A list of limits, each a string or a `Threshold`.
      *
-     * @throws ConfigException naming thresholds[i] when an entry is not a non-blank string or a
-     *                         Threshold, is not a valid expression for a known metric (with the engine's
-     *                         message), or uses bytes_sent or bytes_received, which the 2.0 engine doesn't
-     *                         measure yet
+     * @throws ConfigException when an entry is not a string or a `Threshold`, is written wrong, such as
+     *                         `'p95 500ms'`, or uses `bytes_sent` or `bytes_received`. The message names
+     *                         the entry, such as `thresholds[0]`.
      */
     public function thresholds(array $thresholds): self
     {
@@ -535,6 +545,8 @@ final class ScenarioBuilder
 
     /**
      * The scenario name, as passed to VoltTest::scenario() or set by the scenario class.
+     *
+     * Example: echo $scenario->getName();
      */
     public function getName(): string
     {
@@ -551,6 +563,11 @@ final class ScenarioBuilder
         return $this->class;
     }
 
+    /**
+     * The weight, as passed to `VoltTest::scenario()` or set by the scenario class; null when none is set.
+     *
+     * Example: echo $scenario->getWeight() ?? 'no weight';
+     */
     public function getWeight(): ?int
     {
         return $this->weight;
@@ -615,14 +632,17 @@ final class ScenarioBuilder
     /**
      * The scenario definition. Keys that are not set are left out; description is always written.
      *
+     * Example: print_r($scenario->toArray());
+     *
      * @return array<string, mixed>
      *
      * @throws ConfigException when runOnce() and teardown() are both called, a runOnce() or teardown()
-     *                         scenario has a weight, a load(), a step group or a oncePerVu(), repeat()
-     *                         or forEach() step, a step inside a step group has oncePerVu(), repeat()
-     *                         or forEach(), a scenario with load() has a weight, startAt() is set
-     *                         without load(), every step is oncePerVu(), or a forEach() sets a variable
-     *                         that a step extracts or the scenario's vars() has
+     *                         scenario has a weight, a load(), a step group or a oncePerVu(), repeat() or
+     *                         forEach() step, a step inside a step group has oncePerVu(), repeat() or
+     *                         forEach(), a scenario with load() has a weight, startAt() is set without
+     *                         load(), every step is oncePerVu(), a step has clearCookies() although the
+     *                         scenario has `cookies(false)`, or a forEach() sets a variable that a step
+     *                         extracts or the scenario's vars() has
      * @throws VoltTestException when a step can't be written
      */
     public function toArray(): array

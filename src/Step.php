@@ -84,12 +84,15 @@ final class Step
     }
 
     /**
-     * Sends a GET request. A later verb replaces the method and the URL.
+     * Sends a GET request. A later call of get(), post() or one of the others replaces the method and the
+     * URL.
      *
      * Example: $step->get('/products?page=2')
      *
      * @param string $url An absolute http(s) URL, a URL starting with ${...}, or a path starting
      *                    with '/' that is appended to the base URL set with VoltTest::target().
+     *                    After the `?`, write `${name|urlencode}` when a value can have a space or
+     *                    a `&`.
      *
      * @throws InvalidRequestValidationException when the URL is not accepted, or a body method
      *                                           was already called (a GET request has no body)
@@ -197,12 +200,12 @@ final class Step
      * and nested arrays keep their type; a string is sent exactly as written. The Content-Type is
      * application/json unless header() sets one. A later body method replaces it.
      *
-     * An empty PHP array is written as [], so use (object) [] for an empty JSON object inside the
-     * body, and json('{}') for an empty object body. A string value that is exactly one reference,
-     * such as '${qty}', is sent with the type of its value. A value from a data file, CSV or JSON, is
-     * always text, so ['qty' => '${qty}'] sends "2": to send a number, write the body as a string, as
-     * in the second example, or use '${expr: int(qty)}'. A key can't hold ${...}; in a body written
-     * as a string it can.
+     * An empty PHP array is written as `[]`, so use `(object) []` for an empty JSON object inside the
+     * body, and `json('{}')` for an empty object body. A string value that is exactly one reference, such
+     * as '${qty}', is sent with the type of its value. A value from a data file, CSV or JSON, is always
+     * text, so ['qty' => '${qty}'] sends "2": to send a number, write the body as a string, as in the
+     * second example, or use '${expr: int(qty)}'. A key can't hold ${...}; in a body written as a string
+     * it can.
      *
      * Example: $step->post('/cart')->json(['sku' => 'A-1', 'qty' => 2, 'price' => 19.9, 'gift' => false])
      * Example: $step->post('/cart')->json('{"sku":"A-1","qty":${qty}}')
@@ -235,10 +238,10 @@ final class Step
     }
 
     /**
-     * Sends a form body (application/x-www-form-urlencoded unless header() sets a Content-Type).
-     * Values are written as given, ints as strings, and URL-encoded during the run, after any
-     * ${...} reference is replaced: a ${name} with no value is sent as %24%7Bname%7D. A field name
-     * can't hold ${...}. A later body method replaces it.
+     * Sends a form body (application/x-www-form-urlencoded unless header() sets a Content-Type). Values
+     * are written as given, ints as strings, and URL-encoded when the request is sent, after any ${...}
+     * reference is replaced: a ${name} with no value is sent as %24%7Bname%7D. A field name can't hold
+     * ${...}. A later body method replaces it.
      *
      * Example: $step->post('/cart')->form(['product_id' => '42', 'qty' => 2, 'email' => '${email}'])
      *
@@ -380,10 +383,10 @@ final class Step
     }
 
     /**
-     * Sets a request header, replacing one with the same name in any case. A list of values sends
-     * the header once per value, in order. A Content-Type set here wins over the one json(),
-     * form(), body() or binaryBody() sends, in either call order; with multipart(), toArray(), run()
-     * and cloud() throw, since the engine sets it with the part boundary.
+     * Sets a request header, replacing one with the same name in any case. A list of values sends the
+     * header once per value, in order. Host, User-Agent and Cookie take one value. A Content-Type set
+     * here wins over the one json(), form(), body() or binaryBody() sends, in either call order; with
+     * multipart(), toArray(), run() and cloud() throw, since the engine sets it with the part boundary.
      *
      * Example: $step->header('X-Request-Id', '${uuid}')
      * Example: $step->header('Accept', ['application/json', 'text/plain'])
@@ -424,11 +427,12 @@ final class Step
     }
 
     /**
-     * Sets the Authorization header to 'Bearer <token>'. ${env.NAME} reads the environment
-     * variable VOLT_TEST_ENV_NAME during the run. run(env: ['NAME' => ...]) and cloud(env: ...) can
-     * give its value instead.
+     * Sets the Authorization header to 'Bearer <token>'. ${env.NAME} reads the environment variable
+     * VOLT_TEST_ENV_NAME while the test runs. run(env: ['NAME' => ...]) and cloud(env: ...) can give its
+     * value instead.
      *
-     * Example: $step->bearer('${env.API_TOKEN}') or $step->bearer('${token}')
+     * Example: $step->bearer('${env.API_TOKEN}')
+     * Example: $step->bearer('${token}')
      *
      * @throws InvalidRequestValidationException when the token has a line break
      */
@@ -440,9 +444,9 @@ final class Step
     }
 
     /**
-     * Sets the Authorization header to HTTP Basic auth for this user and password. The values must
-     * be written out: to read them during the run, put the base64 of user:password in an
-     * environment variable and use header('Authorization', 'Basic ${env.BASIC_AUTH}').
+     * Sets the Authorization header to HTTP Basic auth for this user and password. The values must be
+     * written out. To read them while the test runs, use
+     * `header('Authorization', 'Basic ${env.LOGIN|base64}')` instead, where `LOGIN` is `user:password`.
      *
      * Example: $step->basicAuth('admin', 'secret')
      *
@@ -469,23 +473,22 @@ final class Step
      * a path starting with [0] or [*] reads a response that is a list. When the path finds several
      * values, pick: says which to take; without it, a [*] path takes the first.
      *
-     * A miss (nothing found, or a JSON null) sets the variable to "". With required: true a miss
-     * is also a failed check labelled "extract <variable>", which by default is OnFail::Abort: it
-     * makes the result Failed and ends the virtual user's current iteration. onFail: changes that
-     * and only applies with required: true.
+     * A miss (nothing found, or a JSON null) sets the variable to "". With required: true a miss is also
+     * a failed check named "extract <variable>", which by default is OnFail::Abort: it makes the result
+     * Failed and ends the virtual user's current iteration. onFail: changes that and only applies with
+     * required: true.
      *
-     * Example: $step->extractJson('token', 'data.access_token')
+     * Example: $step->extractJson('token', 'data.access_token', required: true)
      * Example: $step->extractJson('product_id', 'items[*].id', pick: Pick::Random, required: true)
      * Example: $step->extractJson('first_id', '[0].id', required: true, onFail: OnFail::Record)
      *
      * @param string $path A key, key[N] or key[*], or a dotted path of them, optionally starting
      *                     with [N] or [*]. No filters, bracket keys or negative indexes.
      *
-     * @throws ConfigException naming the step when $variable is blank or not valid UTF-8, $path is
-     *                         not a supported path or has a ${...}, onFail: is given without
-     *                         required: true, or the "extract <variable>" label of a required
-     *                         extractor is already used by a check or another required extractor in
-     *                         the step
+     * @throws ConfigException naming the step when $variable is blank or not valid UTF-8, $path is not a
+     *                         supported path or has a ${...}, onFail: is given without required: true, or
+     *                         the name "extract <variable>" of a required extractor is already used by a
+     *                         check or another required extractor in the step
      */
     public function extractJson(string $variable, string $path, ?Pick $pick = null, bool $required = false, ?OnFail $onFail = null): self
     {
@@ -498,16 +501,16 @@ final class Step
     /**
      * Reads the response header $header into $variable, which later steps of the iteration use as
      * ${variable}. The name is matched in any case. When redirects are followed it reads the final
-     * response, so a redirect's Location is not seen. A miss (no such header, or an empty one) sets
-     * the variable to "". With required: true a miss is also a failed check labelled
-     * "extract <variable>", OnFail::Abort unless onFail: says otherwise.
+     * response, so a redirect's Location is not seen. A miss (no such header, or an empty one) sets the
+     * variable to "". With required: true a miss is also a failed check named "extract <variable>",
+     * OnFail::Abort unless onFail: says otherwise.
      *
      * Example: $step->extractHeader('request_id', 'X-Request-Id', required: true)
      *
-     * @throws ConfigException naming the step when $variable is blank or not valid UTF-8, $header
-     *                         is blank, not valid UTF-8 or not a header name, onFail: is given
-     *                         without required: true, or the "extract <variable>" label is
-     *                         already used by a check or another required extractor in the step
+     * @throws ConfigException naming the step when $variable is blank or not valid UTF-8, $header is
+     *                         blank, not valid UTF-8 or not a header name, onFail: is given without
+     *                         required: true, or the name "extract <variable>" is already used by a check
+     *                         or another required extractor in the step
      */
     public function extractHeader(string $variable, string $header, bool $required = false, ?OnFail $onFail = null): self
     {
@@ -518,17 +521,17 @@ final class Step
     }
 
     /**
-     * Reads the cookie $cookie into $variable, which later steps of the iteration use as
-     * ${variable}. It is read from the Set-Cookie headers of the response and of any redirect
-     * followed to reach it. A miss sets the variable to ""; with required: true it is also a failed
-     * check labelled "extract <variable>", OnFail::Abort unless onFail: says otherwise.
+     * Reads the cookie $cookie into $variable, which later steps of the iteration use as ${variable}. It
+     * is read from the Set-Cookie headers of the response and of any redirect followed to reach it. A
+     * miss sets the variable to ""; with required: true it is also a failed check named
+     * "extract <variable>", OnFail::Abort unless onFail: says otherwise.
      *
-     * Example: $step->extractCookie('session', 'PHPSESSID')
+     * Example: $step->extractCookie('session', 'PHPSESSID', required: true)
      *
-     * @throws ConfigException naming the step when $variable is blank or not valid UTF-8, $cookie
-     *                         is blank, not valid UTF-8 or not a cookie name, onFail: is given
-     *                         without required: true, or the "extract <variable>" label is
-     *                         already used by a check or another required extractor in the step
+     * @throws ConfigException naming the step when $variable is blank or not valid UTF-8, $cookie is
+     *                         blank, not valid UTF-8 or not a cookie name, onFail: is given without
+     *                         required: true, or the name "extract <variable>" is already used by a check
+     *                         or another required extractor in the step
      */
     public function extractCookie(string $variable, string $cookie, bool $required = false, ?OnFail $onFail = null): self
     {
@@ -545,16 +548,16 @@ final class Step
      * finds a value. The engine checks the syntax before the first request. pick: chooses among
      * several matches; without it the first match is taken.
      *
-     * A miss sets the variable to ""; with required: true it is also a failed check labelled
+     * A miss sets the variable to ""; with required: true it is also a failed check named
      * "extract <variable>", OnFail::Abort unless onFail: says otherwise.
      *
      * Example: $step->extractRegex('csrf', 'name="_token" value="([^"]+)"', required: true)
      * Example: $step->extractRegex('order_ids', 'data-order="([0-9]+)"', pick: Pick::All)
      *
-     * @throws ConfigException naming the step when $variable is blank or not valid UTF-8,
-     *                         $pattern is blank or not valid UTF-8, onFail: is given without
-     *                         required: true, or the "extract <variable>" label is already used
-     *                         by a check or another required extractor in the step
+     * @throws ConfigException naming the step when $variable is blank or not valid UTF-8, $pattern is
+     *                         blank or not valid UTF-8, onFail: is given without required: true, or the
+     *                         name "extract <variable>" is already used by a check or another required
+     *                         extractor in the step
      */
     public function extractRegex(string $variable, string $pattern, ?Pick $pick = null, bool $required = false, ?OnFail $onFail = null): self
     {
@@ -574,7 +577,7 @@ final class Step
      * elements whose value is not empty. The HTML parser lowercases attribute names, so write
      * $attribute in lowercase. The engine checks the CSS before the first request.
      *
-     * A miss sets the variable to ""; with required: true it is also a failed check labelled
+     * A miss sets the variable to ""; with required: true it is also a failed check named
      * "extract <variable>", OnFail::Abort unless onFail: says otherwise.
      *
      * Example: $step->extractHtml('title', 'h1')
@@ -583,11 +586,11 @@ final class Step
      *
      * @param string|null $attribute Leave it out to read the text.
      *
-     * @throws ConfigException naming the step when $variable or $selector is blank or not valid
-     *                         UTF-8, $attribute is given blank or not valid UTF-8, $selector or
-     *                         $attribute has a ${...}, onFail: is given without required: true, or
-     *                         the "extract <variable>" label is already used by a check or another
-     *                         required extractor in the step
+     * @throws ConfigException naming the step when $variable or $selector is blank or not valid UTF-8,
+     *                         $attribute is given blank or not valid UTF-8, $selector or $attribute has a
+     *                         ${...}, onFail: is given without required: true, or the name
+     *                         "extract <variable>" is already used by a check or another required
+     *                         extractor in the step
      */
     public function extractHtml(string $variable, string $selector, ?string $attribute = null, ?Pick $pick = null, bool $required = false, ?OnFail $onFail = null): self
     {
@@ -609,17 +612,17 @@ final class Step
      * Failed unless onFail: says otherwise. With OnFail::Record it is only counted, and it does not
      * change which responses count as failed requests.
      *
-     * Leave name: out to use the derived label, such as "status in [200,201]". It must be unique
-     * in the step.
+     * Without `name:`, the SDK names the check itself, and a later version can choose another name. Set
+     * `name:` to find the check in the result. The name must be unique in the step.
      *
      * Example: $step->checkStatus(200)
      * Example: $step->checkStatus([200, 201], name: 'created', onFail: OnFail::Abort)
      *
      * @param int|array<array-key, mixed> $codes One HTTP status code from 100 to 599, or a non-empty list of them.
      *
-     * @throws ConfigException naming the step when a code is not an int from 100 to 599, the list
-     *                         is empty, name: is blank or not valid UTF-8, or the label is already
-     *                         used by another check in the step
+     * @throws ConfigException naming the step when a code is not an int from 100 to 599, the list is
+     *                         empty, name: is blank or not valid UTF-8, or the name is already used by
+     *                         another check in the step
      */
     public function checkStatus(int|array $codes, ?string $name = null, OnFail $onFail = OnFail::Fail): self
     {
@@ -632,16 +635,16 @@ final class Step
      * result Failed unless onFail: says otherwise. With OnFail::Record it is only counted, and it does
      * not change which responses count as failed requests.
      *
-     * Leave name: out to use the derived label, such as "status not_in [500]". It must be unique
-     * in the step.
+     * Without `name:`, the SDK names the check itself, and a later version can choose another name. Set
+     * `name:` to find the check in the result. The name must be unique in the step.
      *
      * Example: $step->checkStatusNot([500, 502, 503])
      *
      * @param int|array<array-key, mixed> $codes One HTTP status code from 100 to 599, or a non-empty list of them.
      *
-     * @throws ConfigException naming the step when a code is not an int from 100 to 599, the list
-     *                         is empty, name: is blank or not valid UTF-8, or the label is already
-     *                         used by another check in the step
+     * @throws ConfigException naming the step when a code is not an int from 100 to 599, the list is
+     *                         empty, name: is blank or not valid UTF-8, or the name is already used by
+     *                         another check in the step
      */
     public function checkStatusNot(int|array $codes, ?string $name = null, OnFail $onFail = OnFail::Fail): self
     {
@@ -653,17 +656,17 @@ final class Step
      * makes the result Failed unless onFail: says otherwise. With OnFail::Record it is only counted,
      * and it does not change which responses count as failed requests.
      *
-     * Leave name: out to use the derived label, such as "status between [200,299]". It must be
-     * unique in the step.
+     * Without `name:`, the SDK names the check itself, and a later version can choose another name. Set
+     * `name:` to find the check in the result. The name must be unique in the step.
      *
      * Example: $step->checkStatusBetween(200, 299)
      *
      * @param int $low An HTTP status code from 100 to 599.
      * @param int $high An HTTP status code from $low to 599.
      *
-     * @throws ConfigException naming the step when a code is not from 100 to 599, $low is above
-     *                         $high, name: is blank or not valid UTF-8, or the label is already
-     *                         used by another check in the step
+     * @throws ConfigException naming the step when a code is not from 100 to 599, $low is above $high,
+     *                         name: is blank or not valid UTF-8, or the name is already used by another
+     *                         check in the step
      */
     public function checkStatusBetween(int $low, int $high, ?string $name = null, OnFail $onFail = OnFail::Fail): self
     {
@@ -676,19 +679,20 @@ final class Step
     }
 
     /**
-     * Checks that the response header $header equals $value. The name is matched in any case;
-     * when the header repeats, any of its values may match. The value is compared exactly, and a
-     * ${var} in it is compared as written. A failed check is counted in the check rate unless
-     * onFail: says otherwise.
+     * Checks that the response header $header equals $value. The name is matched in any case; when the
+     * header repeats, any of its values may match. The value is compared exactly, and a ${var} in it is
+     * compared as written. A failed check is only counted: it doesn't make the result Failed. For that,
+     * add `onFail: OnFail::Fail`.
      *
-     * Leave name: out to use the derived label, "header <name> equals". Header labels never show
-     * the value, so two checks of one header need names.
+     * Without `name:`, the SDK names the check itself, and a later version can choose another name. Set
+     * `name:` to find the check in the result. The SDK's name never shows the value, so two checks of one
+     * header need names.
      *
      * Example: $step->checkHeader(header: 'Cache-Control', value: 'no-store')
      *
-     * @throws ConfigException naming the step when $header is blank or not a header name, a string
-     *                         is not valid UTF-8, name: is blank, or the label is already used by
-     *                         another check in the step
+     * @throws ConfigException naming the step when $header is blank or not a header name, a string is not
+     *                         valid UTF-8, name: is blank, or the name is already used by another check
+     *                         in the step
      */
     public function checkHeader(string $header, #[\SensitiveParameter] string $value, ?string $name = null, OnFail $onFail = OnFail::Record): self
     {
@@ -699,17 +703,18 @@ final class Step
     }
 
     /**
-     * Checks that the response header $header, matched in any case, contains $text. A ${var} in
-     * $text is compared as written. A failed check is counted in the check rate unless onFail:
-     * says otherwise.
+     * Checks that the response header $header, matched in any case, contains $text. A ${var} in $text is
+     * compared as written. A failed check is only counted: it doesn't make the result Failed. For that,
+     * add `onFail: OnFail::Fail`.
      *
-     * Leave name: out to use the derived label, "header <name> contains".
+     * Without `name:`, the SDK names the check itself, and a later version can choose another name. Set
+     * `name:` to find the check in the result.
      *
      * Example: $step->checkHeaderContains(header: 'Content-Type', text: 'json')
      *
-     * @throws ConfigException naming the step when $header is blank or not a header name, $text is
-     *                         empty, a string is not valid UTF-8, name: is blank, or the label is
-     *                         already used by another check in the step
+     * @throws ConfigException naming the step when $header is blank or not a header name, $text is empty,
+     *                         a string is not valid UTF-8, name: is blank, or the name is already used by
+     *                         another check in the step
      */
     public function checkHeaderContains(string $header, #[\SensitiveParameter] string $text, ?string $name = null, OnFail $onFail = OnFail::Record): self
     {
@@ -720,16 +725,17 @@ final class Step
     }
 
     /**
-     * Checks that the response has the header $header, matched in any case. A failed check is
-     * counted in the check rate unless onFail: says otherwise.
+     * Checks that the response has the header $header, matched in any case. A failed check is only
+     * counted: it doesn't make the result Failed. For that, add `onFail: OnFail::Fail`.
      *
-     * Leave name: out to use the derived label, "header <name> exists".
+     * Without `name:`, the SDK names the check itself, and a later version can choose another name. Set
+     * `name:` to find the check in the result.
      *
      * Example: $step->checkHeaderExists(header: 'X-Request-Id')
      *
-     * @throws ConfigException naming the step when $header is blank, not a header name or not
-     *                         valid UTF-8, name: is blank, or the label is already used by another
-     *                         check in the step
+     * @throws ConfigException naming the step when $header is blank, not a header name or not valid
+     *                         UTF-8, name: is blank, or the name is already used by another check in the
+     *                         step
      */
     public function checkHeaderExists(string $header, ?string $name = null, OnFail $onFail = OnFail::Record): self
     {
@@ -739,18 +745,19 @@ final class Step
     }
 
     /**
-     * Checks that the response header $header, matched in any case, matches $pattern, in RE2
-     * syntax with no delimiters: '^ok$', not '/^ok$/'. A ${var} in it is read as written. The
-     * engine checks the syntax before the first request. A failed check is counted in the check
-     * rate unless onFail: says otherwise.
+     * Checks that the response header $header, matched in any case, matches $pattern, in RE2 syntax with
+     * no delimiters: '^ok$', not '/^ok$/'. A ${var} in it is read as written. The engine checks the
+     * syntax before the first request. A failed check is only counted: it doesn't make the result Failed.
+     * For that, add `onFail: OnFail::Fail`.
      *
-     * Leave name: out to use the derived label, "header <name> matches".
+     * Without `name:`, the SDK names the check itself, and a later version can choose another name. Set
+     * `name:` to find the check in the result.
      *
      * Example: $step->checkHeaderMatches(header: 'ETag', pattern: '^"[a-f0-9]+"$')
      *
-     * @throws ConfigException naming the step when $header is blank or not a header name,
-     *                         $pattern is empty, a string is not valid UTF-8, name: is blank, or
-     *                         the label is already used by another check in the step
+     * @throws ConfigException naming the step when $header is blank or not a header name, $pattern is
+     *                         empty, a string is not valid UTF-8, name: is blank, or the name is already
+     *                         used by another check in the step
      */
     public function checkHeaderMatches(string $header, #[\SensitiveParameter] string $pattern, ?string $name = null, OnFail $onFail = OnFail::Record): self
     {
@@ -761,17 +768,18 @@ final class Step
     }
 
     /**
-     * Checks that the response body equals $body exactly; '' checks for an empty body. A ${var}
-     * in $body is compared as written. A failed check is counted in the check rate unless
-     * onFail: says otherwise.
+     * Checks that the response body equals $body exactly; '' checks for an empty body. A ${var} in $body
+     * is compared as written. A failed check is only counted: it doesn't make the result Failed. For
+     * that, add `onFail: OnFail::Fail`.
      *
-     * Leave name: out to use the derived label, such as 'body equals "OK"'. It shows the value,
-     * so set a name when the value is secret.
+     * Without `name:`, the SDK names the check itself, and a later version can choose another name. Set
+     * `name:` to find the check in the result. The SDK's name shows the value, so set one when the value
+     * is secret.
      *
      * Example: $step->checkBodyEquals(body: 'OK')
      *
-     * @throws ConfigException naming the step when $body or name: is not valid UTF-8, name: is
-     *                         blank, or the label is already used by another check in the step
+     * @throws ConfigException naming the step when $body or name: is not valid UTF-8, name: is blank, or
+     *                         the name is already used by another check in the step
      */
     public function checkBodyEquals(#[\SensitiveParameter] string $body, ?string $name = null, OnFail $onFail = OnFail::Record): self
     {
@@ -781,17 +789,17 @@ final class Step
     }
 
     /**
-     * Checks that the response body contains $text. A ${var} in $text is compared as written. A
-     * failed check is counted in the check rate unless onFail: says otherwise.
+     * Checks that the response body contains $text. A ${var} in $text is compared as written. A failed
+     * check is only counted: it doesn't make the result Failed. For that, add `onFail: OnFail::Fail`.
      *
-     * Leave name: out to use the derived label, such as 'body contains "Order placed"'. It shows
-     * the value, so set a name when the value is secret.
+     * Without `name:`, the SDK names the check itself, and a later version can choose another name. Set
+     * `name:` to find the check in the result. The SDK's name shows the value, so set one when the value
+     * is secret.
      *
      * Example: $step->checkBodyContains(text: 'Order placed')
      *
-     * @throws ConfigException naming the step when $text is empty, a string is not valid UTF-8,
-     *                         name: is blank, or the label is already used by another check in
-     *                         the step
+     * @throws ConfigException naming the step when $text is empty, a string is not valid UTF-8, name: is
+     *                         blank, or the name is already used by another check in the step
      */
     public function checkBodyContains(#[\SensitiveParameter] string $text, ?string $name = null, OnFail $onFail = OnFail::Record): self
     {
@@ -801,17 +809,18 @@ final class Step
     }
 
     /**
-     * Checks that the response body does not contain $text. A ${var} in $text is compared as
-     * written. A failed check is counted in the check rate unless onFail: says otherwise.
+     * Checks that the response body does not contain $text. A ${var} in $text is compared as written. A
+     * failed check is only counted: it doesn't make the result Failed. For that, add
+     * `onFail: OnFail::Fail`.
      *
-     * Leave name: out to use the derived label, such as 'body not_contains "error"'. It shows the
-     * value, so set a name when the value is secret.
+     * Without `name:`, the SDK names the check itself, and a later version can choose another name. Set
+     * `name:` to find the check in the result. The SDK's name shows the value, so set one when the value
+     * is secret.
      *
      * Example: $step->checkBodyNotContains(text: 'Fatal error')
      *
-     * @throws ConfigException naming the step when $text is empty, a string is not valid UTF-8,
-     *                         name: is blank, or the label is already used by another check in
-     *                         the step
+     * @throws ConfigException naming the step when $text is empty, a string is not valid UTF-8, name: is
+     *                         blank, or the name is already used by another check in the step
      */
     public function checkBodyNotContains(#[\SensitiveParameter] string $text, ?string $name = null, OnFail $onFail = OnFail::Record): self
     {
@@ -821,17 +830,18 @@ final class Step
     }
 
     /**
-     * Checks that the response body matches $pattern, in RE2 syntax with no delimiters: '^ok$',
-     * not '/^ok$/'. A ${var} in it is read as written. The engine checks the syntax before the
-     * first request. A failed check is counted in the check rate unless onFail: says otherwise.
+     * Checks that the response body matches $pattern, in RE2 syntax with no delimiters: '^ok$', not
+     * '/^ok$/'. A ${var} in it is read as written. The engine checks the syntax before the first request.
+     * A failed check is only counted: it doesn't make the result Failed. For that, add
+     * `onFail: OnFail::Fail`.
      *
-     * Leave name: out to use the derived label, such as 'body matches "^ok$"'.
+     * Without `name:`, the SDK names the check itself, and a later version can choose another name. Set
+     * `name:` to find the check in the result.
      *
      * Example: $step->checkBodyMatches(pattern: '"id":\s*[0-9]+')
      *
-     * @throws ConfigException naming the step when $pattern is empty, a string is not valid
-     *                         UTF-8, name: is blank, or the label is already used by another
-     *                         check in the step
+     * @throws ConfigException naming the step when $pattern is empty, a string is not valid UTF-8, name:
+     *                         is blank, or the name is already used by another check in the step
      */
     public function checkBodyMatches(#[\SensitiveParameter] string $pattern, ?string $name = null, OnFail $onFail = OnFail::Record): self
     {
@@ -841,13 +851,13 @@ final class Step
     }
 
     /**
-     * Checks the size of the decoded response body, in bytes. Give exactly one of below:,
-     * atMost:, above:, atLeast: or exactly:, as a named argument: an int number of bytes, or a
-     * string with an optional unit (b, kb, mb, gb, kib, mib or gib; kb is 1000 bytes, kib 1024),
-     * any case.
-     * A failed check is counted in the check rate unless onFail: says otherwise.
+     * Checks the size of the decoded response body, in bytes. Give exactly one of below:, atMost:,
+     * above:, atLeast: or exactly:, as a named argument: an int number of bytes, or a string with an
+     * optional unit (b, kb, mb, gb, kib, mib or gib; kb is 1000 bytes, kib 1024), any case. A failed
+     * check is only counted: it doesn't make the result Failed. For that, add `onFail: OnFail::Fail`.
      *
-     * Leave name: out to use the derived label, such as "body size < 50kb".
+     * Without `name:`, the SDK names the check itself, and a later version can choose another name. Set
+     * `name:` to find the check in the result.
      *
      * Example: $step->checkBodySize(below: '50kb')
      * Example: $step->checkBodySize(above: 0, name: 'has a body')
@@ -858,10 +868,10 @@ final class Step
      * @param int|string|null $atLeast Passes when the size is this or more.
      * @param int|string|null $exactly Passes when the size is this.
      *
-     * @throws ConfigException naming the step when not exactly one of the five is given, the value
-     *                         is not a whole number of bytes, has an operator in it or is below: 0,
-     *                         name: is blank or not valid UTF-8, or the label is already used by
-     *                         another check in the step
+     * @throws ConfigException naming the step when not exactly one of the five is given, the value is not
+     *                         a whole number of bytes, has an operator in it or is below: 0, name: is
+     *                         blank or not valid UTF-8, or the name is already used by another check in
+     *                         the step
      */
     public function checkBodySize(
         int|string|null $below = null,
@@ -882,15 +892,16 @@ final class Step
     }
 
     /**
-     * Checks that the response body is empty. A failed check is counted in the check rate unless
-     * onFail: says otherwise.
+     * Checks that the response body is empty. A failed check is only counted: it doesn't make the result
+     * Failed. For that, add `onFail: OnFail::Fail`.
      *
-     * Leave name: out to use the derived label, "body empty".
+     * Without `name:`, the SDK names the check itself, and a later version can choose another name. Set
+     * `name:` to find the check in the result.
      *
      * Example: $step->checkBodyEmpty()
      *
-     * @throws ConfigException naming the step when name: is blank or not valid UTF-8, or the label
-     *                         is already used by another check in the step
+     * @throws ConfigException naming the step when name: is blank or not valid UTF-8, or the name is
+     *                         already used by another check in the step
      */
     public function checkBodyEmpty(?string $name = null, OnFail $onFail = OnFail::Record): self
     {
@@ -898,15 +909,15 @@ final class Step
     }
 
     /**
-     * Checks that the value at $path in the JSON response body equals $value. A string equals a
-     * JSON string with the same text, true/false a JSON boolean, and a number a JSON number with
-     * the same exact decimal value (42 equals 42.0); there is no conversion between them. A ${var}
-     * in a string is compared as written. A failed check is counted in the check rate unless
-     * onFail: says otherwise.
+     * Checks that the value at $path in the JSON response body equals $value. A string equals a JSON
+     * string with the same text, true/false a JSON boolean, and a number a JSON number with the same
+     * exact decimal value (42 equals 42.0); there is no conversion between them. A ${var} in a string is
+     * compared as written. A failed check is only counted: it doesn't make the result Failed. For that,
+     * add `onFail: OnFail::Fail`.
      *
-     * Paths look like "data.items[0].id"; "$." in front is optional. Leave name: out to use the
-     * derived label, such as "json $.data.items[0].id equals 42". It shows the value, so set a
-     * name when the value is secret.
+     * Paths look like "data.items[0].id"; "$." in front is optional. Without `name:`, the SDK names the
+     * check itself, and a later version can choose another name. Set `name:` to find the check in the
+     * result. The SDK's name shows the value, so set one when the value is secret.
      *
      * Example: $step->checkJson(path: 'data.status', value: 'paid')
      * Example: $step->checkJson(path: 'order.id', value: new JsonNumber('12345678901234567890'))
@@ -918,10 +929,10 @@ final class Step
      *                                                     can't hold exactly. To check for null,
      *                                                     use checkJsonType(type: 'null').
      *
-     * @throws ConfigException naming the step when $path is not a supported path or has a ${...},
-     *                         $value is null, not finite or a whole float of 2^53 or more, a string
-     *                         is not valid UTF-8, name: is blank, or the label is already used by
-     *                         another check in the step
+     * @throws ConfigException naming the step when $path is not a supported path or has a ${...}, $value
+     *                         is null, not finite or a whole float of 2^53 or more, a string is not valid
+     *                         UTF-8, name: is blank, or the name is already used by another check in the
+     *                         step
      */
     public function checkJson(
         string $path,
@@ -937,16 +948,17 @@ final class Step
     }
 
     /**
-     * Checks that the JSON response body has a value at $path; an explicit null counts. A failed
-     * check is counted in the check rate unless onFail: says otherwise.
+     * Checks that the JSON response body has a value at $path; an explicit null counts. A failed check is
+     * only counted: it doesn't make the result Failed. For that, add `onFail: OnFail::Fail`.
      *
-     * Leave name: out to use the derived label, such as "json $.data.token exists".
+     * Without `name:`, the SDK names the check itself, and a later version can choose another name. Set
+     * `name:` to find the check in the result.
      *
      * Example: $step->checkJsonExists(path: 'data.token')
      *
      * @throws ConfigException naming the step when $path is not a supported path or has a ${...}, a
-     *                         string is not valid UTF-8, name: is blank, or the label is already
-     *                         used by another check in the step
+     *                         string is not valid UTF-8, name: is blank, or the name is already used by
+     *                         another check in the step
      */
     public function checkJsonExists(string $path, ?string $name = null, OnFail $onFail = OnFail::Record): self
     {
@@ -956,17 +968,18 @@ final class Step
     }
 
     /**
-     * Checks that the JSON response body has no value at $path: a key is missing, a parent is not
-     * an object or list, or an index is out of range. A body that is not JSON fails. A failed
-     * check is counted in the check rate unless onFail: says otherwise.
+     * Checks that the JSON response body has no value at $path: a key is missing, a parent is not an
+     * object or list, or an index is out of range. A body that is not JSON fails. A failed check is only
+     * counted: it doesn't make the result Failed. For that, add `onFail: OnFail::Fail`.
      *
-     * Leave name: out to use the derived label, such as "json $.error missing".
+     * Without `name:`, the SDK names the check itself, and a later version can choose another name. Set
+     * `name:` to find the check in the result.
      *
      * Example: $step->checkJsonMissing(path: 'error')
      *
      * @throws ConfigException naming the step when $path is not a supported path or has a ${...}, a
-     *                         string is not valid UTF-8, name: is blank, or the label is already
-     *                         used by another check in the step
+     *                         string is not valid UTF-8, name: is blank, or the name is already used by
+     *                         another check in the step
      */
     public function checkJsonMissing(string $path, ?string $name = null, OnFail $onFail = OnFail::Record): self
     {
@@ -976,18 +989,19 @@ final class Step
     }
 
     /**
-     * Checks that the value at $path in the JSON response body is of the JSON type $type. A
-     * failed check is counted in the check rate unless onFail: says otherwise.
+     * Checks that the value at $path in the JSON response body is of the JSON type $type. A failed check
+     * is only counted: it doesn't make the result Failed. For that, add `onFail: OnFail::Fail`.
      *
-     * Leave name: out to use the derived label, such as "json $.data.items is array".
+     * Without `name:`, the SDK names the check itself, and a later version can choose another name. Set
+     * `name:` to find the check in the result.
      *
      * Example: $step->checkJsonType(path: 'data.items', type: 'array')
      *
      * @param string $type One of 'array', 'object', 'string', 'number', 'bool' or 'null'.
      *
-     * @throws ConfigException naming the step when $path is not a supported path or has a ${...},
-     *                         $type is not one of the six, a string is not valid UTF-8, name: is
-     *                         blank, or the label is already used by another check in the step
+     * @throws ConfigException naming the step when $path is not a supported path or has a ${...}, $type
+     *                         is not one of the six, a string is not valid UTF-8, name: is blank, or the
+     *                         name is already used by another check in the step
      */
     public function checkJsonType(string $path, string $type, ?string $name = null, OnFail $onFail = OnFail::Record): self
     {
@@ -1005,12 +1019,14 @@ final class Step
     }
 
     /**
-     * Checks the length of the list at $path in the JSON response body. Give exactly one of
-     * exactly:, below:, atMost:, above: or atLeast:, as a named argument. A plain number means
-     * exactly: checkJsonCount('data.items', 20) passes for a list of 20. A value that is not a
-     * list fails. A failed check is counted in the check rate unless onFail: says otherwise.
+     * Checks the length of the list at $path in the JSON response body. Give exactly one of exactly:,
+     * below:, atMost:, above: or atLeast:, as a named argument. With a plain number, the list must have
+     * exactly that length: `checkJsonCount('data.items', 20)` passes for a list of 20. A value that is
+     * not a list fails. A failed check is only counted: it doesn't make the result Failed. For that, add
+     * `onFail: OnFail::Fail`.
      *
-     * Leave name: out to use the derived label, such as "json $.data.items count > 0".
+     * Without `name:`, the SDK names the check itself, and a later version can choose another name. Set
+     * `name:` to find the check in the result.
      *
      * Example: $step->checkJsonCount(path: 'data.items', above: 0)
      * Example: $step->checkJsonCount(path: 'data.items', exactly: 20, name: 'full page')
@@ -1021,10 +1037,10 @@ final class Step
      * @param int|null $above Passes when the length is more than this.
      * @param int|null $atLeast Passes when the length is this or more.
      *
-     * @throws ConfigException naming the step when $path is not a supported path or has a ${...},
-     *                         not exactly one of the five is given, the value is negative or below:
-     *                         0, name: is blank or not valid UTF-8, or the label is already used by
-     *                         another check in the step
+     * @throws ConfigException naming the step when $path is not a supported path or has a ${...}, not
+     *                         exactly one of the five is given, the value is negative or below: 0, name:
+     *                         is blank or not valid UTF-8, or the name is already used by another check
+     *                         in the step
      */
     public function checkJsonCount(
         string $path,
@@ -1048,18 +1064,19 @@ final class Step
     }
 
     /**
-     * Checks that the value at $path in the JSON response body is a string that matches
-     * $pattern, in RE2 syntax with no delimiters: '^ok$', not '/^ok$/'. Any other type fails. A
-     * ${var} in it is read as written. The engine checks the syntax before the first request. A
-     * failed check is counted in the check rate unless onFail: says otherwise.
+     * Checks that the value at $path in the JSON response body is a string that matches $pattern, in RE2
+     * syntax with no delimiters: '^ok$', not '/^ok$/'. Any other type fails. A ${var} in it is read as
+     * written. The engine checks the syntax before the first request. A failed check is only counted: it
+     * doesn't make the result Failed. For that, add `onFail: OnFail::Fail`.
      *
-     * Leave name: out to use the derived label, such as 'json $.data.email matches "@example\\.com$"'.
+     * Without `name:`, the SDK names the check itself, and a later version can choose another name. Set
+     * `name:` to find the check in the result.
      *
      * Example: $step->checkJsonMatches(path: 'data.email', pattern: '@example\.com$')
      *
      * @throws ConfigException naming the step when $path is not a supported path or has a ${...},
-     *                         $pattern is empty, a string is not valid UTF-8, name: is blank, or the
-     *                         label is already used by another check in the step
+     *                         $pattern is empty, a string is not valid UTF-8, name: is blank, or the name
+     *                         is already used by another check in the step
      */
     public function checkJsonMatches(string $path, #[\SensitiveParameter] string $pattern, ?string $name = null, OnFail $onFail = OnFail::Record): self
     {
@@ -1070,23 +1087,24 @@ final class Step
     }
 
     /**
-     * Checks that the value at $path in the JSON response body is a list with an element equal
-     * to $value, compared as checkJson() compares. It does not look inside strings: to check part
-     * of a string, use checkJsonMatches(). A ${var} in a string is compared as written. A failed
-     * check is counted in the check rate unless onFail: says otherwise.
+     * Checks that the value at $path in the JSON response body is a list with an element equal to $value,
+     * compared as checkJson() compares. It does not look inside strings: to check part of a string, use
+     * checkJsonMatches(). A ${var} in a string is compared as written. A failed check is only counted: it
+     * doesn't make the result Failed. For that, add `onFail: OnFail::Fail`.
      *
-     * Leave name: out to use the derived label, such as 'json $.data.tags contains "sale"'. It
-     * shows the value, so set a name when the value is secret.
+     * Without `name:`, the SDK names the check itself, and a later version can choose another name. Set
+     * `name:` to find the check in the result. The SDK's name shows the value, so set one when the value
+     * is secret.
      *
      * Example: $step->checkJsonContains(path: 'data.tags', value: 'sale')
      *
      * @param string|int|float|bool|JsonNumber|null $value A string ('' included), int, finite
      *                                                     float, true/false, or a JsonNumber.
      *
-     * @throws ConfigException naming the step when $path is not a supported path or has a ${...},
-     *                         $value is null, not finite or a whole float of 2^53 or more, a string
-     *                         is not valid UTF-8, name: is blank, or the label is already used by
-     *                         another check in the step
+     * @throws ConfigException naming the step when $path is not a supported path or has a ${...}, $value
+     *                         is null, not finite or a whole float of 2^53 or more, a string is not valid
+     *                         UTF-8, name: is blank, or the name is already used by another check in the
+     *                         step
      */
     public function checkJsonContains(
         string $path,
@@ -1102,17 +1120,18 @@ final class Step
     }
 
     /**
-     * Checks that the HTML response body has an element that matches the CSS selector $selector.
-     * The engine checks the selector before the first request. A failed check is counted in the
-     * check rate unless onFail: says otherwise.
+     * Checks that the HTML response body has an element that matches the CSS selector $selector. The
+     * engine checks the selector before the first request. A failed check is only counted: it doesn't
+     * make the result Failed. For that, add `onFail: OnFail::Fail`.
      *
-     * Leave name: out to use the derived label, such as "html form#checkout exists".
+     * Without `name:`, the SDK names the check itself, and a later version can choose another name. Set
+     * `name:` to find the check in the result.
      *
      * Example: $step->checkHtmlExists(selector: 'form#checkout')
      *
      * @throws ConfigException naming the step when $selector is blank, has a ${...} or is not valid
-     *                         UTF-8, name: is blank, or the label is already used by another check
-     *                         in the step
+     *                         UTF-8, name: is blank, or the name is already used by another check in the
+     *                         step
      */
     public function checkHtmlExists(string $selector, ?string $name = null, OnFail $onFail = OnFail::Record): self
     {
@@ -1122,19 +1141,20 @@ final class Step
     }
 
     /**
-     * Checks that the text of the first element matching the CSS selector $selector equals
-     * $text. The engine compares the element's text with the white space at both ends trimmed, so
-     * pass $text without it. A ${var} in $text is compared as written. A failed check is counted
-     * in the check rate unless onFail: says otherwise.
+     * Checks that the text of the first element matching the CSS selector $selector equals $text. The
+     * engine compares the element's text with the white space at both ends trimmed, so pass $text without
+     * it. A ${var} in $text is compared as written. A failed check is only counted: it doesn't make the
+     * result Failed. For that, add `onFail: OnFail::Fail`.
      *
-     * Leave name: out to use the derived label, such as 'html h1 equals "Order placed"'. It shows
-     * the value, so set a name when the value is secret.
+     * Without `name:`, the SDK names the check itself, and a later version can choose another name. Set
+     * `name:` to find the check in the result. The SDK's name shows the value, so set one when the value
+     * is secret.
      *
      * Example: $step->checkHtmlText(selector: 'h1', text: 'Order placed')
      *
-     * @throws ConfigException naming the step when $selector is blank or has a ${...}, a string is
-     *                         not valid UTF-8, name: is blank, or the label is already used by
-     *                         another check in the step
+     * @throws ConfigException naming the step when $selector is blank or has a ${...}, a string is not
+     *                         valid UTF-8, name: is blank, or the name is already used by another check
+     *                         in the step
      */
     public function checkHtmlText(string $selector, #[\SensitiveParameter] string $text, ?string $name = null, OnFail $onFail = OnFail::Record): self
     {
@@ -1145,12 +1165,14 @@ final class Step
     }
 
     /**
-     * Checks the total time of this step's request, the same measurement as the duration
-     * thresholds. Give exactly one of below:, atMost:, above:, atLeast: or exactly:, as a named
-     * argument: a Duration, or a string with a number and one unit (us, ms, s or m) such as
-     * '500ms' or '1.5s'. A failed check is counted in the check rate unless onFail: says otherwise.
+     * Checks the time of this step's request, from just before the request is sent until the whole answer
+     * has arrived, redirects included. Limits (thresholds) such as p95 use the same time. Give exactly
+     * one of below:, atMost:, above:, atLeast: or exactly:, as a named argument: a Duration, or a string
+     * with a number and one unit (us, ms, s or m) such as '500ms' or '1.5s'. A failed check is only
+     * counted: it doesn't make the result Failed. For that, add `onFail: OnFail::Fail`.
      *
-     * Leave name: out to use the derived label, such as "timing duration < 500ms".
+     * Without `name:`, the SDK names the check itself, and a later version can choose another name. Set
+     * `name:` to find the check in the result.
      *
      * Example: $step->checkResponseTime(below: '500ms')
      * Example: $step->checkResponseTime(atMost: Duration::seconds(2), onFail: OnFail::Fail)
@@ -1161,10 +1183,9 @@ final class Step
      * @param Duration|string|null $atLeast Passes when the time is this or more.
      * @param Duration|string|null $exactly Passes when the time is this.
      *
-     * @throws ConfigException naming the step when not exactly one of the five is given, the value
-     *                         is not a duration, has an operator in it or is below: 0, name: is
-     *                         blank or not valid UTF-8, or the label is already used by another
-     *                         check in the step
+     * @throws ConfigException naming the step when not exactly one of the five is given, the value is not
+     *                         a duration, has an operator in it or is below: 0, name: is blank or not
+     *                         valid UTF-8, or the name is already used by another check in the step
      */
     public function checkResponseTime(
         Duration|string|null $below = null,
@@ -1185,21 +1206,23 @@ final class Step
     }
 
     /**
-     * Checks that the final URL, after any redirects, equals $url exactly. With redirects off it
-     * is the request URL. A ${var} in $url is compared as written. A failed check is counted in
-     * the check rate unless onFail: says otherwise.
+     * Checks that the final URL, after any redirects, equals $url exactly. With redirects off, the final
+     * URL is the request URL. A ${var} in $url is compared as written. A failed check is only counted: it
+     * doesn't make the result Failed. For that, add `onFail: OnFail::Fail`.
      *
-     * Leave name: out to use the derived label, such as 'url equals "https://shop.example.com/cart"'.
+     * Without `name:`, the SDK names the check itself, and a later version can choose another name. Set
+     * `name:` to find the check in the result. The SDK's name shows the value, so set one when the value
+     * is secret.
      *
      * Example: $step->checkFinalUrl(url: 'https://shop.example.com/cart')
      *
-     * @param string $url An absolute http(s) URL with a lower-case scheme, a host, a numeric port
-     *                    if any, and valid %XX escapes. To check part of it, use
-     *                    checkFinalUrlContains().
+     * @param string $url An absolute http(s) URL with a lower-case scheme, a host, a numeric port if any,
+     *                    and valid %XX escapes. To check part of it, use checkFinalUrlContains(), which
+     *                    also looks in the part after the `?`.
      *
-     * @throws ConfigException naming the step when $url is not an absolute http(s) URL, a string
-     *                         is not valid UTF-8, name: is blank, or the label is already used by
-     *                         another check in the step
+     * @throws ConfigException naming the step when $url is not an absolute http(s) URL, a string is not
+     *                         valid UTF-8, name: is blank, or the name is already used by another check
+     *                         in the step
      */
     public function checkFinalUrl(#[\SensitiveParameter] string $url, ?string $name = null, OnFail $onFail = OnFail::Record): self
     {
@@ -1214,17 +1237,20 @@ final class Step
     }
 
     /**
-     * Checks that the final URL, after any redirects, contains $text. With redirects off it is
-     * the request URL. A ${var} in $text is compared as written. A failed check is counted in the
-     * check rate unless onFail: says otherwise.
+     * Checks that the final URL, after any redirects, contains $text. The part after the `?` counts too:
+     * '/cart' is also in `/login?next=/cart`. To be sure that no redirect led to another page, use
+     * checkFinalUrl(). With redirects off, the final URL is the request URL. A ${var} in $text is
+     * compared as written. A failed check is only counted: it doesn't make the result Failed. For that,
+     * add `onFail: OnFail::Fail`.
      *
-     * Leave name: out to use the derived label, such as 'url contains "/cart"'.
+     * Without `name:`, the SDK names the check itself, and a later version can choose another name. Set
+     * `name:` to find the check in the result. The SDK's name shows the value, so set one when the value
+     * is secret.
      *
-     * Example: $step->checkFinalUrlContains(text: '/cart')
+     * Example: $step->post('/checkout')->checkFinalUrlContains(text: '/thank-you')
      *
-     * @throws ConfigException naming the step when $text is empty, a string is not valid UTF-8,
-     *                         name: is blank, or the label is already used by another check in
-     *                         the step
+     * @throws ConfigException naming the step when $text is empty, a string is not valid UTF-8, name: is
+     *                         blank, or the name is already used by another check in the step
      */
     public function checkFinalUrlContains(#[\SensitiveParameter] string $text, ?string $name = null, OnFail $onFail = OnFail::Record): self
     {
@@ -1234,18 +1260,21 @@ final class Step
     }
 
     /**
-     * Checks that the final URL, after any redirects, matches $pattern, in RE2 syntax with no
-     * delimiters: '^ok$', not '/^ok$/'. With redirects off it is the request URL. A ${var} in it
-     * is read as written. The engine checks the syntax before the first request. A failed check
-     * is counted in the check rate unless onFail: says otherwise.
+     * Checks that the final URL, after any redirects, matches $pattern, in RE2 syntax with no delimiters:
+     * '^ok$', not '/^ok$/'. Start the pattern with `^` and the whole address, or it can also match in the
+     * part after the `?`, such as in `/login?next=/orders/15`. With redirects off, the final URL is the
+     * request URL. A ${var} in it is read as written. The engine checks the syntax before the first
+     * request. A failed check is only counted: it doesn't make the result Failed. For that, add
+     * `onFail: OnFail::Fail`.
      *
-     * Leave name: out to use the derived label, such as 'url matches "/orders/[0-9]+$"'.
+     * Without `name:`, the SDK names the check itself, and a later version can choose another name. Set
+     * `name:` to find the check in the result. The SDK's name shows the pattern, so set one when the
+     * pattern is secret.
      *
-     * Example: $step->checkFinalUrlMatches(pattern: '/orders/[0-9]+$')
+     * Example: $step->checkFinalUrlMatches(pattern: '^https://shop\.example\.com/orders/[0-9]+$')
      *
-     * @throws ConfigException naming the step when $pattern is empty, a string is not valid
-     *                         UTF-8, name: is blank, or the label is already used by another
-     *                         check in the step
+     * @throws ConfigException naming the step when $pattern is empty, a string is not valid UTF-8, name:
+     *                         is blank, or the name is already used by another check in the step
      */
     public function checkFinalUrlMatches(#[\SensitiveParameter] string $pattern, ?string $name = null, OnFail $onFail = OnFail::Record): self
     {
@@ -1256,15 +1285,17 @@ final class Step
 
     /**
      * Checks that the response, or a redirect followed to reach it, sets the cookie $cookie in a
-     * Set-Cookie header. A failed check is counted in the check rate unless onFail: says otherwise.
+     * Set-Cookie header. A failed check is only counted: it doesn't make the result Failed. For that, add
+     * `onFail: OnFail::Fail`.
      *
-     * Leave name: out to use the derived label, "cookie <name> exists".
+     * Without `name:`, the SDK names the check itself, and a later version can choose another name. Set
+     * `name:` to find the check in the result.
      *
      * Example: $step->checkCookieExists(cookie: 'session')
      *
-     * @throws ConfigException naming the step when $cookie is blank, not a cookie name or not
-     *                         valid UTF-8, name: is blank, or the label is already used by another
-     *                         check in the step
+     * @throws ConfigException naming the step when $cookie is blank, not a cookie name or not valid
+     *                         UTF-8, name: is blank, or the name is already used by another check in the
+     *                         step
      */
     public function checkCookieExists(string $cookie, ?string $name = null, OnFail $onFail = OnFail::Record): self
     {
@@ -1274,18 +1305,18 @@ final class Step
     }
 
     /**
-     * Checks that the expression $expr is true for the response. It is written as in skipIf() and
-     * reads the same names, with this response's status and the values this step extracted, and also
-     * body, duration_ms, json('path'), header('name') and cookie('name'). Headers and cookies are
-     * text: a number needs int(), as in int(header('X-Count')) > 0. A data column, extracted value or
-     * forEach() variable named body or duration_ms hides the response's; a vars() entry does not.
-     * A JSON path that isn't in the response and a variable with no value both read as "", so
-     * json("user.id") == user_id is true when both are missing, as after a failed login. Check that
-     * the variable is not "" first, as the last example does.
+     * Checks that the expression $expr is true for the response. It is written as in skipIf() and reads
+     * the same names, with this response's status and the values this step extracted, and also body,
+     * duration_ms, json('path'), header('name') and cookie('name'). Headers and cookies are text: a
+     * number needs int(), as in `int(header('X-Count')) > 0`. A data column, extracted value or forEach()
+     * variable named body or duration_ms hides the response's; a vars() entry does not. A JSON path that
+     * isn't in the response and a variable with no value both read as "", so `json("user.id") == user_id`
+     * is true when both are missing, as after a failed login. Check that the variable is not "" first, as
+     * the last example does.
      *
-     * A failed assert is counted in the check rate unless onFail: says otherwise. An $expr that can't
-     * be evaluated, or is not true or false, fails the assert in the same way; in skipIf() it fails
-     * the request. The name is required, and unique in the step.
+     * A failed assert is only counted: it doesn't make the result Failed. For that, add
+     * `onFail: OnFail::Fail`. An $expr that can't be evaluated, or is not true or false, fails the assert
+     * in the same way; in skipIf() it fails the request. The name is required, and unique in the step.
      *
      * Example: $step->assert("status == 200 && len(json('items')) > 0", name: 'has items')
      * Example: $step->assert('duration_ms < 500', name: 'fast', onFail: OnFail::Fail)
@@ -1307,10 +1338,12 @@ final class Step
     }
 
     /**
-     * Sets the pause after this step, as ScenarioBuilder::thinkTime() does for every step: a duration, or
-     * a range 'MIN-MAX' for a random pause between the two. A later call replaces it.
+     * Sets the pause after this step, instead of the scenario's `thinkTime()`: a duration, or a range
+     * 'MIN-MAX' for a random pause between the two. For almost no pause, write '1ms'. A later call
+     * replaces it.
      *
-     * Example: $step->thinkTime('1s-3s') or $step->thinkTime(Duration::seconds(1), Duration::seconds(3))
+     * Example: $step->thinkTime('1s-3s')
+     * Example: $step->thinkTime(Duration::seconds(1), Duration::seconds(3))
      *
      * @throws ConfigException naming think_time when the value is not a duration or a range, or
      *                         with $max when either argument is not one duration or $max is
@@ -1328,18 +1361,18 @@ final class Step
     }
 
     /**
-     * Sets pass/fail rules for this step alone. An empty list clears them; a later call replaces
-     * them. Iteration metrics (iterations, iteration_duration...) belong on the test or a scenario.
+     * Sets pass/fail limits (thresholds) for this step alone. An empty list clears them; a later call
+     * replaces them. Iteration metrics, such as `iterations` and `iteration_duration`, belong on the test
+     * or a scenario.
      *
      * Example: $step->thresholds(['p95 < 300ms', 'check_rate > 99.5%'])
      * Example: $step->thresholds([Threshold::p95(below: '500ms'), Threshold::errorRate(below: '1%')->abortOnFail()])
      *
-     * @param array<array-key, mixed> $thresholds A list of threshold strings and Threshold rules.
+     * @param array<array-key, mixed> $thresholds A list of limits, each a string or a `Threshold`.
      *
-     * @throws ConfigException naming thresholds[i] when an entry is not a non-blank string or a
-     *                         Threshold, is not a valid expression for a known metric (with the engine's
-     *                         message), uses an iteration metric, or uses bytes_sent or bytes_received,
-     *                         which the 2.0 engine doesn't measure yet
+     * @throws ConfigException when an entry is not a string or a `Threshold`, is written wrong, such as
+     *                         `'p95 500ms'`, or uses an iteration metric, `bytes_sent` or
+     *                         `bytes_received`. The message names the entry, such as `thresholds[0]`.
      */
     public function thresholds(array $thresholds): self
     {
@@ -1353,16 +1386,17 @@ final class Step
     }
 
     /**
-     * Sets whether this step follows redirects, overriding http(followRedirects:, maxRedirects:)
-     * for it. With false, checks and extractors see the 3xx response and its Location header. A
-     * later call replaces both values.
+     * Sets whether this step follows redirects, overriding `http(followRedirects:, maxRedirects:)` for
+     * it. Without this call, redirects are followed, unless `http(followRedirects: false)` is set. With
+     * false, checks and extractors see the 3xx response and its Location header. Without a status check,
+     * that redirect counts as a success. A later call replaces both values.
      *
      * Example: $step->get('/old-link')->followRedirects(false)->checkStatus(301)
      * Example: $step->get('/login')->followRedirects(true, max: 3)
      *
-     * @param int|null $max Most redirects the request follows, 1 or more; a request that needs more
-     *                      fails with too_many_redirects. Null keeps the test's maxRedirects. There is
-     *                      no max 0: use followRedirects(false).
+     * @param int|null $max Most redirects the request follows, 1 or more; a request that needs more fails
+     *                      with too_many_redirects. Null keeps the test's maxRedirects. There is no max
+     *                      0: use `followRedirects(false)`.
      *
      * @throws ConfigException when $max is below 1, or is given with $follow false
      */
@@ -1394,10 +1428,10 @@ final class Step
      * who logged in once stays logged in. Its other extracted values still start unset, and other
      * scenarios see nothing it keeps.
      *
-     * In a runOnce() or teardown() scenario, or on a step inside a step group, toArray(), run() and
-     * cloud() throw.
+     * The scenario needs at least one step without oncePerVu(). Without one, toArray(), run() and cloud()
+     * throw. They also throw in a runOnce() or teardown() scenario, and on a step inside a step group.
      *
-     * Example: $scenario->step('Login')->post('/login')->json(['email' => '${email}'])->extractJson('token', 'token')->oncePerVu()
+     * Example: $scenario->step('Login')->post('/login')->json(['email' => '${email}'])->extractJson('token', 'token', required: true)->oncePerVu()
      */
     public function oncePerVu(): static
     {
@@ -1421,10 +1455,13 @@ final class Step
      * - iteration (from 0), vu_id (from 1; 0 in a runOnce() or teardown() scenario) and scenario.
      *
      * Values from extractJson(), and forEach() elements taken from them, keep their JSON type. Other
-     * variables are text, or a list of text with Pick::All. One that is not set or not found is "".
-     * Text never equals a number: qty == 0 is false and qty > 0 is an error, so write int(qty) > 0,
-     * an error for "" or other text that is not a whole number. An error, or a result that is not
-     * true or false, is a failed request and the step sends nothing.
+     * variables are text, or a list of text with Pick::All. One that is not set or not found is "". Text
+     * never equals a number: `qty == 0` is false and `qty > 0` is an error, so write `int(qty) > 0`, an
+     * error for "" or other text that is not a whole number. An error, or a result that is not true or
+     * false, is a failed request and the step sends nothing.
+     *
+     * A name that you misspell is "" too, and that is not an error. The step can then be skipped every
+     * time while the result stays Passed. `StepResult::$skipped` shows how often it was skipped.
      *
      * A data column, extracted value or forEach() variable named like a built-in hides it: after
      * extractJson('status', 'state'), status is the extracted value. A vars() entry does not.
@@ -1509,11 +1546,12 @@ final class Step
     }
 
     /**
-     * Runs this step once for each element of a list, with the element in ${$var}. The list is a
-     * variable such as one extractJson() gets with pick: Pick::All. At most 1000 elements run.
+     * Runs this step once for each element of a list, with the element in ${$var}. The list is a variable
+     * such as one extractJson() gets with `pick: Pick::All`. At most 1000 elements run. A longer list
+     * gives no error: the rest is left out.
      *
      * An empty list runs nothing and is not a failure. The same goes for "", which an extractor that
-     * found nothing sets: give the extractor required: true to make the result Failed then. A variable
+     * found nothing sets: give the extractor `required: true` to make the result Failed then. A variable
      * with no value in this iteration, or with any other value that is not a list, is a failed request.
      *
      * It can't be used with repeat(). In a runOnce() or teardown() scenario, or on a step inside a
@@ -1569,7 +1607,8 @@ final class Step
 
     /**
      * Sets the most time for the whole request, redirects and the body included, overriding
-     * http(timeout:) for this step. A request that takes longer fails. A later call replaces it.
+     * `http(timeout:)` for this step. A request that takes longer fails. A later call replaces it.
+     * Without it, `http(timeout:)` applies, 30 seconds by default.
      *
      * Example: $step->get('/search?q=shoes')->timeout('2s')
      *
@@ -1588,7 +1627,7 @@ final class Step
 
     /**
      * Sets whether this step reads and drops its response body without keeping it, overriding
-     * http(discardBodies:) for it: false keeps the body. A later call replaces it.
+     * `http(discardBodies:)` for it: false keeps the body. A later call replaces it.
      *
      * true can't be used on a step that reads the body: a checkBodyEquals(), checkBodyContains(),
      * checkBodyNotContains(), checkBodyMatches(), checkJson*() or checkHtml*() check, an assert(),
@@ -1633,11 +1672,11 @@ final class Step
      * Drops the cookies this scenario kept from earlier responses before this step's request. The
      * cookies set with cookies() are still sent, and other scenarios keep theirs.
      *
-     * Every iteration starts without cookies, except in a scenario with a oncePerVu() step. When that
-     * step is not the login, call this on the login, so that each login starts logged out. After a
-     * oncePerVu() login the session cookie is gone for good, because that login doesn't run again.
+     * Every iteration starts without cookies, except in a scenario with a oncePerVu() step. There, call
+     * this on a login that runs in every iteration, so that it starts logged out. Don't use it after a
+     * oncePerVu() login: that login doesn't run again.
      *
-     * toArray(), run() and cloud() throw when the scenario has cookies(false), which keeps none.
+     * toArray(), run() and cloud() throw when the scenario has `cookies(false)`, which keeps none.
      *
      * Example: $scenario->step('Log in again')->post('/login')->clearCookies()
      */
@@ -1649,11 +1688,10 @@ final class Step
     }
 
     /**
-     * Marks the response as binary, such as an image or a PDF: the http(debug: true) log shows the
-     * body's size instead of its bytes. checkBody*() checks and extractRegex() read the raw bytes,
-     * as they do without it. It can't be used with checkJson*() or checkHtml*() checks or an
-     * extractJson() or extractHtml() extractor, which read the body as text: toArray(), run() and
-     * cloud() throw.
+     * Marks the response as binary, such as an image or a PDF. It only changes the log of
+     * `http(debug: true)`, which run() doesn't show. It can't be used with checkJson*() or checkHtml*()
+     * checks or an extractJson() or extractHtml() extractor, which read the body as text: toArray(),
+     * run() and cloud() throw.
      *
      * Example: $scenario->step('Invoice')->get('/invoices/42.pdf')->binaryResponse()->checkBodyContains('%PDF-')
      */
@@ -1665,11 +1703,17 @@ final class Step
     }
 
     /**
+     * The step definition: its request, its checks, the values it extracts and its other settings. Keys
+     * that are not set are left out.
+     *
+     * Example: print_r($step->toArray());
+     *
      * @return array<string, mixed>
      *
-     * @throws ConfigException when no verb was called, discardBody() is set on a step that reads
-     *                         the body, binaryResponse() is set on a step with a json or html check
-     *                         or extractor, or a Content-Type header is set with multipart()
+     * @throws ConfigException when get(), post() or another request method was never called,
+     *                         discardBody() is set on a step that reads the body, binaryResponse() is set
+     *                         on a step with a json or html check or extractor, or a Content-Type header
+     *                         is set with multipart()
      */
     public function toArray(): array
     {

@@ -6,9 +6,9 @@
 Call to private VoltTest\VoltTest::__construct() from global scope
 ```
 
-Other old names give an error such as `Call to undefined method VoltTest\VoltTest::setVirtualUsers()`. To upgrade a test:
+Other old names give an error such as `Call to undefined method VoltTest\VoltTest::setVirtualUsers()`. Most old arguments give an error too: `post($url, $body)` gives `step 'Login': post() takes only a URL in 2.0; pass the body with json(), form() or body()`, and `run(true)` and `scenario('Buyer', 'Buys a lamp')` give a `TypeError`. To upgrade a test:
 
-1. Run `composer require volt-test/php-sdk:^2.0`. A `^1.2` in your `composer.json` never updates to 2.0. `volt-test/laravel-performance-testing` 1.x needs SDK 1.x, so Composer can't install it together with SDK 2.0: stay on SDK 1.x until that package has its own 2.0.
+1. Run `composer require volt-test/php-sdk:^2.0`. A `^1.2` in your `composer.json` never updates to 2.0. 2.0 also needs the package `symfony/process`: if Composer stops because your project has an older version, add `-W`. `volt-test/laravel-performance-testing` 1.x needs SDK 1.x, so Composer can't install it together with SDK 2.0. If you use that package, stay on SDK 1.x.
 2. Put `->http(followRedirects: false)` on the test. 2.0 follows redirects and 1.x did not. With this line your old status checks keep their meaning.
 3. Replace the old names with the tables in [New names](#new-names), [TestResult is now Result](#testresult-is-now-result) and, for cloud tests, [Cloud runs](#cloud-runs).
 4. End the script with `exit($result->passed() ? 0 : 1);`. `run()` prints Passed or Failed, but without this line the script ends with 0 also when the result is Failed.
@@ -16,7 +16,7 @@ Other old names give an error such as `Call to undefined method VoltTest\VoltTes
 
 ## The same test in 1.x and 2.0
 
-Both read a `users.csv` with the columns `email` and `password`.
+Both read a `users.csv` with the columns `email` and `password`. To try them without an app of your own, start the small [practice app](https://volt-test.com/docs/php/practice-app). Its accounts are `user1@example.com` with `password1`, `user2@example.com` with `password2`, and so on.
 
 ```php
 <?php
@@ -31,16 +31,16 @@ $test->setVirtualUsers(3)->setDuration('10s');
 
 $buyer = $test->scenario('Buyer');
 $buyer->autoHandleCookies()->setThinkTime('1s');
-$buyer->setDataSourceConfiguration(new DataSourceConfiguration('users.csv', 'unique', true));
+$buyer->setDataSourceConfiguration(new DataSourceConfiguration('users.csv', 'sequential', true));
 
 $buyer->step('Login')
-    ->post('http://localhost:8000/login', '{"email":"${email}","password":"${password}"}')
+    ->post('http://127.0.0.1:8000/api/login', '{"email":"${email}","password":"${password}"}')
     ->header('Content-Type', 'application/json')
     ->validateStatus('logged in', 200)
-    ->extractFromJson('token', 'data.token');
+    ->extractFromJson('token', 'token');
 
 $buyer->step('Orders')
-    ->get('http://localhost:8000/orders')
+    ->get('http://127.0.0.1:8000/orders')
     ->header('Authorization', 'Bearer ${token}')
     ->validateStatus('orders', 200);
 
@@ -60,19 +60,19 @@ use VoltTest\Load\Load;
 use VoltTest\VoltTest;
 
 $test = VoltTest::create('Orders')
-    ->target('http://localhost:8000')
+    ->target('http://127.0.0.1:8000') // the address of your app
     ->http(followRedirects: false)
     ->load(Load::constant(virtualUsers: 3, duration: '10s'));
 
 $buyer = $test->scenario('Buyer')
     ->thinkTime('1s')
-    ->data(Csv::file('users.csv', mode: 'unique', header: true));
+    ->data(Csv::file('users.csv', mode: 'sequential', header: true));
 
 $buyer->step('Login')
-    ->post('/login')
+    ->post('/api/login')
     ->json(['email' => '${email}', 'password' => '${password}'])
     ->checkStatus(200, name: 'logged in')
-    ->extractJson('token', 'data.token', required: true);
+    ->extractJson('token', 'token', required: true);
 
 $buyer->step('Orders')
     ->get('/orders')
@@ -93,6 +93,11 @@ PHP does not stop these lines. The test runs, but it does something else.
 | `->checkStatus(200)` for a page that redirects | follows the redirect, so a login page that answers 200 passes | `->http(followRedirects: false)` on the test |
 | `->target($url, '60s')` | ignores `'60s'` | `->target($url)->http(idleTimeout: '60s')` |
 | `->scenario('Buyer', '12')` | uses a description that is a number as the weight, unless the file has `strict_types=1` | `->scenario('Buyer', description: '12')` |
+| a scenario without `->autoHandleCookies()` | sends cookies back inside an iteration | `->cookies(false)` on the scenario |
+| an extractor without `required: true` | lets the request pass when the value is missing, and the next step sends an empty one | `required: true` on the extractor |
+| `$result instanceof TestResult` | is always false, because this class is gone, so an `exit(1)` that depends on it never runs | `$result->passed()`, without the `instanceof` |
+| `$scenario instanceof Scenario` | is always false, because `scenario()` returns a `ScenarioBuilder` | `$scenario instanceof ScenarioBuilder` |
+| `catch (InvalidJsonPathException $e)` or `catch (InvalidRegexException $e)` | never catches anything, because these classes are gone | `catch (VoltTestException $e)` |
 | `$test->run();` as the last line | prints the result, but ends with 0, also when the result is Failed | `$result = $test->run();` and `exit($result->passed() ? 0 : 1);` |
 
 ## New names
@@ -141,6 +146,8 @@ PHP does not stop these lines. The test runs, but it does something else.
 | `VoltTest\Scenario` as a type, or `new Scenario('Buyer')` | `VoltTest\ScenarioBuilder`, which `$test->scenario('Buyer')` returns |
 
 - Give every scenario a weight, or none. In 1.x a scenario without a weight had 100.
+- In a test with several scenarios, 1.x never ran the last scenario when its weight was 1, for example with the weights 3 and 1. 2.0 runs it, so your app can get requests it did not get before.
+- With small weights, the mix changes too: 1.x ran the first scenario too often and the last one too rarely. The weights 1 and 3 gave about half and half, and 3 and 2 about 4 to 1. 2.0 follows the weights. With weights such as 70 and 30, the difference is too small to see.
 - Two scenarios in a test, two steps in a scenario and two checks in a step can no longer have the same name.
 
 ### Step
@@ -157,10 +164,11 @@ PHP does not stop these lines. The test runs, but it does something else.
 | `->extractFromRegex('csrf', 'name="_token" value="([^"]+)"')` | `->extractRegex('csrf', 'name="_token" value="([^"]+)"', required: true)` |
 | `->extractFromHtml('id', 'a.product', 'data-id')` | `->extractHtml('id', 'a.product', attribute: 'data-id', required: true)` |
 | `->setThinkTime('1s')` | `->thinkTime('1s')` |
+| `->toArray()` | same name, but the array has the 2.0 keys |
 
-- **Missing values:** in 1.x a request failed when an extractor found nothing, and `required: true` keeps that. It also ends the iteration there; in 1.x the next step still ran. Leave it out when the value may be missing; an empty value is then sent.
+- **Missing values:** in 1.x a request failed when an extractor found nothing, and `required: true` keeps that. It also ends the iteration there; in 1.x the next step still ran. Leave it out when the value may be missing; an empty value is then sent. A JSON `null` now counts as missing; 1.x sent the text `<nil>`.
 - **JSON bodies:** `json()` sends your old string exactly as written. It also takes an array, but that can send something else: in `json(['id' => '${id}'])` a number from a CSV file becomes the text `"7"`, and `json([])` sends `[]`, not `{}`.
-- **Form bodies:** `body($body, contentType: 'application/x-www-form-urlencoded')` sends your old string. `form(['q' => 'desk lamp'])` takes plain values and URL-encodes them. All three methods set the `Content-Type`, so you can remove that `header()` line.
+- **Form bodies:** `body($body, contentType: 'application/x-www-form-urlencoded')` sends your old string. `form(['q' => 'desk lamp'])` takes plain values and URL-encodes them. All three methods set the `Content-Type`, so you can remove your own `header()` line when it has the same value. Keep any other value, such as `application/vnd.api+json`: your own header wins.
 - **JSON paths:** `'data.token'` and `'$.data.token'` are the same, and `'[0].id'` reads the first element of a list. A path with two indexes in a row, such as `'rows[0][1]'`, is refused.
 - **Fixed text:** a `${...}` in a JSON path, a CSS selector or an attribute is refused, because the engine would look for that text as written.
 - **Exceptions:** a wrong JSON path throws `ConfigException`, a `VoltTestException`, and a wrong regular expression makes `run()` throw `EngineException`. `InvalidJsonPathException` and `InvalidRegexException` are gone.
@@ -186,11 +194,12 @@ PHP does not stop these lines. The test runs, but it does something else.
 | `getRawOutput()` | `->toJson()` (the document, not text) |
 | `getAllMetrics()` | `->toArray()` |
 
-- **Times** are `VoltTest\Duration` objects, or null when there is no value. `(string)` gives text such as `51.679ms` or `1s502ms`. Compare with `toMilliseconds()`, which gives a number, never with the text.
+- **Times** are `VoltTest\Duration` objects. When no request finished, `max` and the percentiles are null, and `min` and `avg` are 0. `(string)` gives text such as `51.679ms` or `1s502ms`. Compare with `toMilliseconds()`, which gives a number, never with the text.
+- **The success rate:** decide with `$result->passed()`, not with an old line such as `if ($result->getSuccessRate() < 99) { exit(1); }`. When no request finished, `errorRate` is 0, so the new code gives 100 where 1.x gave 0, and the script no longer ends with 1. `passed()` is false there. This happens when an app never answers and the [stop grace](#start-and-end-of-a-test) is shorter than the request timeout.
 - **`$result->duration`** is the time from start to end, so it includes any stop grace. `->summary->rps` divides by that whole time.
 - **`toArray()` is the engine's result document**, with keys such as `summary.p95_latency_ms`. The 1.x keys, such as `responseTime.p95`, are gone.
-- **A Failed test** returns a `Result` with `passed()` false; `run()` does not throw for it. `failures()` lists the thresholds and checks that failed. It can be empty, so decide with `passed()`.
-- **`$result->errors`** says why requests failed. `run()` prints the most frequent errors, such as `1x [Orders] GET http://localhost:8000/orders: http_500`. The `message` of an error has the whole address, so it can hold a password or a token that `run()` does not print.
+- **A Failed test** returns a `Result` with `passed()` false; `run()` does not throw for it. `failures()` lists the limits and checks that failed. It can be empty, so decide with `passed()`.
+- **`$result->errors`** says why requests failed. `run()` prints the most frequent errors, such as `1x [Orders] GET http://127.0.0.1:8000/orders: http_500`. The `message` of an error has the whole address, so it can hold a password or a token that `run()` does not print.
 
 ### What run() prints
 
@@ -200,7 +209,7 @@ PHP does not stop these lines. The test runs, but it does something else.
 - a cron job, because cron mails what is printed
 - a worker that runs for a long time and writes its own messages
 
-The text is for people, and its words can change in any version, so don't read it in code as you may have done with `getRawOutput()`: use `$result`. An address is printed without its user name and password, and without what follows `?` or `#`. The message of an exception shows it the same way. When it isn't clear where a password ends, only `https://...` is printed. In a user name or password, write `/`, `?` and `#` as `%2F`, `%3F` and `%23`: an address with a raw one doesn't work anyway. A secret in the path, such as `/reset/abc123`, does show, and so can the value that a check without a `name:` expects. Write a secret as `${env.NAME}` and pass it with `run(env: [...])`: then only `${env.NAME}` is printed.
+The text is for people, and its words can change in any version, so don't read it in code as you may have done with `getRawOutput()`: use `$result`. An address is printed without its user name and password, and without what follows `?` or `#`. The message of an exception shows it the same way. When it isn't clear where a password ends, only `https://...` is printed. In a user name or password, write `/`, `?` and `#` as `%2F`, `%3F` and `%23`: an address with a raw one doesn't work anyway. A secret in the path, such as `/reset/abc123`, does show, and so can the value that a check without a `name:` expects. Write a secret as `${env.NAME}` and pass it with `run(env: [...])`: then `${env.NAME}` is printed and not its value, except the host of an address, which some connection errors name. A secret never belongs in the host.
 
 For live progress, pass a function. It gets a `Progress` about once a second:
 
@@ -218,11 +227,11 @@ In 1.x a failed request was only counted, and your script decided. 2.0 adds a pa
 
 A request fails when:
 
-- its status is not expected. Without a status check, 200 to 399 is expected; 1.x accepted 200 to 499. So **a 404, 419 or 429 is now a failed request**. Where that answer is right, use `checkStatus(404)` on the step, or a list such as `checkStatus([201, 409])`. For the whole test, use `$test->expectedStatuses([200, 404])`.
+- its status is not expected. Without a status check, 200 to 399 is expected; 1.x accepted 200 to 499. So **a 404, 419 or 429 is now a failed request**. Where that answer is right, use `checkStatus(404)` on the step, or a list such as `checkStatus([201, 409])`. `checkStatus(503)` makes a 503 a success; 1.x failed it even with `validateStatus('down', 503)`. For the whole test, use `$test->expectedStatuses([200, 404])`.
 - no answer comes back before its timeout, or the connection is refused or dropped.
 - a check with `onFail: OnFail::Fail` or `OnFail::Abort` fails on it, or a value with `required: true` is missing.
 
-To allow failed requests, set your own `error_rate` or `failed` threshold on the test. A limit on a scenario or a step is checked too, but the added `failed < 1` stays.
+To allow failed requests, set your own `error_rate` or `failed` limit on the test. A limit on a scenario or a step is checked too, but the added `failed < 1` stays.
 
 - **To allow a few**, use `$test->thresholds(['error_rate < 1%'])` with `$test->expectedStatuses([200])`. Leave `checkStatus()` and `required: true` out of the steps that may fail: one failure of either makes the result Failed, whatever your limit. A step where another status is right keeps its own check, such as `checkStatus(302)` for a login.
 - **To allow all**, for a stress test, use `error_rate <= 100%`, and write status checks as `checkStatus(200, onFail: OnFail::Record)`; `OnFail` is `VoltTest\OnFail`. Leave `required: true` out there too. A test where no request got any answer is still Failed.
@@ -238,21 +247,21 @@ To allow failed requests, set your own `error_rate` or `failed` threshold on the
 
 1.x never followed a redirect, so a step saw the 302. 2.0 follows it, and checks and extractors see the last page. When a logged-out visitor is sent to a login page, that page answers 200 and `checkStatus(200)` passes. `$test->http(followRedirects: false)` keeps the 1.x behaviour, and `validateStatus('moved', 302)` is then `checkStatus(302, name: 'moved')`.
 
-Remove that line when you want the final page, or put `followRedirects()` on one step. Then also check a text that only the right page has: `checkBodyContains('Your orders', onFail: OnFail::Fail)`. A check on the address can miss a login page such as `/login?next=/orders`.
+Remove that line when you want the final page, or put `followRedirects()` on one step. Then also check a text that only the right page has: `checkBodyContains('Your orders', onFail: OnFail::Fail)`. If you know no such text, check the whole address with `checkFinalUrl()`. `checkFinalUrlContains('/orders')` isn't enough: it also accepts a login page at `/login?next=/orders`.
 
 ### Every iteration is a new visitor
 
 An iteration is one pass of a virtual user through the steps of a scenario.
 
-- **Cookies** are sent back inside an iteration, and the next one starts without them. 1.x sent none, or, with `autoHandleCookies()`, kept one session per virtual user for the whole test. With `$scenario->cookies(false)`, 2.0 sends none back.
+- **Cookies** are sent back inside an iteration, and the next one starts without them. 1.x sent none, or, with `autoHandleCookies()`, kept one session per virtual user for the whole test. With `$scenario->cookies(false)`, 2.0 sends none back. A cookie goes only to the host and path it was set for, until it expires or is deleted. 1.x sent it to every address, also after the app deleted it.
 - **Extracted values** are gone in the next iteration, and other scenarios only see those of a `runOnce()` scenario. 1.x kept them for the whole test, in every scenario.
 - **You can remove** a logout step that only ended the session, and a `Cookie` header you built from `extractFromCookie()`.
 
 **To log in once per virtual user**, put `oncePerVu()` on the login step:
 
 ```php
-$buyer->step('Login')->post('/login')->json(['email' => '${email}', 'password' => '${password}'])
-    ->checkStatus(200)->extractJson('token', 'data.token', required: true)->oncePerVu();
+$buyer->step('Login')->post('/api/login')->json(['email' => '${email}', 'password' => '${password}'])
+    ->checkStatus(200)->extractJson('token', 'token', required: true)->oncePerVu();
 ```
 
 Its scenario then keeps all cookies, and the values that `oncePerVu()` steps extract, for each virtual user. A condition can't replace it, and no error tells you why: with `onlyIf('iteration == 0')` later iterations are logged out, and with `skipIf('token != ""')` the login runs in every iteration.
@@ -285,17 +294,34 @@ $buyer->step('Orders')->get('/orders?page=${next}')
 
 When no step has set `${name}` in this iteration, 2.0 sends the text `${name}` as written; 1.x sent nothing. In a URL path it arrives as `$%7Bname%7D`, in a `form()` field as `%24%7Bname%7D`. `$test->vars(['name' => 'lamp'])` sets a default for this case. When an extractor without `required: true` found nothing, an empty value is sent.
 
+### What the app gets
+
+With the same test, your app can get other data than from 1.x:
+
+- **Numbers from JSON:** 1.x sent `1234567` as `1.234567e+06` and `19.90` as `19.9`. 2.0 sends them as they came.
+- **Cookie values:** `extractCookie()` decodes `a%20b` to `a b`; 1.x did not.
+- **A `$` without a `{`:** 1.x dropped it and the text after it, up to and with the next `}`, or to the end when there was none. The body `{"price":"$5"}` was sent as `{"price":"`, and the address `/orders?$top=5` as `/orders?`. 2.0 sends them as written.
+
 ### Start and end of a test
 
 - **Start:** a test with stages starts with 1 virtual user; 1.x started with 0, as `Load::stages(initialVirtualUsers: 0)` does.
 - **End:** 1.x stopped at once and did not count requests that were still waiting. 2.0 gives each virtual user up to 30 seconds, the stop grace, to finish its iteration, so a test can take longer than its duration. `Load::constant(virtualUsers: 10, duration: '1m', stopGrace: '0s')` stops at once.
-- **Cut off:** a request that is still waiting after that does not count as failed. So a test can pass when a page that never answers is first requested after the test's duration, or when the stop grace is short. Set a request timeout well below the stop grace, such as `$test->http(timeout: '5s')`; the default is 30 seconds. `$result->summary->interruptedIterations` is the number of iterations that were cut off. The threshold `interrupted_iterations < 1` makes the result Failed when there is one. Leave it out when an iteration normally takes longer than the stop grace.
+- **Cut off:** a request that is still waiting after that does not count as failed. So a test can pass when a page that never answers is first requested after the test's duration, or when the stop grace is short. Set a request timeout well below the stop grace, such as `$test->http(timeout: '5s')`; the default is 30 seconds. `$result->summary->interruptedIterations` is the number of iterations that were cut off. The limit `interrupted_iterations < 1` makes the result Failed when there is one. Leave it out when an iteration normally takes longer than the stop grace.
+
+### Errors and exit codes
+
+- **A test that the engine can't run**, for example with a wrong regular expression: `run()` throws an `EngineException`. 1.x printed the error and returned a result with 0 requests and 0 failed, so a script could end with 0.
+- **Ctrl-C:** a script no longer ends with 0, as it did in 1.x. On Linux and macOS with `ext-pcntl`, `run()` prints the result so far and throws a `RunStoppedException`.
+
+### Response times
+
+A response time now includes the download of the answer. 1.x stopped the clock when the answer started, so a page with a large or slow body shows higher times in 2.0. Look again at limits you took from 1.x results, such as `p95 < 500ms`. To limit only the wait until the answer starts, use `$test->thresholds(['ttfb_p95 < 200ms'])`.
 
 ### Headers and large responses
 
 - `header()` replaces an earlier header of the same name, also when upper and lower case differ. In 1.x, two spellings of one name could send either value.
 - `header('Host', 'shop.example.com')` is now sent; 1.x ignored it.
-- Checks and extractors read the first 1 MiB of a response, about one million bytes. For a larger one, use `$test->http(maxBodySize: '5MB')`.
+- When a response is larger than 1 MiB, about one million bytes, every check of its content fails and every extractor finds nothing, also for text at the start. 1.x read all of it. For such a page, use `$test->http(maxBodySize: '5MB')`.
 
 ### PHP warnings no longer stop the script
 
@@ -306,20 +332,20 @@ The SDK no longer changes PHP's error handling. In 1.x a PHP warning after `new 
 The engine is the program that sends the requests. 1.x installed it in `new VoltTest()`. 2.0 looks for it at the first `run()`, in this order:
 
 1. the path in the environment variable `VOLTTEST_BINARY`
-2. the first `volt-test` (`volt-test.exe` on Windows) on `PATH`, outside Composer's bin directory
-3. Composer's bin directory, where `run()` downloads it when it is missing or has another version
+2. the first `volt-test` (`volt-test.exe` on Windows) on `PATH`, outside `vendor/bin`
+3. `vendor/bin`, where `run()` downloads it when it is missing or has another version
 
 - An engine from `VOLTTEST_BINARY` or `PATH` that is too old gives an `UnsupportedByEngineException`, which names the oldest version that works.
 - A failed install is now a `VoltTest\Exceptions\EngineInstallException`, not a `\RuntimeException`. Catch it around `run()`, not around the line that creates the test.
-- The PHP extension `ext-filter` is now required, and `ext-pcntl` is optional: on Linux and macOS it lets Ctrl-C stop the engine cleanly.
+- The PHP extension `ext-filter` and the package `symfony/process` are now required, and `ext-pcntl` is optional: on Linux and macOS it lets Ctrl-C stop the engine cleanly.
 
 ## Cloud runs
 
 In 1.x, `run()` after `cloud($apiKey)` started a cloud run and waited for it. In 2.0, `run()` is always local, and `cloud()` returns a client that starts the run. `wait()` prints the result when the run ends:
 
 ```php
-// Without a key, cloud() reads VOLTTEST_API_KEY
-$run = $test->cloud('vt_...', regions: ['us-east-1' => 60, 'eu-west-1' => 40])->dispatch();
+// cloud() reads the key from the environment variable VOLTTEST_API_KEY
+$run = $test->cloud()->dispatch();
 echo $run->dashboardUrl(), "\n";
 $result = $run->wait('15m')->result(); // VoltTest\Result\Result
 exit($result->passed() ? 0 : 1);
@@ -328,7 +354,7 @@ exit($result->passed() ? 0 : 1);
 | 1.x | 2.0 |
 |---|---|
 | `->cloud($apiKey)`, then `->run()` | `->cloud($apiKey)->dispatch()->wait()` |
-| `->regions([...])` | `->cloud('vt_...', regions: [...])`, with region codes such as `us-east-1` |
+| `->regions([...])` | `->cloud(regions: [...])`, with region codes such as `us-east-1` |
 | `->setCloudTimeout($seconds)` | `$run->wait($seconds)` |
 | `->setOnConflictPrompt(...)` | gone: a stored test with the same name is updated |
 | `VoltTest\CloudRun` | `VoltTest\Cloud\CloudRun` |
@@ -337,6 +363,8 @@ exit($result->passed() ? 0 : 1);
 | `$run->isSuccessful()` | `$run->wait()->result()->passed()` |
 
 - `dispatch()` does not wait for the end of the run. `wait()` does, for up to 30 minutes unless you pass a time. Then it prints the same short result as `run()`, with the link to the run in the last line. `wait(printResult: false)` turns that off. `result()` throws until `wait()` has returned.
+- Don't run one test with both versions. Once 2.0 has run it in the cloud, 1.x can't update it any more. Give the 1.x test another name.
+- If the stored test has regions, from `regions()` in 1.x or from the dashboard, name them in `cloud()` too. Without them, `dispatch()` refuses the test.
 - The cloud exceptions, such as `PlanLimitException`, keep their names. `dispatch()` and `wait()` throw them now.
 - A run stopped from the dashboard no longer throws. `wait()` returns, and the result has status `stopped` and `passed()` false. When the run had no result yet, `wait()` throws a `RunStoppedException`.
 - `cloud()` no longer changes what `run()` does. If you call `cloud()`, don't keep what it returns, and then call `run()`, you get a `ConfigException`.
