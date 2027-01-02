@@ -51,7 +51,7 @@ For `shop-test.php`, make the folder `vendor` in `Examples` itself, and leave ou
 **An example must fail when the app is broken.** A load test that passes while the app shows errors is worse than no test.
 
 1. Make a folder with the test and any data file. Keep them short: everything in them should be needed to understand the example. Give the script a name that no other example has.
-2. Use the address `http://127.0.0.1:8000` and one `duration: '10s'`. The test suite replaces both.
+2. Use the address `http://127.0.0.1:8000` and one `duration: '10s'`. The test suite replaces both. Write time limits as in the other examples, such as `'p95 < 500ms'`: where your example has to pass, the test suite loosens them, so that a slow machine doesn't fail it.
 3. Add a test method named after the script to [EngineExamplesSmokeTest.php](../tests/EngineExamplesSmokeTest.php). It runs your example on the practice app, which has to give Passed, and on the practice app broken in the way your example is about, which has to give Failed. What breaks it goes into [changed-practice-app.php](../tests/fixtures/changed-practice-app.php), not into this folder.
 4. Run `vendor/bin/phpunit tests/EngineExamplesSmokeTest.php`, `composer cs-check` and `composer analyze`.
 5. Add the script to the table above.
