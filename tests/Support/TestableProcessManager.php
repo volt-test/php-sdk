@@ -15,6 +15,9 @@ class TestableProcessManager extends ProcessManager
 
     private const FAKE_ENGINE = __DIR__ . '/../fixtures/fake-engine.php';
 
+    /** @var list<int> the microseconds of each pause, once fixtures/recorded-usleep.php is loaded */
+    public static array $pauses = [];
+
     private string $mockOutput = self::PASSED_DOCUMENT . "\n";
 
     private string $mockStderr = '';

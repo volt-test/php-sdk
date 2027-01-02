@@ -432,7 +432,6 @@ class StopSignalTest extends TestCase
         $processManager = new class (static function () use (&$atStart): void {
             $atStart = [pcntl_signal_get_handler(SIGINT), pcntl_async_signals()];
         }) extends TestableProcessManager {
-
             public function __construct(private readonly \Closure $onStart)
             {
                 parent::__construct();

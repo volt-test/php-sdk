@@ -596,18 +596,20 @@ class ProcessManagerTest extends TestCase
         );
     }
 
-    // Alone: its 20 MB definition is copied several times while written, which on top of the rest of the suite can exceed PHP's 128M default.
+    // Alone: for recorded-usleep.php, and because its 20 MB definition is copied several times while written, which on top of the rest of the suite can exceed PHP's 128M default.
     #[RunInSeparateProcess]
     public function testLargeDefinitionIsWrittenInFullAndQuickly(): void
     {
-        // Symfony writes stdin only while run() polls; the 1 ms poll before the engine's first line keeps this under 3 s.
+        require __DIR__ . '/../fixtures/recorded-usleep.php';
         $config = ['name' => 'big', 'blob' => str_repeat('x', 20_000_000)];
-        $started = microtime(true);
 
         $this->processManager->execute($config);
 
         $this->assertSame(strlen((string) json_encode($config, JSON_PRETTY_PRINT)), strlen($this->processManager->getWrittenInput()));
-        $this->assertLessThan(3.0, microtime(true) - $started);
+        // Symfony writes stdin only while run() polls, so each of the 150 or more pauses holds up the write: 1 ms before
+        // the engine's first line, 20 ms after it. Not the time: the copies alone take 1 to 6 s, as the machine allows.
+        $this->assertNotSame([], TestableProcessManager::$pauses);
+        $this->assertLessThan(5000, max([0, ...TestableProcessManager::$pauses]));
     }
 
     public function testEngineGetsTheJsonOutputAndProgressFlags(): void
