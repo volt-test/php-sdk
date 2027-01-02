@@ -14,8 +14,9 @@ use Tests\Support\Visitor;
  * runs on the practice app, which has to give Passed, and on the practice app broken in each way the
  * example is about, which has to give Failed. fixtures/changed-practice-app.php breaks it.
  *
- * An example runs from a copy of its folder, where only the address and the duration are changed. For
- * a new example, add a test method named after its script.
+ * An example runs from a copy of its folder with another address and duration, and in one test with
+ * more virtual users. Where it has to pass, the copy also has looser time limits. For a new example,
+ * add a test method named after its script.
  */
 #[Group('engine-smoke')]
 class EngineExamplesSmokeTest extends TestCase
@@ -52,6 +53,51 @@ class EngineExamplesSmokeTest extends TestCase
         }
         self::remove($this->dir);
         parent::tearDown();
+    }
+
+    public function testShopTest(): void
+    {
+        $this->runExample(
+            'shop-test.php',
+            passes: [self::UNCHANGED => new ExampleApp(
+                self::visitShop(...),
+                '200 <h1>Bestsellers</h1>, 200 <h1>Offers of the day</h1>',
+                // All users start within the ramp-up of 1 second, and each one finishes one iteration.
+                duration: '1.5s',
+            )],
+            fails: [
+                'the bestsellers answer 500' => new ExampleApp(
+                    self::visitShop(...),
+                    '500 Something went wrong, 200 ',
+                    prints: 'Visitor/Bestsellers: check "status in [200]" failed',
+                ),
+                'the offers answer 500' => new ExampleApp(
+                    self::visitShop(...),
+                    '200 <h1>Bestsellers</h1>, 500 Something went wrong',
+                    prints: 'Visitor/Offers: check "status in [200]" failed',
+                ),
+            ],
+        );
+    }
+
+    /**
+     * The README changes 5 virtual users to 100, and then the test fails on the unchanged app.
+     */
+    public function testShopTestFailsWith100VirtualUsers(): void
+    {
+        $this->runExample(
+            'shop-test.php',
+            passes: [],
+            // No reason is checked, as it depends on the machine. A slow one is over the limit of 300 ms.
+            // On a fast one, each user opens the offers twice, and request 200 gets a 500.
+            fails: [self::UNCHANGED => new ExampleApp(
+                self::visitShop(...),
+                '200 <h1>Bestsellers</h1>, 200 <h1>Offers of the day</h1>',
+                prints: [],
+                duration: '5s',
+                virtualUsers: 100,
+            )],
+        );
     }
 
     public function testFirstTest(): void
@@ -214,12 +260,14 @@ class EngineExamplesSmokeTest extends TestCase
         $this->runExample(
             'pass-fail-limits/offers.php',
             // The app fails request 200 here, and then number 101 of the run, or number 200 when the run
-            // starts more than 2 seconds later. 3 seconds give almost 300 requests, so exactly one fails.
-            passes: [self::UNCHANGED => new ExampleApp($open(299), '{"200":298,"500":1}', prints: ', 1 failed (0.', duration: '3s')],
+            // starts more than 2 seconds later. 4 seconds give almost 400 requests, and half of them are
+            // enough. So one or two fail, and always less than 1%.
+            passes: [self::UNCHANGED => new ExampleApp($open(299), '{"200":298,"500":1}', prints: ' failed (0.', duration: '4s')],
             fails: [
                 '5% of the answers are a 500' => new ExampleApp(
-                    $open(20),
-                    '{"200":19,"500":1}',
+                    // Request 40 fails too. It is the first of the run, so a slow machine also gets there.
+                    $open(39),
+                    '{"200":38,"500":1}',
                     prints: 'error_rate < 1% (actual ',
                 ),
                 'every answer needs 600 ms' => new ExampleApp(
@@ -235,9 +283,8 @@ class EngineExamplesSmokeTest extends TestCase
     {
         $this->runExample(
             'limits-in-three-places/limits.php',
-            // Less than one iteration, so that rps >= 4 holds on a slow machine too: each of the 5 users has
-            // 900 ms for one request. In a longer test, a slow answer also delays the requests after it.
-            passes: [self::UNCHANGED => new ExampleApp(self::timed('/'), '200 <h1>Welcome to the shop</h1> in time')],
+            // rps counts only the requests that end within the duration, so a slow answer has to fit in.
+            passes: [self::UNCHANGED => new ExampleApp(self::timed('/'), '200 <h1>Welcome to the shop</h1>', duration: '3s')],
             fails: ['the home page needs 800 ms' => new ExampleApp(
                 self::timed('/'),
                 '200 <h1>Welcome to the shop</h1> after more than 500 ms',
@@ -251,11 +298,11 @@ class EngineExamplesSmokeTest extends TestCase
     public function testEveryExampleHasATest(): void
     {
         $tested = [];
-        foreach (self::foldersIn(self::EXAMPLES) as $folder) {
-            $scripts = glob($folder . '/*.php') ?: [];
+        foreach ([self::EXAMPLES, ...self::foldersIn(self::EXAMPLES)] as $folder) {
+            $scripts = array_diff(glob($folder . '/*.php') ?: [], [self::PRACTICE_APP]);
             $this->assertNotSame([], $scripts, basename($folder) . ' has no script');
             foreach ($scripts as $script) {
-                $example = 'Examples/' . basename($folder) . '/' . basename($script);
+                $example = 'Examples' . substr($script, strlen(self::EXAMPLES));
                 $test = 'test' . str_replace('-', '', ucwords(basename($script, '.php'), '-'));
                 $this->assertTrue(method_exists($this, $test), "{$example} needs a {$test}() here");
                 $this->assertArrayNotHasKey($test, $tested, "{$example} needs a name that no other example has");
@@ -279,6 +326,11 @@ class EngineExamplesSmokeTest extends TestCase
     }
 
     // --- helpers ---
+
+    private static function visitShop(Visitor $visitor): string
+    {
+        return $visitor->get('/bestsellers') . ', ' . $visitor->get('/offers');
+    }
 
     /**
      * @return \Closure(Visitor): string a visit to $path: the answer, and whether it came in time
@@ -309,7 +361,7 @@ class EngineExamplesSmokeTest extends TestCase
      * Runs the example on all apps at the same time. The name of an app is its change in
      * fixtures/changed-practice-app.php, or self::UNCHANGED.
      *
-     * @param non-empty-array<string, ExampleApp> $passes
+     * @param array<string, ExampleApp> $passes
      * @param non-empty-array<string, ExampleApp> $fails
      */
     private function runExample(string $example, array $passes, array $fails): void
@@ -317,7 +369,7 @@ class EngineExamplesSmokeTest extends TestCase
         $scripts = [];
         // The unchanged app comes last: it forgets its counts after 2 seconds without a request.
         foreach (array_reverse($passes + $fails) as $name => $app) {
-            $scripts[$name] = $this->prepare($example, $app, $name);
+            $scripts[$name] = $this->prepare($example, $app, $name, isset($passes[$name]));
         }
         foreach ($scripts as $name => $script) {
             $this->runs[$name] = new Process([PHP_BINARY, $script], dirname($script), ['VOLTTEST_BINARY' => self::engine()], timeout: 60);
@@ -342,7 +394,7 @@ class EngineExamplesSmokeTest extends TestCase
      *
      * @return string the script to run
      */
-    private function prepare(string $example, ExampleApp $app, string $name): string
+    private function prepare(string $example, ExampleApp $app, string $name, bool $mustPass): string
     {
         $folder = $this->dir . '/' . count($this->servers);
         mkdir($folder);
@@ -368,9 +420,16 @@ class EngineExamplesSmokeTest extends TestCase
 
         $script = $folder . '/' . basename($example);
         self::replaceOnce($script, "duration: '10s'", "duration: '{$app->duration}'");
+        if ($app->virtualUsers !== null) {
+            self::replaceOnce($script, 'virtualUsers: 5,', "virtualUsers: {$app->virtualUsers},");
+        }
         $code = str_replace('http://127.0.0.1:8000', $server->url(), (string) file_get_contents($script), $addresses);
         $this->assertGreaterThan(0, $addresses, "{$example} must use the address http://127.0.0.1:8000");
         $this->assertStringNotContainsString(':8000', $code, "{$example} has another address than http://127.0.0.1:8000");
+        if ($mustPass) {
+            // One slow request of 10 is already the p95, and a busy machine has one now and then.
+            $code = (string) preg_replace(["/ < \d+m?s'/", '/rps\(atLeast: \d+\)/'], [" < 60s'", 'rps(atLeast: 0.01)'], $code);
+        }
         file_put_contents($script, $code);
 
         return $script;

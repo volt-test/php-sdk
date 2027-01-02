@@ -16,7 +16,7 @@ Other old names give an error such as `Call to undefined method VoltTest\VoltTes
 
 ## The same test in 1.x and 2.0
 
-Both read a `users.csv` with the columns `email` and `password`. To try them without an app of your own, start the small [practice app](https://volt-test.com/docs/php/practice-app). Its accounts are `user1@example.com` with `password1`, `user2@example.com` with `password2`, and so on.
+Both read a `users.csv` with the columns `email` and `password`. To try them without an app of your own, start the small [practice app](Examples/practice-app.php). Its accounts are `user1@example.com` with `password1`, `user2@example.com` with `password2`, and so on.
 
 ```php
 <?php
@@ -392,4 +392,4 @@ final class VisitorScenario extends Scenario
 }
 ```
 
-Add it to a test with `$test->scenarios([VisitorScenario::class])`. The [README](README.md#scenarios-as-classes) shows how to share steps and run one class alone.
+Add it to a test with `$test->scenarios([VisitorScenario::class])`. The [guide](docs/guide.md#scenarios-as-classes) shows how to share steps and run one class alone.

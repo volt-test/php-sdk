@@ -249,17 +249,20 @@ class UpgradeGuideTest extends TestCase
     }
 
     #[DataProvider('guides')]
-    public function testHostOfAnEnvValueCanShow(string $file): void
+    public function testHostOfAnEnvValueCanShow(string $file, string $heading): void
     {
-        $this->assertStringContainsString('except the host of an address', self::section('### What run() prints', $file));
+        $this->assertStringContainsString('except the host of an address', self::section($heading, $file));
     }
 
     /**
-     * @return array<string, array{string}>
+     * @return array<string, array{string, string}>
      */
     public static function guides(): array
     {
-        return ['upgrade guide' => ['UPGRADE.md'], 'README' => ['README.md']];
+        return [
+            'upgrade guide' => ['UPGRADE.md', '### What run() prints'],
+            'guide' => ['docs/guide.md', '## What run() prints'],
+        ];
     }
 
     public function testClassesTheGuideCallsFinalAreFinal(): void

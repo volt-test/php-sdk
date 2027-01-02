@@ -4,6 +4,12 @@
 // requests it is about, it changes what the app gets. The practice app then gives all the answers.
 
 $changes = [
+    'the bestsellers answer 500' => ['GET /bestsellers', static function (): void {
+        $_SERVER['REQUEST_URI'] = '/broken';
+    }],
+    'the offers answer 500' => ['GET /offers', static function (): void {
+        $_SERVER['REQUEST_URI'] = '/broken';
+    }],
     'the home page answers 500' => ['GET /', static function (): void {
         $_SERVER['REQUEST_URI'] = '/broken';
     }],
