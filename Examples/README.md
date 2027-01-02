@@ -4,6 +4,7 @@ Small load tests, one topic in each folder, and the practice app: a small shop i
 
 | Folder | Script | The test |
 |---|---|---|
+| this one | [shop-test.php](shop-test.php) | opens two pages; it is the first test in the [README](../README.md) of the SDK |
 | [first-test](first-test) | `first-test.php` | opens one page |
 | [log-in-once-per-user](log-in-once-per-user) | `account-page.php` | logs each virtual user in once, with a form that has a CSRF token, and opens the account page |
 | | `account-api.php` | logs each virtual user in once at an API and sends the token with every request |
@@ -43,6 +44,8 @@ To run an example in a clone of this repository, run `composer install` in the c
 <?php return require __DIR__ . '/../../../vendor/autoload.php';
 ```
 
+For `shop-test.php`, make the folder `vendor` in `Examples` itself, and leave out one `../`.
+
 ## Add one
 
 **An example must fail when the app is broken.** A load test that passes while the app shows errors is worse than no test.
@@ -52,5 +55,3 @@ To run an example in a clone of this repository, run `composer install` in the c
 3. Add a test method named after the script to [EngineExamplesSmokeTest.php](../tests/EngineExamplesSmokeTest.php). It runs your example on the practice app, which has to give Passed, and on the practice app broken in the way your example is about, which has to give Failed. What breaks it goes into [changed-practice-app.php](../tests/fixtures/changed-practice-app.php), not into this folder.
 4. Run `vendor/bin/phpunit tests/EngineExamplesSmokeTest.php`, `composer cs-check` and `composer analyze`.
 5. Add the script to the table above.
-
-The practice app and the tests are the same files as in the docs, so a change to one of them has to be made there too.
