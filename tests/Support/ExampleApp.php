@@ -14,12 +14,14 @@ final readonly class ExampleApp
      * @param string|list<string> $prints what the example prints: for a broken app, the reasons of the failure
      * @param string $duration how long the test runs, instead of 10 seconds. By default, each user finishes
      *                         one iteration of 1 second or more
+     * @param int|null $virtualUsers how many users the test has, instead of the 5 in the example
      */
     public function __construct(
         public \Closure $visit,
         public string $sees,
         public string|array $prints = ', 0 failed',
         public string $duration = '900ms',
+        public ?int $virtualUsers = null,
     ) {
     }
 }

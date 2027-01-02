@@ -14,8 +14,8 @@ use Tests\Support\Visitor;
  * runs on the practice app, which has to give Passed, and on the practice app broken in each way the
  * example is about, which has to give Failed. fixtures/changed-practice-app.php breaks it.
  *
- * An example runs from a copy of its folder, where only the address and the duration are changed. For
- * a new example, add a test method named after its script.
+ * An example runs from a copy of its folder, where only the address, the duration and in one test
+ * the number of virtual users are changed. For a new example, add a test method named after its script.
  */
 #[Group('engine-smoke')]
 class EngineExamplesSmokeTest extends TestCase
@@ -52,6 +52,51 @@ class EngineExamplesSmokeTest extends TestCase
         }
         self::remove($this->dir);
         parent::tearDown();
+    }
+
+    public function testShopTest(): void
+    {
+        $this->runExample(
+            'shop-test.php',
+            passes: [self::UNCHANGED => new ExampleApp(
+                self::visitShop(...),
+                '200 <h1>Bestsellers</h1>, 200 <h1>Offers of the day</h1>',
+                // All users start within the ramp-up of 1 second, and each one finishes one iteration.
+                duration: '1.5s',
+            )],
+            fails: [
+                'the bestsellers answer 500' => new ExampleApp(
+                    self::visitShop(...),
+                    '500 Something went wrong, 200 ',
+                    prints: 'Visitor/Bestsellers: check "status in [200]" failed',
+                ),
+                'the offers answer 500' => new ExampleApp(
+                    self::visitShop(...),
+                    '200 <h1>Bestsellers</h1>, 500 Something went wrong',
+                    prints: 'Visitor/Offers: check "status in [200]" failed',
+                ),
+            ],
+        );
+    }
+
+    /**
+     * The README changes 5 virtual users to 100, and then the test fails on the unchanged app.
+     */
+    public function testShopTestFailsWith100VirtualUsers(): void
+    {
+        $this->runExample(
+            'shop-test.php',
+            passes: [],
+            // No reason is checked, as it depends on the machine. A slow one is over the limit of 300 ms.
+            // On a fast one, each user opens the offers twice, and request 200 gets a 500.
+            fails: [self::UNCHANGED => new ExampleApp(
+                self::visitShop(...),
+                '200 <h1>Bestsellers</h1>, 200 <h1>Offers of the day</h1>',
+                prints: [],
+                duration: '5s',
+                virtualUsers: 100,
+            )],
+        );
     }
 
     public function testFirstTest(): void
@@ -251,11 +296,11 @@ class EngineExamplesSmokeTest extends TestCase
     public function testEveryExampleHasATest(): void
     {
         $tested = [];
-        foreach (self::foldersIn(self::EXAMPLES) as $folder) {
-            $scripts = glob($folder . '/*.php') ?: [];
+        foreach ([self::EXAMPLES, ...self::foldersIn(self::EXAMPLES)] as $folder) {
+            $scripts = array_diff(glob($folder . '/*.php') ?: [], [self::PRACTICE_APP]);
             $this->assertNotSame([], $scripts, basename($folder) . ' has no script');
             foreach ($scripts as $script) {
-                $example = 'Examples/' . basename($folder) . '/' . basename($script);
+                $example = 'Examples' . substr($script, strlen(self::EXAMPLES));
                 $test = 'test' . str_replace('-', '', ucwords(basename($script, '.php'), '-'));
                 $this->assertTrue(method_exists($this, $test), "{$example} needs a {$test}() here");
                 $this->assertArrayNotHasKey($test, $tested, "{$example} needs a name that no other example has");
@@ -279,6 +324,11 @@ class EngineExamplesSmokeTest extends TestCase
     }
 
     // --- helpers ---
+
+    private static function visitShop(Visitor $visitor): string
+    {
+        return $visitor->get('/bestsellers') . ', ' . $visitor->get('/offers');
+    }
 
     /**
      * @return \Closure(Visitor): string a visit to $path: the answer, and whether it came in time
@@ -309,7 +359,7 @@ class EngineExamplesSmokeTest extends TestCase
      * Runs the example on all apps at the same time. The name of an app is its change in
      * fixtures/changed-practice-app.php, or self::UNCHANGED.
      *
-     * @param non-empty-array<string, ExampleApp> $passes
+     * @param array<string, ExampleApp> $passes
      * @param non-empty-array<string, ExampleApp> $fails
      */
     private function runExample(string $example, array $passes, array $fails): void
@@ -368,6 +418,9 @@ class EngineExamplesSmokeTest extends TestCase
 
         $script = $folder . '/' . basename($example);
         self::replaceOnce($script, "duration: '10s'", "duration: '{$app->duration}'");
+        if ($app->virtualUsers !== null) {
+            self::replaceOnce($script, 'virtualUsers: 5,', "virtualUsers: {$app->virtualUsers},");
+        }
         $code = str_replace('http://127.0.0.1:8000', $server->url(), (string) file_get_contents($script), $addresses);
         $this->assertGreaterThan(0, $addresses, "{$example} must use the address http://127.0.0.1:8000");
         $this->assertStringNotContainsString(':8000', $code, "{$example} has another address than http://127.0.0.1:8000");
