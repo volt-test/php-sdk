@@ -1,6 +1,7 @@
 # Weekly, grouped version updates for dev tooling and workflow actions only.
 # Runtime constraints in composer.json are what users install against, so they
-# change by hand. Lives on main; release branches are not updated.
+# change by hand. GitHub reads this file only on the default branch, 2.x, so only
+# 2.x is updated.
 version: 2
 updates:
   - package-ecosystem: composer
